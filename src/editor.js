@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
-import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, faultGeom, makeWalk } from './level.js';
+import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, faultGeom, makeWalk, caveOn } from './level.js';
 import { fixedLevelOf } from './species.js';
 
 const TAU = Math.PI * 2;
@@ -39,7 +39,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 
 export const TOOLS = [
   { id: 'select', name: 'Sélection', key: '1', hint: 'Clic : choisir. Glisser : déplacer. R : tourner. + et - : taille. Suppr : supprimer. Majuscule et glisser un point : déplacer toute la patrouille.' },
-  { id: 'relief', name: 'Relief', key: '2', hint: 'Clic ou glisser : monter, creuser ou effacer le relief. Mode Canyon : ajoute un point au canyon. Mode Faille : perce un couloir dans la falaise, au bord le plus proche.' },
+  { id: 'relief', name: 'Relief', key: '2', hint: 'Clic ou glisser : monter, creuser ou effacer le relief. Mode Canyon : ajoute un point au canyon. Mode Faille : perce un couloir dans la falaise, au bord le plus proche. Modes Salle et Passage : dessinent une grotte.' },
   { id: 'object', name: 'Objets', key: '3', hint: 'Clic : poser un obstacle ou une cheminée. Alt : sans aimantation.' },
   { id: 'zone', name: 'Zones de décor', key: '4', hint: 'Clic : poser une zone où le décor (algues, coraux, herbiers, roches) sera plus dense.' },
   { id: 'enemy', name: 'Ennemis', key: '5', hint: 'Clic : poser un ennemi au niveau choisi. Son cône ou sa sphère s\'affiche aussitôt.' },
@@ -102,7 +102,7 @@ export function createEditor(api) {
    * @param {number} z position
    * @returns {number[]} point borné
    */
-  const bound = (x, z) => (makeWalk(ed.L).walk(x, z, 1) ? [x, z] : [inb(x), inb(z)]);
+  const bound = (x, z) => { const W = makeWalk(ed.L); return W.walk(x, z, 1) ? [x, z] : caveOn(ed.L) ? W.clampTo(x, z, 1) : [inb(x), inb(z)]; };
   /**
    * Élément du niveau désigné par une sélection (départ, objectif, objet, garde, sonar, zone, bosse, cheminée, déclencheur, PNJ).
    * @param {any} s sélection { kind, i, wp, zk }
@@ -113,7 +113,7 @@ export function createEditor(api) {
     switch (s.kind) {
       case 'start': return L.start; case 'objective': return L.objective;
       case 'enemy': return L.enemies[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': return L.objects[s.i]; case 'vent': return L.vents[s.i];
-      case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
+      case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'room': return L.terrain.cave.rooms[s.i]; case 'passage': return L.terrain.cave.passages[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
       default: return null;
     }
   }
@@ -126,6 +126,7 @@ export function createEditor(api) {
     const it = itemOf(s); if (!it) return null;
     if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') return { x: it.x, z: it.z };
     if (s.kind === 'enemy') { const p = it.pts[s.wp || 0] || it.pts[0]; return { x: p[0], z: p[1] }; }
+    if (s.kind === 'passage') return { x: (it[0] + it[2]) / 2, z: (it[1] + it[3]) / 2 };
     return { x: it[0], z: it[1] };
   }
   /**
@@ -137,6 +138,16 @@ export function createEditor(api) {
   function setPos(s, x, z) {
     const it = itemOf(s); if (!it) return;
     if (s.kind === 'fault') { it[0] = r2(clamp(x, -half(), half())); it[1] = r2(clamp(z, -half(), half())); return; }
+    if (s.kind === 'room') {
+      // les passages attachés au centre de la salle le suivent, pour que la grotte reste reliée
+      const nx = r2(clamp(x, -half(), half())), nz = r2(clamp(z, -half(), half())), ox = it[0], oz = it[1];
+      ed.L.terrain.cave.passages.forEach((p) => { if (Math.abs(p[0] - ox) < 0.02 && Math.abs(p[1] - oz) < 0.02) { p[0] = nx; p[1] = nz; } if (Math.abs(p[2] - ox) < 0.02 && Math.abs(p[3] - oz) < 0.02) { p[2] = nx; p[3] = nz; } });
+      it[0] = nx; it[1] = nz; return;
+    }
+    if (s.kind === 'passage') {
+      const mx = (it[0] + it[2]) / 2, mz = (it[1] + it[3]) / 2, dx = clamp(x - mx, -half() - Math.min(it[0], it[2]), half() - Math.max(it[0], it[2])), dz = clamp(z - mz, -half() - Math.min(it[1], it[3]), half() - Math.max(it[1], it[3]));
+      it[0] = r2(it[0] + dx); it[2] = r2(it[2] + dx); it[1] = r2(it[1] + dz); it[3] = r2(it[3] + dz); return;
+    }
     [x, z] = bound(x, z); x = r2(x); z = r2(z);
     if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') { it.x = x; it.z = z; }
     else if (s.kind === 'enemy') { const p = it.pts[s.wp || 0] || it.pts[0]; p[0] = x; p[1] = z; } else { it[0] = x; it[1] = z; }
@@ -151,7 +162,7 @@ export function createEditor(api) {
     switch (s.kind) {
       case 'object': return it.t === 'pillar' ? it.r : it.t === 'bommie' ? it.s * 1.1 : 3.6 * it.s;
       case 'trigger': return it.r; case 'zone': return it[2]; case 'reef': return it[2]; case 'bump': return it[2];
-      case 'start': return 3; case 'objective': return 6; default: return 2.4;
+      case 'start': return 3; case 'objective': return 6; case 'room': return Math.min(it[2], it[3]) * 0.5; case 'passage': return it[4] * 0.5; default: return 2.4;
     }
   };
 
@@ -216,6 +227,7 @@ export function createEditor(api) {
     L.terrain.canyon.forEach((p, i) => c.push({ kind: 'canyon', i, x: p[0], z: p[1], r: 2.6, p: 1 }));
     L.terrain.faults.forEach((f, i) => c.push({ kind: 'fault', i, x: f[0], z: f[1], r: 3.2, p: 1 }));
     if (on('triggers')) L.triggers.forEach((t, i) => c.push({ kind: 'trigger', i, x: t.x, z: t.z, r: t.r, p: 2 }));
+    if (caveOn(L) && (on('relief') || ed.tool === 'select')) { L.terrain.cave.passages.forEach((p, i) => c.push({ kind: 'passage', i, x: (p[0] + p[2]) / 2, z: (p[1] + p[3]) / 2, r: Math.max(3, p[4] * 0.5), p: 5 })); L.terrain.cave.rooms.forEach((r, i) => c.push({ kind: 'room', i, x: r[0], z: r[1], r: Math.min(r[2], r[3]) * 0.4, p: 6 })); }
     if (on('zones')) ZONE_KINDS.forEach((k) => L.zones[k].forEach((z, i) => c.push({ kind: 'zone', zk: k, i, x: z[0], z: z[1], r: z[2] * 0.6, p: 3 })));
     if (on('relief')) { L.terrain.reefs.forEach((r, i) => c.push({ kind: 'reef', i, x: r[0], z: r[1], r: r[2], p: 3 })); L.terrain.bumps.forEach((b, i) => c.push({ kind: 'bump', i, x: b[0], z: b[1], r: b[2] * 0.6, p: 3 })); }
     return c;
@@ -254,6 +266,11 @@ export function createEditor(api) {
     if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
     else if (s.kind === 'canyon') L.terrain.canyon.splice(s.i, 1); else if (s.kind === 'fault') L.terrain.faults.splice(s.i, 1); else if (s.kind === 'trigger') L.triggers.splice(s.i, 1); else if (s.kind === 'zone') L.zones[s.zk].splice(s.i, 1);
     else if (s.kind === 'reef') L.terrain.reefs.splice(s.i, 1); else if (s.kind === 'bump') L.terrain.bumps.splice(s.i, 1);
+    else if (s.kind === 'passage') L.terrain.cave.passages.splice(s.i, 1);
+    else if (s.kind === 'room') {
+      const r = L.terrain.cave.rooms[s.i]; L.terrain.cave.rooms.splice(s.i, 1);
+      L.terrain.cave.passages = L.terrain.cave.passages.filter((p) => !(Math.abs(p[0] - r[0]) < 0.02 && Math.abs(p[1] - r[1]) < 0.02) && !(Math.abs(p[2] - r[0]) < 0.02 && Math.abs(p[3] - r[1]) < 0.02));
+    }
     ed.sel = null; commit(label); return true;
   }
   /**
@@ -269,6 +286,7 @@ export function createEditor(api) {
     else if (s.kind === 'trigger') { L.triggers.push({ ...clone(it), x: r2(inb(it.x + off)), z: r2(inb(it.z + off)) }); n = { kind: 'trigger', i: L.triggers.length - 1 }; }
     else if (s.kind === 'zone') { L.zones[s.zk].push([r2(inb(it[0] + off)), r2(inb(it[1] + off)), it[2], it[3]]); n = { kind: 'zone', zk: s.zk, i: L.zones[s.zk].length - 1 }; }
     else if (s.kind === 'bump') { L.terrain.bumps.push([r2(inb(it[0] + off)), r2(inb(it[1] + off)), it[2], it[3]]); n = { kind: 'bump', i: L.terrain.bumps.length - 1 }; }
+    else if (s.kind === 'room') { if (L.terrain.cave.rooms.length >= LIMITS.rooms) return api.toast(LIMITS.rooms + ' salles au maximum', false); L.terrain.cave.rooms.push([r2(clamp(it[0] + 14, -half(), half())), r2(clamp(it[1] + 14, -half(), half())), it[2], it[3], it[4]]); n = { kind: 'room', i: L.terrain.cave.rooms.length - 1 }; }
     if (n) { ed.sel = n; commit('Dupliquer'); }
   }
   /**
@@ -277,7 +295,7 @@ export function createEditor(api) {
    */
   function rotateSel(d) {
     const s = ed.sel, it = itemOf(s); if (!it) return;
-    if (s.kind === 'object') it.yaw = r2(it.yaw + d); else if (s.kind === 'enemy') it.heading = r2((it.heading || 0) + d); else return;
+    if (s.kind === 'object') it.yaw = r2(it.yaw + d); else if (s.kind === 'enemy') it.heading = r2((it.heading || 0) + d); else if (s.kind === 'room') it[4] = r2(it[4] + d); else return;
     commit('Tourner');
   }
   /**
@@ -288,7 +306,8 @@ export function createEditor(api) {
     const s = ed.sel, it = itemOf(s); if (!it) return;
     if (s.kind === 'object') { if (it.t === 'pillar') it.r = r2(clamp(it.r * f, 0.6, 6)); else if (it.t === 'bommie') it.s = r2(clamp(it.s * f, 0.6, 6)); else it.s = r2(clamp(it.s * f, 0.6, 2.4)); }
     else if (s.kind === 'trigger') it.r = r2(clamp(it.r * f, 3, 40)); else if (s.kind === 'zone') it[2] = r2(clamp(it[2] * f, 3, 60)); else if (s.kind === 'bump') it[2] = r2(clamp(it[2] * f, 1.5, 40));
-    else if (s.kind === 'reef') { it[2] = r2(clamp(it[2] * f, 1, 60)); it[3] = r2(Math.max(it[3] * f, it[2] + 1)); } else return;
+    else if (s.kind === 'reef') { it[2] = r2(clamp(it[2] * f, 1, 60)); it[3] = r2(Math.max(it[3] * f, it[2] + 1)); }
+    else if (s.kind === 'room') { it[2] = r2(clamp(it[2] * f, ROOM_RANGES.r[0], ROOM_RANGES.r[1])); it[3] = r2(clamp(it[3] * f, ROOM_RANGES.r[0], ROOM_RANGES.r[1])); } else return;
     commit('Taille');
   }
 
@@ -351,6 +370,23 @@ export function createEditor(api) {
       L.terrain.faults.push(ax ? [sx * hf, r2(clamp(z, -hf + 8, hf - 8)), sx > 0 ? r2(Math.PI / 2) : r2(-Math.PI / 2), 20, 5] : [r2(clamp(x, -hf + 8, hf - 8)), sz * hf, sz > 0 ? 0 : r2(Math.PI), 20, 5]);
       ed.sel = { kind: 'fault', i: L.terrain.faults.length - 1 }; return true;
     }
+    if (o.mode === 'room') {
+      const C = L.terrain.cave, hit = C.rooms.findIndex((r) => Math.hypot(r[0] - x, r[1] - z) < Math.min(r[2], r[3]) * 0.5);
+      if (hit >= 0) { ed.sel = { kind: 'room', i: hit }; refreshPanel(); return false; }
+      if (C.rooms.length >= LIMITS.rooms) { api.toast(LIMITS.rooms + ' salles au maximum', false); return false; }
+      if (!C.rooms.length) makeCave(L);
+      C.rooms.push([r2(x), r2(z), 24, 20, 0]); ed.sel = { kind: 'room', i: C.rooms.length - 1 }; return true;
+    }
+    if (o.mode === 'passage') {
+      const C = L.terrain.cave;
+      if (!C.rooms.length) { api.toast('Pas de grotte : posez une salle ou utilisez le bouton Grotte du panneau Niveau', false); return false; }
+      const near = C.rooms.map((r) => ({ r, d: Math.hypot(r[0] - x, r[1] - z) })).sort((a, b) => a.d - b.d)[0], pt = near.d < Math.min(near.r[2], near.r[3]) ? [near.r[0], near.r[1]] : [x, z];
+      if (!ed.pending) { ed.pending = pt; api.toast('Cliquez sur la salle d\'arrivée', true); refreshOverlay(); return false; }
+      const a = ed.pending; ed.pending = null;
+      if (Math.hypot(a[0] - pt[0], a[1] - pt[1]) < 4) { refreshOverlay(); return false; }
+      if (C.passages.length >= LIMITS.passages) { api.toast(LIMITS.passages + ' passages au maximum', false); refreshOverlay(); return false; }
+      C.passages.push([r2(a[0]), r2(a[1]), r2(pt[0]), r2(pt[1]), 8]); ed.sel = { kind: 'passage', i: C.passages.length - 1 }; return true;
+    }
     if (o.mode === 'canyon') { if (L.terrain.canyon.length >= LIMITS.canyon) { api.toast('12 points de canyon au maximum', false); return false; } L.terrain.canyon.push([x, z]); return true; }
     if (L.terrain.bumps.length >= LIMITS.bumps) { api.toast('Nombre maximal de coups de pinceau atteint (' + LIMITS.bumps + ')', false); return false; }
     const b = [x, z, o.r, o.mode === 'down' ? -o.h : o.h]; L.terrain.bumps.push(b); if (stamps) stamps.push(b); return true;
@@ -368,7 +404,8 @@ export function createEditor(api) {
     if (type === 'hover') return;
     if (type === 'cancel') { if (ed.drag) { ed.drag = null; ed.L = JSON.parse(ed.hist[ed.hi].s); refreshOverlay(); } return; }
     if (!g) return;
-    const [x, z] = bound(snapV(g.x, e), snapV(g.z, e));
+    const caveMode = ed.tool === 'relief' && (ed.o.relief.mode === 'room' || ed.o.relief.mode === 'passage');
+    const [x, z] = caveMode ? [clamp(snapV(g.x, e), -half(), half()), clamp(snapV(g.z, e), -half(), half())] : bound(snapV(g.x, e), snapV(g.z, e));
     if (type === 'down') {
       if (ed.tool === 'select') {
         const c = pick(g.x, g.z);
@@ -395,7 +432,7 @@ export function createEditor(api) {
     } else if (type === 'up' && ed.drag) {
       const d = ed.drag; ed.drag = null;
       if (ed.tool === 'select') { if (d.moved) commit(d.whole ? 'Déplacer la patrouille' : 'Déplacer'); else refreshPanel(); }
-      else if (ed.tool === 'relief' && d.changed) commit(ed.o.relief.mode === 'erase' ? 'Effacer le relief' : ed.o.relief.mode === 'fault' ? 'Faille' : ed.o.relief.mode === 'canyon' ? 'Point de canyon' : ed.o.relief.mode === 'down' ? 'Creuser' : 'Monter le relief');
+      else if (ed.tool === 'relief' && d.changed) commit(ed.o.relief.mode === 'erase' ? 'Effacer le relief' : ed.o.relief.mode === 'fault' ? 'Faille' : ed.o.relief.mode === 'room' ? 'Salle de grotte' : ed.o.relief.mode === 'passage' ? 'Passage de grotte' : ed.o.relief.mode === 'canyon' ? 'Point de canyon' : ed.o.relief.mode === 'down' ? 'Creuser' : 'Monter le relief');
     }
   }
 
@@ -405,7 +442,7 @@ export function createEditor(api) {
    * Choisit l'outil courant et rafraîchit les calques et le panneau.
    * @param {string} id identifiant de l'outil
    */
-  function setTool(id) { ed.tool = id; ed.drag = null; refreshOverlay(); refreshPanel(); updateGhost(); updateStatus(); }
+  function setTool(id) { ed.tool = id; ed.drag = null; ed.pending = null; refreshOverlay(); refreshPanel(); updateGhost(); updateStatus(); }
   /**
    * Raccourcis clavier de l'éditeur (outils 1 à 8, annuler, rétablir, supprimer, dupliquer, rotation).
    * @param {KeyboardEvent} e évènement clavier
@@ -540,6 +577,32 @@ export function createEditor(api) {
     return addLine(pts, color, op, true);
   }
   /**
+   * Trace une ellipse posée sur le relief : centre, demi axes, rotation dans le plan du sol.
+   * @param {number} x centre
+   * @param {number} z centre
+   * @param {number} rx demi axe le long de la direction yaw
+   * @param {number} rz demi axe perpendiculaire
+   * @param {number} yaw rotation en radians
+   * @param {number} color couleur
+   * @param {number} [op] opacité
+   * @returns {THREE.Line}
+   */
+  function ellipse(x, z, rx, rz, yaw, color, op = 0.85) {
+    const n = clamp(Math.round(Math.max(rx, rz) * 4), 36, 120), c = Math.cos(yaw), s = Math.sin(yaw), pts = [];
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, u = Math.cos(a) * rx, v = Math.sin(a) * rz, px = x + u * c - v * s, pz = z + u * s + v * c; pts.push(new THREE.Vector3(px, H(px, pz) + 0.8, pz)); }
+    return addLine(pts, color, op, true, 8);
+  }
+  /**
+   * Passe la carte en grotte : trois salles reliées par deux passages, départ dans la première et épave dans la dernière.
+   * @param {any} L niveau en cours d'édition
+   */
+  function makeCave(L) {
+    const h = L.half, R = (v) => r2(clamp(v, ROOM_RANGES.r[0], ROOM_RANGES.r[1]));
+    const rooms = [[-0.5 * h, 0.1 * h, R(0.3 * h), R(0.26 * h), 0.3], [0.05 * h, -0.15 * h, R(0.28 * h), R(0.24 * h), -0.2], [0.55 * h, 0.1 * h, R(0.26 * h), R(0.24 * h), 0.5]].map((r) => r.map(r2));
+    L.terrain.cave.rooms = rooms; L.terrain.cave.passages = [[rooms[0][0], rooms[0][1], rooms[1][0], rooms[1][1], 8], [rooms[1][0], rooms[1][1], rooms[2][0], rooms[2][1], 8]];
+    L.start = { x: r2(rooms[0][0] - rooms[0][2] * 0.4), z: r2(rooms[0][1]) }; L.objective = { x: r2(rooms[2][0] + rooms[2][2] * 0.4), z: r2(rooms[2][1]) };
+  }
+  /**
    * Ajoute un disque plein posé sur le relief au calque dynamique.
    * @param {number} x centre
    * @param {number} z centre
@@ -588,6 +651,16 @@ export function createEditor(api) {
       if (L.terrain.canyon.length) addLine(L.terrain.canyon.map((p) => new THREE.Vector3(p[0], H(p[0], p[1]) + 0.8, p[1])), 0x6fe3ff, 0.9, false, 24);
       L.terrain.canyon.forEach((p) => dot(p[0], p[1], 1.0, 0x6fe3ff));
     }
+    // grotte : contour des salles et bords des passages
+    if (caveOn(L)) {
+      const col = 0xe6d6ff;
+      L.terrain.cave.rooms.forEach((r) => ellipse(r[0], r[1], r[2], r[3], r[4], col, 0.8));
+      L.terrain.cave.passages.forEach((p) => {
+        const dx = p[2] - p[0], dz = p[3] - p[1], len = Math.hypot(dx, dz) || 1, nx = -dz / len * p[4] / 2, nz = dx / len * p[4] / 2, n = Math.ceil(len / 4) + 1;
+        [[0, 0.55], [1, 0.8], [-1, 0.8]].forEach(([k, op]) => { const pts = []; for (let i = 0; i < n; i++) { const t = i / (n - 1), x = p[0] + dx * t + nx * k, z = p[1] + dz * t + nz * k; pts.push(new THREE.Vector3(x, H(x, z) + 0.8, z)); } addLine(pts, col, op, false, 8); });
+      });
+      if (ed.pending) { disc(ed.pending[0], ed.pending[1], 2.2, col, 0.9); dot(ed.pending[0], ed.pending[1], 0.9, col); }
+    }
     L.terrain.faults.forEach((f) => { const g = faultGeom(f); addLine([new THREE.Vector3(g.x, H(g.x, g.z) + 0.8, g.z), new THREE.Vector3(g.ex, H(g.ex, g.ez) + 0.8, g.ez)], 0xffa94d, 0.95, false, 8); circle(g.ex, g.ez, g.cr, 0xffa94d, 0.85); dot(g.x, g.z, 1.2, 0xffa94d); });
     if (ed.drag && ed.drag.stamps) ed.drag.stamps.forEach((b) => circle(b[0], b[1], b[2], 0xffffff, 0.9));
     // zone d'effet de l'objet sélectionné
@@ -620,7 +693,7 @@ export function createEditor(api) {
   function updateGhost() {
     const h = ed.hover; if (!h || !ed.on || ed.paused) { ghost.visible = false; updateGrid(); return; }
     const t = ed.tool, o = ed.o[t]; let r = 0, col = 0xffffff;
-    if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : 0x7dffb0; if (o.mode === 'fault') r = 3; }
+    if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : o.mode === 'room' || o.mode === 'passage' ? 0xc9a8ff : 0x7dffb0; if (o.mode === 'fault') r = 3; if (o.mode === 'room') r = 12; if (o.mode === 'passage') r = 3; }
     else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'arch' ? 4.3 : 1.2; col = 0xcfe8ff; }
     else if (t === 'zone') { r = o.r; col = ZONE_COL[o.kind]; }
     else if (t === 'enemy') { const inf = o.kind === 'sonar' ? { range: 5 } : api.enemyInfo(o.kind); r = o.kind === 'sonar' ? 5 : ((fixedLevelOf(o.kind) ?? o.lv) >= 2 ? inf.sph : inf.range); col = ENEMY_COL[o.kind]; }
@@ -709,11 +782,11 @@ export function createEditor(api) {
   function buildToolOpts(box) {
     const t = ed.tool, o = ed.o[t], re = () => { refreshPanel(); updateGhost(); };
     if (t === 'relief') {
-      box.append(seg([['up', 'Monter'], ['down', 'Creuser'], ['erase', 'Effacer'], ['canyon', 'Canyon'], ['fault', 'Faille']], o.mode, (v) => { o.mode = v; re(); }));
+      box.append(seg([['up', 'Monter'], ['down', 'Creuser'], ['erase', 'Effacer'], ['canyon', 'Canyon'], ['fault', 'Faille'], ['room', 'Salle'], ['passage', 'Passage']], o.mode, (v) => { o.mode = v; ed.pending = null; re(); }));
       if (o.mode === 'canyon') box.append(range('Profondeur du canyon', ed.L.terrain.canyonDepth, CANYON_DEPTH_RANGE[0], CANYON_DEPTH_RANGE[1], 1, (v) => v + ' m', (v) => { ed.L.terrain.canyonDepth = r2(v); commit('Profondeur du canyon'); }));
-      if (o.mode !== 'canyon' && o.mode !== 'fault') box.append(range('Rayon', o.r, 3, 24, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
+      if (o.mode !== 'canyon' && o.mode !== 'fault' && o.mode !== 'room' && o.mode !== 'passage') box.append(range('Rayon', o.r, 3, 24, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
       if (o.mode === 'up' || o.mode === 'down') box.append(range('Force', o.h, 0.3, 4, 0.1, (v) => v.toFixed(1) + ' m', (v) => { o.h = v; re(); }));
-      box.append(el('p', 'tip', o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
+      box.append(el('p', 'tip', o.mode === 'room' ? 'Un clic pose une salle ovale (clic sur une salle existante : la choisir). Réglez sa taille et sa direction dans la sélection. ' + ed.L.terrain.cave.rooms.length + ' sur ' + LIMITS.rooms + '.' : o.mode === 'passage' ? (ed.pending ? 'Cliquez sur la salle d\'arrivée.' : 'Deux clics, de salle à salle, tracent un passage. ' + ed.L.terrain.cave.passages.length + ' sur ' + LIMITS.passages + '.') : o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
     } else if (t === 'object') {
       box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
       box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
@@ -800,6 +873,18 @@ export function createEditor(api) {
     else if (s.kind === 'bump') { title(it[3] >= 0 ? 'Bosse' : 'Creux'); posF(); field(box, 'Rayon', () => it[2], (v) => { it[2] = r2(v); }, { min: 1.5, max: 40, step: 0.5 }); field(box, 'Hauteur', () => it[3], (v) => { it[3] = r2(v); }, { min: -8, max: 8, step: 0.2 }); }
     else if (s.kind === 'reef') { title('Récif de base'); posF(); field(box, 'Rayon plein', () => it[2], (v) => { it[2] = r2(v); it[3] = Math.max(it[3], it[2] + 1); }, { min: 1, max: 60, step: 1 }); field(box, 'Rayon total', () => it[3], (v) => { it[3] = r2(Math.max(v, it[2] + 1)); }, { min: 2, max: 80, step: 1 }); field(box, 'Hauteur', () => it[4], (v) => { it[4] = r2(v); }, { min: -6, max: 6, step: 0.1 }); }
     else if (s.kind === 'canyon') { title('Point de canyon ' + (s.i + 1)); posF(); }
+    else if (s.kind === 'room') {
+      title('Salle ' + (s.i + 1)); posF();
+      field(box, 'Rayon le long (m)', () => it[2], (v) => { it[2] = r2(v); }, { min: ROOM_RANGES.r[0], max: ROOM_RANGES.r[1], step: 1 });
+      field(box, 'Rayon en travers (m)', () => it[3], (v) => { it[3] = r2(v); }, { min: ROOM_RANGES.r[0], max: ROOM_RANGES.r[1], step: 1 });
+      field(box, 'Direction (degrés)', () => deg(it[4]), (v) => { it[4] = r2(rad(+v)); }, { min: 0, max: 359, step: 5 });
+      box.appendChild(el('p', 'tip', 'Déplacer une salle entraîne les passages attachés à son centre. Supprimer une salle supprime ses passages.'));
+    }
+    else if (s.kind === 'passage') {
+      title('Passage ' + (s.i + 1)); posF();
+      field(box, 'Largeur (m)', () => it[4], (v) => { it[4] = r2(v); }, { min: ROOM_RANGES.w[0], max: ROOM_RANGES.w[1], step: 1 });
+      box.appendChild(el('p', 'tip', 'Un passage étroit (6 m) est un raccourci que les gardes peuvent surveiller. Au delà de 12 m, il devient une galerie.'));
+    }
     else if (s.kind === 'fault') {
       title('Faille ' + (s.i + 1)); posF();
       field(box, 'Longueur', () => it[3], (v) => { it[3] = r2(v); }, { min: FAULT_RANGES.len[0], max: FAULT_RANGES.len[1], step: 1 });
@@ -808,7 +893,7 @@ export function createEditor(api) {
       box.appendChild(el('p', 'tip', 'Direction : 0 vers le haut de la carte, 90 vers la droite. La bouche doit toucher un bord. Posez un message ou une cheminée dans la salle avec les autres outils.'));
     }
     const act = el('div', 'acts2');
-    if (s.kind === 'fault') act.append(btn('Supprimer', 'sb', removeSel, 'Suppr'));
+    if (s.kind === 'fault' || s.kind === 'passage') act.append(btn('Supprimer', 'sb', removeSel, 'Suppr'));
     else if (s.kind !== 'start' && s.kind !== 'objective') act.append(btn('Dupliquer', 'sb', dupSel, 'Ctrl + D'), btn('Supprimer', 'sb', removeSel, 'Suppr'));
     box.appendChild(act);
   }
@@ -820,6 +905,11 @@ export function createEditor(api) {
     const L = ed.L;
     field(box, 'Nom', () => L.name, (v) => { L.name = String(v).trim().slice(0, 60) || 'Niveau'; }, { text: true, max: 60 });
     field(box, 'Taille', () => L.half, (v) => { L.half = +v; }, { opts: Object.keys(SIZES).map((k) => [SIZES[k], SIZE_NAMES[k] + ' : ' + SIZES[k] * 2 + ' m']) });
+    box.append(seg([['square', 'Carré'], ['cave', 'Grotte à salles']], caveOn(L) ? 'cave' : 'square', (v) => {
+      if (v === 'cave' && !caveOn(L)) { makeCave(L); commit('Carte en grotte'); }
+      else if (v === 'square' && caveOn(L)) { L.terrain.cave = { rooms: [], passages: [] }; ed.sel = null; commit('Carte carrée'); }
+    }));
+    box.appendChild(el('p', 'tip', caveOn(L) ? L.terrain.cave.rooms.length + ' salle(s) et ' + L.terrain.cave.passages.length + ' passage(s). Outil Relief, modes Salle et Passage.' : 'Falaise carrée. Passer en grotte crée trois salles reliées.'));
     field(box, 'Graine du décor', () => L.seed, (v) => { L.seed = Math.max(0, Math.floor(+v)) >>> 0; }, { min: 0, max: 4294967295, step: 1 });
     box.append(range('Densité du décor', L.decor.density, 0, 2, 0.1, (v) => Math.round(v * 100) + ' %', (v) => { L.decor.density = r2(v); commit('Densité du décor'); }));
     return box;

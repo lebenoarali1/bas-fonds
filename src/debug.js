@@ -88,6 +88,41 @@ export function createDebug(A) {
   const bHl = el('button', 'sb', 'Forcer le niveau du héros'); bHl.addEventListener('click', () => { const h = HEROES[A.selected()]; h.lvl = +selHl.value; h.lvT = HOVER_T; A.toast(h.name + ' forcé au niveau ' + h.lvl, true); });
   lvl.append(selHl, bHl); sec('Altitude (ignore la limite du héros)', lvl);
 
+  // banc d'essai sonore : écouter chaque son, par ambiance, position et tension, et le mesurer sans haut parleur
+  if (A.audio) {
+    const au = A.audio, box = el('div', 'g'), out = el('pre');
+    const selScene = el('select'); [['reef', 'Ambiance : récif'], ['cave', 'Ambiance : grotte']].forEach(([v, n]) => selScene.appendChild(new Option(n, v)));
+    selScene.addEventListener('change', () => au.setScene(selScene.value));
+    const POS = { centre: [0, 0, false], gauche: [-14, 0, false], droite: [14, 0, false], loin: [0, 55, false], 'derrière la roche': [10, 0, true] };
+    const selPos = el('select'); Object.keys(POS).forEach((k) => selPos.appendChild(new Option('Position : ' + k, k)));
+    const tens = el('input'); tens.type = 'range'; tens.min = '0'; tens.max = '100'; tens.value = '0'; tens.title = 'Tension de la musique';
+    const tl = el('span', '', 'Tension 0 %'); tens.addEventListener('input', () => { tl.textContent = 'Tension ' + tens.value + ' %'; A.audioTension = +tens.value / 100; au.update({ tension: A.audioTension }, 1e9 + performance.now()); });
+    box.append(selScene, selPos, tl, tens);
+    const names = au.names();
+    for (const [fam, list] of Object.entries(names)) {
+      box.appendChild(el('div', 'tip', fam));
+      list.forEach((n) => {
+        const b = el('button', 'sb', n);
+        b.addEventListener('click', () => {
+          au.unlock(); const [dx, dz, occ] = POS[selPos.value];
+          if (fam === 'monde') { au.setListener(0, 0, 0); au.emit(n, dx, dz, { occ }); } else au.play(n, n === 'pluck' ? { f: 587 } : undefined);
+        });
+        box.appendChild(b);
+      });
+    }
+    const bMeas = el('button', 'sb', 'Mesurer tous les sons (hors ligne)');
+    bMeas.addEventListener('click', async () => {
+      out.textContent = 'Mesure en cours';
+      const rows = [], db = (v) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : '-inf');
+      try {
+        for (const sc of ['reef', 'cave']) { const r = await au.render({ scene: sc, seconds: 6, tension: 0 }); rows.push('ambiance ' + sc + ' : efficace ' + db(r.rms) + ' dB, crête ' + db(r.peak) + ' dB'); }
+        for (const [fam, list] of Object.entries(names)) for (const n of list) { const r = await au.render({ sound: n, solo: true, seconds: 3, scene: 'cave' }); rows.push(fam + ' ' + n + ' : crête ' + db(r.peak) + ' dB, efficace ' + db(r.rms) + ' dB' + (r.clipped ? ', SATURÉ' : '') + (r.peak < 0.005 ? ', MUET' : '')); }
+        out.textContent = rows.join('\n');
+      } catch (e) { out.textContent = 'Mesure impossible : ' + e; }
+    });
+    box.appendChild(bMeas); sec('Sons (banc d\'essai)', box); root.appendChild(out);
+  }
+
   const run = el('div', 'g');
   const bRun = el('button', 'sb', 'Lancer les tests automatiques'); bRun.addEventListener('click', () => runTests());
   const bCopy = el('button', 'sb', 'Copier'); bCopy.addEventListener('click', () => { try { navigator.clipboard.writeText(testEl.textContent).then(() => { bCopy.textContent = 'Copié'; }, () => { bCopy.textContent = 'Copie refusée'; }); } catch (e) { bCopy.textContent = 'Copie refusée'; } });

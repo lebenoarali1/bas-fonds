@@ -65,7 +65,15 @@ export function drawPlan(g, side, L, relief, span = L.half) {
   for (let m = -Math.floor(span / 20) * 20; m <= span; m += 20) { const [a, b] = P(m, m); g.moveTo(a, oy); g.lineTo(a, oy + side); g.moveTo(ox, b); g.lineTo(ox + side, b); }
   g.stroke();
   // limite de la zone jouable et failles dans la falaise
-  { const [a0, b0] = P(-half, -half), [a1, b1] = P(half, half); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1.5; g.setLineDash([8, 5]); g.strokeRect(a0, b0, a1 - a0, b1 - b0); g.setLineDash([]); }
+  const cave = L.terrain && L.terrain.cave && L.terrain.cave.rooms.length ? L.terrain.cave : null;
+  if (cave) {
+    // grotte : passages en bandes claires, salles en ellipses pointillées
+    g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,0.10)';
+    cave.passages.forEach((/** @type {number[]} */ p) => { const [a, b] = P(p[0], p[1]), [c, d] = P(p[2], p[3]); g.lineWidth = Math.max(2, p[4] * k); g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); });
+    g.lineCap = 'butt'; g.fillStyle = 'rgba(255,255,255,0.05)'; g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 1.5; g.setLineDash([8, 5]);
+    cave.rooms.forEach((/** @type {number[]} */ r) => { const [a, b] = P(r[0], r[1]); g.beginPath(); g.ellipse(a, b, r[2] * k, r[3] * k, r[4], 0, Math.PI * 2); g.fill(); g.stroke(); });
+    g.setLineDash([]);
+  } else { const [a0, b0] = P(-half, -half), [a1, b1] = P(half, half); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1.5; g.setLineDash([8, 5]); g.strokeRect(a0, b0, a1 - a0, b1 - b0); g.setLineDash([]); }
   (L.terrain && L.terrain.faults || []).forEach((/** @type {number[]} */ f) => {
     const q = faultGeom(f), [ax, ay] = P(q.x, q.z), [bx, by] = P(q.ex, q.ez), [cx, cy] = P(q.ex, q.ez);
     g.strokeStyle = FAULT_COLOR; g.fillStyle = FAULT_COLOR; g.lineWidth = Math.max(3, q.hw * 2 * k); g.globalAlpha = 0.35; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.lineCap = 'butt';

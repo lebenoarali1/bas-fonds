@@ -180,8 +180,10 @@ test('failles : zone marchable, trajet par la bouche, relief bas dans le couloir
   assert.deepEqual(W.clampTo(10, 10, 0.9), [10, 10]);
   assert.equal(W.regionOf(0, 0), -1); assert.equal(W.regionOf(105, 20), 0);
   assert.equal(W.route(0, 0, 40, 40).length, 1, 'même région : tout droit');
-  const r = W.route(0, 0, 112, 20); assert.equal(r.length, 3); assert.deepEqual(r[2], [112, 20]); assert.ok(r[0][0] < 90 && r[1][0] > 90, 'on passe par la bouche');
-  const back = W.route(112, 20, 0, 0); assert.ok(back[0][0] > 90 && back[1][0] < 90 && back.length === 3);
+  /** Vrai si tous les segments d'un trajet, du départ au dernier point, restent dans la zone marchable. */
+  const legsOk = (from, pts) => { let p = from; return pts.every((q) => { const ok = W.clear(p[0], p[1], q[0], q[1], 0.85); p = q; return ok; }); };
+  const r = W.route(0, 0, 112, 20); assert.deepEqual(r[r.length - 1], [112, 20]); assert.ok(legsOk([0, 0], r), 'chaque tronçon reste dans la zone'); assert.ok(r.length > 1 && r[0][0] > 90, 'on passe par la bouche : ' + JSON.stringify(r));
+  const back = W.route(112, 20, 0, 0); assert.deepEqual(back[back.length - 1], [0, 0]); assert.ok(legsOk([112, 20], back));
   const mid = H(100, 20), wall = H(100, 30), top = H(0, 0);
   assert.ok(wall - mid > 30 && mid - top < 6, 'couloir bas entre deux parois hautes : ' + [mid, wall, top].map((v) => v.toFixed(1)));
   assert.ok(L.faultReach(n) > 20, 'portée de la faille');
@@ -223,4 +225,131 @@ test('validation des failles : bouche loin du bord, faille trop courte, message 
   const c = L.cloneLevel(d); c.triggers.push({ t: 'msg', x: 136, z: 38, r: 6, text: 'ok' }); const rc = L.validateLevel(c); assert.ok(!rc.issues.some((i) => i.code === 'trigger-out'), 'un message dans une salle est valide');
   const e = L.cloneLevel(d); e.triggers.push({ t: 'msg', x: 150, z: -90, r: 6, text: 'hors' }); assert.ok(L.validateLevel(e).issues.some((i) => i.code === 'trigger-out'));
   d.terrain.faults.forEach((f) => { const g = L.faultGeom(f); assert.ok(d.triggers.some((t) => Math.hypot(t.x - g.ex, t.z - g.ez) < 1 && t.text.length <= 80), 'chaque salle a son message'); });
+});
+
+/* ---------- grottes : falaise en salles et passages */
+
+test('la Grande grotte est valide, sans erreur ni avertissement', () => {
+  const d = L.grandeGrotte(), v = L.validateLevel(d);
+  assert.equal(v.errors, 0, JSON.stringify(v.issues));
+  assert.equal(v.warns, 0, JSON.stringify(v.issues));
+  assert.ok(L.caveOn(d));
+  assert.ok(d.terrain.cave.rooms.length >= 6);
+  assert.equal(JSON.stringify(L.grandeGrotte()), JSON.stringify(L.grandeGrotte()));
+  assert.equal(L.BUILTIN_LEVELS.grotte().name, d.name);
+  assert.equal(L.BUILTIN_LEVELS.recif().name, L.defaultLevel().name);
+});
+
+test('une carte carrée n\'a pas de grotte', () => {
+  assert.equal(L.caveOn(L.defaultLevel()), false);
+  assert.equal(L.caveOn(L.generateLevel(3, { size: 'M' })), false);
+});
+
+test('normalizeLevel nettoie les salles et passages et borne leurs valeurs', () => {
+  const d = L.emptyLevel('x');
+  d.terrain.cave = { rooms: [[0, 0, 500, 2, 9], [1e6, -1e6, 20, 20, 0], 'x', [1, 2, 3]], passages: [[0, 0, 30, 30, 99], [1, 2], [0, 0, 5, 5, 1]] };
+  const n = L.normalizeLevel(d);
+  assert.equal(n.terrain.cave.rooms.length, 2);
+  n.terrain.cave.rooms.forEach((r) => { assert.ok(r[2] >= L.ROOM_RANGES.r[0] && r[2] <= L.ROOM_RANGES.r[1]); assert.ok(r[3] >= L.ROOM_RANGES.r[0] && r[3] <= L.ROOM_RANGES.r[1]); assert.ok(Math.abs(r[0]) <= n.half && Math.abs(r[1]) <= n.half); });
+  assert.equal(n.terrain.cave.passages.length, 2);
+  n.terrain.cave.passages.forEach((p) => assert.ok(p[4] >= L.ROOM_RANGES.w[0] && p[4] <= L.ROOM_RANGES.w[1]));
+  // sans salle, les passages disparaissent
+  const e = L.emptyLevel('y'); e.terrain.cave = { rooms: [], passages: [[0, 0, 10, 10, 8]] };
+  assert.equal(L.normalizeLevel(e).terrain.cave.passages.length, 0);
+});
+
+test('la grotte survit à un aller retour JSON', () => {
+  const d = L.grandeGrotte(), r = L.parseLevel(L.serializeLevel(d));
+  assert.ok(!r.error, r.error);
+  assert.equal(L.sameLevel(d, r.level), true);
+});
+
+test('la distance au bord est négative dans les salles, positive dans la roche', () => {
+  const d = L.grandeGrotte(), SD = L.edgeSD(d);
+  d.terrain.cave.rooms.forEach((r) => assert.ok(SD(r[0], r[1]) < -3, 'centre de salle ' + r));
+  assert.ok(SD(-105, 105) > 0, 'coin hors grotte');
+  // un passage est ouvert en son milieu
+  const p = d.terrain.cave.passages[0];
+  assert.ok(SD((p[0] + p[2]) / 2, (p[1] + p[3]) / 2) < 0);
+});
+
+test('en grotte, on ne marche que dans la grotte', () => {
+  const d = L.grandeGrotte(), W = L.makeWalk(d);
+  assert.equal(W.walk(d.start.x, d.start.z, 1), true);
+  assert.equal(W.walk(d.objective.x, d.objective.z, 1), true);
+  assert.equal(W.walk(100, 105, 1), false);
+  const c = W.clampTo(-105, 105, 1);
+  assert.ok(W.walk(c[0], c[1], 0.9), 'clampTo ramène dans la grotte');
+});
+
+test('un itinéraire entre deux salles passe par un passage, pas par la roche', () => {
+  const d = L.grandeGrotte(), W = L.makeWalk(d), a = d.terrain.cave.rooms[0], b = d.terrain.cave.rooms[2];
+  assert.equal(W.clear(a[0], a[1], b[0], b[1], 0.9), false, 'la ligne droite traverse la roche');
+  const r = W.route(a[0], a[1], b[0], b[1]);
+  assert.ok(r.length > 1);
+  for (let i = 1; i < r.length; i++) assert.equal(W.clear(r[i - 1][0], r[i - 1][1], r[i][0], r[i][1], 0.5), true, 'segment ' + i + ' libre');
+  assert.ok(Math.hypot(r[r.length - 1][0] - b[0], r[r.length - 1][1] - b[1]) < 2);
+});
+
+test('la vue est coupée par la roche', () => {
+  const d = L.grandeGrotte(), W = L.makeWalk(d), a = d.terrain.cave.rooms[0], b = d.terrain.cave.rooms[5];
+  assert.equal(W.clear(a[0], a[1], b[0], b[1], 0), false);
+  assert.equal(W.clear(a[0], a[1], a[0] + 3, a[1] + 1, 0), true);
+});
+
+test('le relief monte en falaise hors de la grotte et reste bas dedans', () => {
+  const d = L.grandeGrotte(), H = L.makeHeight(d), r = d.terrain.cave.rooms[4];
+  assert.ok(H(r[0], r[1]) < 8, 'sol de la salle ' + H(r[0], r[1]));
+  assert.ok(H(105, -105) > 20, 'falaise ' + H(105, -105));
+});
+
+test('toutes les salles de la grotte sont atteignables depuis le départ', () => {
+  const d = L.grandeGrotte(), W = L.makeWalk(d), s = d.start;
+  d.terrain.cave.rooms.forEach((r, i) => {
+    const route = W.route(s.x, s.z, r[0], r[1]);
+    assert.ok(route.length >= 1);
+    const end = route[route.length - 1];
+    assert.ok(Math.hypot(end[0] - r[0], end[1] - r[1]) < 3, 'salle ' + i);
+  });
+});
+
+test('génération en grotte : valide, déterministe, dans toutes les tailles', () => {
+  for (const size of ['S', 'M', 'L']) {
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = L.generateLevel(seed, { size, shape: 'cave', rooms: 3 + (seed % 5), enemies: 8 }), v = L.validateLevel(g);
+      assert.ok(L.caveOn(g), 'cave ' + size + seed);
+      assert.equal(v.errors, 0, size + ' ' + seed + ' ' + JSON.stringify(v.issues.filter((i) => i.sev === 'error')));
+      assert.equal(JSON.stringify(g), JSON.stringify(L.generateLevel(seed, { size, shape: 'cave', rooms: 3 + (seed % 5), enemies: 8 })));
+    }
+  }
+});
+
+test('le nombre de salles demandé est respecté (avec alcôves en plus)', () => {
+  for (const n of [3, 5, 7]) {
+    const g = L.generateLevel(9, { size: 'L', shape: 'cave', rooms: n });
+    assert.ok(g.terrain.cave.rooms.length >= n && g.terrain.cave.rooms.length <= L.LIMITS.rooms, n + ' -> ' + g.terrain.cave.rooms.length);
+    assert.ok(g.terrain.cave.passages.length >= n - 1);
+  }
+});
+
+test('genParams accepte forme et salles, et retombe sur les valeurs par défaut', () => {
+  assert.equal(L.genParams({}).shape, 'square');
+  assert.equal(L.genParams({ shape: 'cave' }).shape, 'cave');
+  assert.equal(L.genParams({ shape: 'n\'importe quoi' }).shape, 'square');
+  assert.equal(L.genParams({ rooms: 99 }).rooms, 7);
+  assert.equal(L.genParams({ rooms: 0 }).rooms, 3);
+});
+
+test('une faille dans une carte carrée reste inchangée par le mode grotte', () => {
+  const a = JSON.stringify(L.generateLevel(21, { size: 'M', faults: true })), b = JSON.stringify(L.generateLevel(21, { size: 'M', faults: true, shape: 'square' }));
+  assert.equal(a, b);
+});
+
+test('validation : une salle isolée et une salle hors carte sont signalées', () => {
+  const d = L.grandeGrotte();
+  d.terrain.cave.passages = d.terrain.cave.passages.filter((p) => !(Math.abs(p[2] - 98) < 1 && Math.abs(p[3] - 94) < 1));
+  const v = L.validateLevel(d);
+  assert.ok(v.issues.some((i) => /salle|inaccessible|atteign/i.test(i.msg)), JSON.stringify(v.issues));
+  const e = L.grandeGrotte(); e.enemies[0].pts[0] = [-105, 105];
+  assert.ok(L.validateLevel(e).errors > 0, 'un garde dans la roche est une erreur');
 });

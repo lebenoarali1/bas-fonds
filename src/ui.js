@@ -25,6 +25,7 @@ export const fmtTime = (s) => { const m = Math.floor(s / 60), r = Math.floor(s %
 
 const LEVELS = [
   { id: 'recif', name: 'Grand récif', desc: 'Carte de 220 par 220 : récifs, forêts d\'algues, canyon profond, sources chaudes et quatre failles dans la falaise. Objectif : atteindre l\'épave.' },
+  { id: 'grotte', name: 'Grande grotte', desc: 'Une seule falaise creusée de six salles géantes qui s\'enchaînent : galerie des lanternes, sources chaudes, gouffre, grande nef où veille une baleine. Un passage étroit et gardé coupe au plus court. Objectif : atteindre l\'épave.' },
   { id: 'gen', name: 'Carte générée', desc: 'Une carte tirée d\'une graine : la même graine redonne toujours la même carte. Taille, densité et ennemis réglables.' },
 ];
 const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre', ambient: 'faune d\'ambiance' };
@@ -111,7 +112,7 @@ export function createUI(api) {
   const when = (t) => { try { return new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
   /**
    * Choisit un niveau dans la sélection, enregistre le choix et le charge.
-   * @param {string} id 'recif', 'gen' ou 'slot:identifiant'
+   * @param {string} id 'recif', 'grotte', 'gen' ou 'slot:identifiant'
    */
   function changeLevel(id) { game.sel.level = id; api.saveSel(); api.levelChanged(); selNote.textContent = ''; renderSelect(); }
   /**
@@ -144,7 +145,9 @@ export function createUI(api) {
     const r = (lab, w) => { const x = el('div', 'r2'); x.append(el('span', 'lb', lab), w); return x; };
     const can = el('button', 'tg' + (g.canyon ? ' on' : ''), g.canyon ? 'Oui' : 'Non'); can.addEventListener('click', () => upd({ canyon: !g.canyon }));
     const fau = el('button', 'tg' + (g.faults ? ' on' : ''), g.faults ? 'Oui' : 'Non'); fau.addEventListener('click', () => upd({ faults: !g.faults }));
-    selGen.append(r0, r('Taille', size), r('Obstacles', rng('density', GEN_RANGES.density[0], GEN_RANGES.density[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Ennemis', rng('enemies', GEN_RANGES.enemies[0], GEN_RANGES.enemies[1], 1, (v) => String(v))), r('Zones de décor', rng('zones', GEN_RANGES.zones[0], GEN_RANGES.zones[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Canyon', can), r('Failles de falaise', fau));
+    const shape = el('div', 'seg2'); [['square', 'Carré'], ['cave', 'Grotte à salles']].forEach(([k, n]) => { const b = el('button', 'tb' + (g.shape === k ? ' on' : ''), n); b.addEventListener('click', () => upd({ shape: k })); shape.appendChild(b); });
+    selGen.append(r0, r('Taille', size), r('Obstacles', rng('density', GEN_RANGES.density[0], GEN_RANGES.density[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Ennemis', rng('enemies', GEN_RANGES.enemies[0], GEN_RANGES.enemies[1], 1, (v) => String(v))), r('Zones de décor', rng('zones', GEN_RANGES.zones[0], GEN_RANGES.zones[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Canyon', can), ...(g.shape === 'cave' ? [r('Salles', rng('rooms', GEN_RANGES.rooms[0], GEN_RANGES.rooms[1], 1, (v) => String(v)))] : [r('Failles de falaise', fau)]));
+    selGen.insertBefore(r('Forme de la carte', shape), selGen.children[2]);
   }
   /**
    * Ajoute à la grille les cartes enregistrées dans le navigateur, remplit les boutons de la carte choisie (modifier, exporter, supprimer) et ceux de création et d'import.
@@ -245,6 +248,13 @@ export function createUI(api) {
     rng.addEventListener('input', () => { opts.volume = +rng.value / 100; audio.setVolume(opts.volume); saveOpts(); });
     rng.addEventListener('change', () => audio.play('click'));
     rv.appendChild(rng); optBody.appendChild(rv);
+    [['vAmb', 'Ambiance', 'amb'], ['vFx', 'Effets', 'fx'], ['vMusic', 'Musique', 'music']].forEach(([key, label, bus]) => {
+      const r = el('div', 'r2'); r.appendChild(el('label', '', label));
+      const g = el('input'); g.type = 'range'; g.min = '0'; g.max = '100'; g.value = String(Math.round(opts[key] * 100)); g.setAttribute('aria-label', label);
+      g.addEventListener('input', () => { opts[key] = +g.value / 100; audio.setBus(bus, opts[key]); saveOpts(); });
+      g.addEventListener('change', () => audio.play('click'));
+      r.appendChild(g); optBody.appendChild(r);
+    });
     optBody.appendChild(tgl('Couper le son', () => opts.muted, (v) => { opts.muted = v; audio.setMuted(v); }));
     optBody.appendChild(el('h3', '', 'Affichage'));
     optBody.appendChild(tgl('Afficher les images par seconde', () => opts.fps, (v) => { opts.fps = v; document.body.classList.toggle('nofps', !v); }));

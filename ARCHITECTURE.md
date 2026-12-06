@@ -77,7 +77,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 | Monde 3D | `main.js`, `creatures.js`, `materials.js`, `textures.js`, `geom.js` | Scène, terrain, décor, créatures, shaders |
 | Rendu | `main.js`, `postfx.js`, `highlight.js` | Qualité, post-traitement, contours des PNJ |
 | Interface | `ui.js`, `editor.js`, `debug.js`, `viewer.js`, `plan.js`, `dom.js` | Écrans, éditeur, debug, atelier des personnages, plan de carte en image |
-| Support | `audio.js`, `math.js` | Son synthétisé, fonctions communes |
+| Support | `audio.js`, `math.js` | Univers sonore synthétisé (ambiances, sons placés, musique), fonctions communes |
 
 ## Déroulement d'une image
 
@@ -98,6 +98,14 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 3. S'il s'agit d'un garde : ajouter son type dans `ENEMY_KINDS` de `level.js` et sa définition (portée, angle, vitesse, hauteur, ombre) dans `ENEMY_DEF` de `main.js`. S'il s'agit d'un PNJ neutre : l'ajouter dans `NPC_KINDS` de `level.js` et dans `spawnNPCs` de `main.js`.
 
 Les caractéristiques réglables (couleur, vitesse, taille, vision, altitude maximale) sont dans `chars.js` : bornes (`TRAITS`), nettoyage (`cleanTraits`, `cleanChars`) et enregistrement (`loadChars`, `saveChars`, clé `sls.chars`). `main.js` les applique (`applyChars`) : `styleCreature` de `creatures.js` recolore et redimensionne un modèle à partir de la couleur d'origine `base` de `species.js`, sans toucher aux blancs, noirs et matériaux lumineux. Un brouillon (`DRAFT`) montre les changements dans la visionneuse sans les enregistrer. Une espèce ajoutée a besoin d'une couleur `base` valide (testé).
+
+## Grottes
+
+Une grotte est `terrain.cave = { rooms, passages }` : salles `[x, z, rx, rz, lacet]` (ellipses) et passages `[x1, z1, x2, z2, largeur]` (capsules). `edgeSD(L)` renvoie une distance signée au bord de la zone ouverte (négative dedans) : pour un carré `max(|x|, |z|) - demi côté`, pour une grotte le minimum sur les salles (ellipse approchée, avec une ondulation de la paroi) et les passages (capsule exacte), avec une sortie rapide par disque englobant. `makeHeight` monte la falaise d'après cette distance, `makeWalk` en déduit `walk`, `clampTo`, `route` (ligne droite si libre, sinon A* sur une grille de 1,5 m puis lissage), `clear` (vue dégagée, échantillonnée au mètre, utilisée par les gardes, les sonars et le son) et `sd`. Le générateur (`buildCave`) enchaîne les salles en zigzag du départ à l'opposé, ajoute passages, raccourcis et alcôves, puis place gardes, PNJ, sonars et décor dans la zone ouverte seulement. La validation vérifie que chaque salle est atteignable depuis le départ. Un carré garde exactement la sortie d'avant (comparée à une référence figée dans les tests).
+
+## Univers sonore
+
+`audio.js` sépare le calcul du son. Fonctions pures, testées sous Node : `spatial` (balance, gain, coupure de filtre et réverbération d'une source vue depuis l'écouteur, avec le cas de la roche), `bedTargets` (niveaux des couches continues selon carte, altitude, tension, mouvement), `ambientPlan` (évènements aléatoires d'une fenêtre de temps, à partir d'un générateur à graine). `createEngine` construit le graphe sur n'importe quel `BaseAudioContext` : bus ambiance, effets, musique, réverbération par convolution générée (courte pour le récif, longue pour la grotte), filtre de pause, compresseur et limiteur de sortie. Comme le même code tourne sur un `OfflineAudioContext`, `render` mesure chaque son sans haut parleur. `createAudio` est la façade du jeu : le contexte ne démarre qu'au premier geste, `main.js` donne la scène, l'écouteur (centre de la caméra), l'altitude, le mouvement et la tension (qui monte vite à l'alerte et retombe lentement), et joue les sons du monde par `sfxAt` (qui détecte la roche entre la caméra et la source avec `WALK.clear`).
 
 ## Falaises, failles et zone praticable
 

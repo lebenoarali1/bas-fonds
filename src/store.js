@@ -43,13 +43,14 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null };
+export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {
   const s = store.get('opts', {}) || {};
   const o = { ...DEFAULT_OPTS };
   if (typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 1) o.volume = s.volume;
+  for (const k of ['vAmb', 'vFx', 'vMusic']) if (typeof s[k] === 'number' && s[k] >= 0 && s[k] <= 1) o[k] = s[k];
   if (typeof s.muted === 'boolean') o.muted = s.muted;
   if (typeof s.fps === 'boolean') o.fps = s.fps;
   if (typeof s.hint === 'boolean') o.hint = s.hint;
@@ -67,7 +68,7 @@ export const DEFAULT_SEL = { level: 'recif', heroes: [true, true, true, true], d
 export function loadSel() {
   const s = store.get('sel', {}) || {};
   const o = { ...DEFAULT_SEL, heroes: [...DEFAULT_SEL.heroes], gen: { ...GEN_DEFAULTS } };
-  if (s.level === 'recif' || s.level === 'gen' || (typeof s.level === 'string' && /^slot:\w+$/.test(s.level))) o.level = s.level;
+  if (s.level === 'recif' || s.level === 'grotte' || s.level === 'gen' || (typeof s.level === 'string' && /^slot:\w+$/.test(s.level))) o.level = s.level;
   if (s.gen && typeof s.gen === 'object') o.gen = genParams(s.gen);
   if (Array.isArray(s.heroes) && s.heroes.length === 4 && s.heroes.every((v) => typeof v === 'boolean') && s.heroes.some(Boolean)) o.heroes = [...s.heroes];
   if (['facile', 'normal', 'difficile'].includes(s.diff)) o.diff = s.diff;
