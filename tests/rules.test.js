@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LV_H, HOVER_T, RUN, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
+import { LV_H, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, a + ' vs ' + b);
 
@@ -113,4 +113,46 @@ test('difficultés', () => {
 test("l'atelier des personnages tourne à vitesse normale, même après une pause ou une vitesse x3", () => {
   assert.equal(timeScale('atelier', 0, false), 1);
   assert.equal(timeScale('atelier', 3, true), 1);
+});
+
+test('redescente automatique : vitesse constante, plus lente que la descente manuelle', () => {
+  assert.equal(stepAlt(16, 0, 1, true), 16 - DESCENT_SPEED);
+  assert.equal(stepAlt(1, 0, 1, true), 0, 'ne dépasse pas la cible');
+  // une seconde de descente automatique parcourt bien moins que la descente manuelle (lissée)
+  const manual = 16 - stepAlt(16, 0, 1 / 60, false) , auto = 16 - stepAlt(16, 0, 1 / 60, true);
+  assert.ok(manual > auto, 'la descente manuelle reste plus vive : ' + manual + ' contre ' + auto);
+  // un niveau en au moins 2 secondes
+  assert.ok(LV_H / DESCENT_SPEED >= 2);
+  // la montée n'est jamais ralentie par le drapeau
+  assert.equal(stepAlt(0, 8, 0.5, true), stepAlt(0, 8, 0.5, false));
+  assert.equal(stepAlt(7.995, 8, 0.1, false), 8, 'se pose exactement sur la cible');
+});
+
+test('baleine : au dessus des falaises, sphère de son rayon, aucun contact avec le sol', () => {
+  assert.ok(SKY_Y >= 46 + 8, 'plus haut que le sommet des falaises (46 m) avec une marge');
+  assert.equal(guardY(true, 46, 4, 12), SKY_Y, 'altitude absolue, même au dessus d\'une falaise');
+  assert.equal(guardY(true, 0, 4, 12), SKY_Y);
+  assert.equal(guardY(false, 5, 2, 0), 5 + 2 * LV_H);
+  assert.equal(guardY(false, 5, 0, 1.7), 5 + 1.7);
+  const s = guardSphere(22, 4, true, 1), n = guardSphere(22, 4, false, 1);
+  assert.equal(s.rad, 22); assert.equal(s.reach, 0);
+  assert.equal(n.rad, sphereRadius(22, 4)); assert.ok(n.reach > 0);
+  assert.equal(guardSphere(22, 4, true, 1.25).rad, 22 * 1.25);
+  // le héros le plus haut (niveau 4, 32 m) est hors de portée de la baleine
+  const hero = { camo: false, alt: 4 * LV_H, x: 0, y: 4 * LV_H, z: 0 };
+  assert.equal(enemySees({ lv: 4, cx: 0, cy: SKY_Y, cz: 0, rad: guardSphere(22, 4, true, 1.25).rad }, hero), false);
+});
+
+test('brouillard de vision : clair près des héros, sombre au loin, gardes cachés hors de vue', () => {
+  const seers = [{ x: 0, z: 0 }, { x: 100, z: 0 }];
+  near(fowLight(seers, 0, 0), 1);
+  near(fowLight(seers, 100, 5), 1);
+  near(fowLight(seers, 0, FOW_R * 1.5), FOW_DARK);
+  near(fowLight([], 0, 0), FOW_DARK, 1e-12);
+  assert.ok(fowLight(seers, FOW_R * 0.8, 0) < 1 && fowLight(seers, FOW_R * 0.8, 0) > FOW_DARK, 'dégradé entre les deux');
+  assert.ok(fowLight(seers, 20, 0) >= fowLight(seers, 30, 0), 'décroît avec la distance');
+  assert.equal(fowVisible(seers, 10, 0, false), true);
+  assert.equal(fowVisible(seers, 60, 0, false), false);
+  assert.equal(fowVisible(seers, 60, 0, true), true, 'un garde en alerte reste visible');
+  assert.equal(fowVisible([], 0, 0, false), false);
 });

@@ -2,7 +2,7 @@
  * @file Plan d'une carte : dessin à plat (vue du dessus) d'un niveau, pour l'exporter en image PNG.
  *
  * Rôle : produire une image lisible de la carte telle que l'éditeur la décrit : relief en fond, grille de 20 m, départ, objectif,
- * gardes avec leur parcours et leur niveau, sonars, PNJ neutres, objets, zones de décor et déclencheurs, plus un titre et une légende.
+ * gardes avec leur parcours et leur niveau, sonars, PNJ neutres, objets, zones de corail dangereux, zones de décor et déclencheurs, plus un titre et une légende.
  * Utilisé par : main.js (exportPlan, appelé par le bouton Exporter de l'éditeur).
  * Comment : drawPlan écrit dans un contexte 2D fourni, sans toucher au DOM ; le relief est passé sous forme d'une image déjà dessinée
  * (le fond de la mini carte du jeu). Les positions du niveau (mètres, axes x et z) deviennent des pixels par planCoords, testée à part.
@@ -98,6 +98,8 @@ export function drawPlan(g, side, L, relief, span = L.half) {
   g.setLineDash([]); g.globalAlpha = 1;
   // déclencheurs
   (L.triggers || []).forEach((/** @type {any} */ t) => { const [a, b] = P(t.x, t.z); g.strokeStyle = '#c78bff'; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.arc(a, b, t.r * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); g.fillStyle = '#c78bff'; g.fillRect(a - 3, b - 3, 6, 6); });
+  // zones de corail dangereux : disque rouge translucide, sous les objets
+  (L.objects || []).forEach((/** @type {any} */ o) => { if (o.t !== 'bommie' || !(o.hz > 0)) return; const [a, b] = P(o.x, o.z); g.fillStyle = 'rgba(255,60,50,0.22)'; g.strokeStyle = '#ff4a3a'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath(); g.arc(a, b, o.hz * k, 0, Math.PI * 2); g.fill(); g.stroke(); g.setLineDash([]); });
   // objets
   (L.objects || []).forEach((/** @type {any} */ o) => { const [a, b] = P(o.x, o.z), r = Math.max(2.5, (o.r || o.s || 1.5) * k); g.fillStyle = 'rgba(210,215,225,0.85)'; g.strokeStyle = '#1a2630'; g.lineWidth = 1; g.beginPath(); if (o.t === 'pillar') g.arc(a, b, r, 0, Math.PI * 2); else g.rect(a - r, b - r, r * 2, r * 2); g.fill(); g.stroke(); });
   // parcours des gardes et des PNJ
@@ -126,7 +128,7 @@ export function drawPlan(g, side, L, relief, span = L.half) {
   // échelle et légende
   const ly = oy + side + 22;
   g.fillStyle = '#e8f4ff'; g.fillRect(ox, ly - 12, 20 * k, 3); g.font = '12px Arial, sans-serif'; g.fillStyle = '#8fb4c8'; g.fillText('20 m', ox + 20 * k + 6, ly - 6);
-  const items = [['#5fe08a', 'Départ'], ['#ffd25a', 'Objectif'], ['#ffb020', 'Garde (chiffre : niveau)'], ['#66e6ff', 'Sonar'], [NPC_COLOR, 'PNJ neutre'], ['#c78bff', 'Déclencheur'], [FAULT_COLOR, 'Faille']];
+  const items = [['#5fe08a', 'Départ'], ['#ffd25a', 'Objectif'], ['#ffb020', 'Garde (chiffre : niveau)'], ['#66e6ff', 'Sonar'], [NPC_COLOR, 'PNJ neutre'], ['#c78bff', 'Déclencheur'], [FAULT_COLOR, 'Faille'], ['#ff4a3a', 'Corail dangereux']];
   let lx = ox + 110;
   items.forEach(([c, t]) => { g.fillStyle = c; g.beginPath(); g.arc(lx, ly - 9, 4, 0, Math.PI * 2); g.fill(); g.fillStyle = '#8fb4c8'; g.fillText(t, lx + 9, ly - 5); lx += 22 + g.measureText(t).width; });
 }

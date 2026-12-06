@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
-import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn } from './level.js';
+import { parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn } from './level.js';
 import { fixedLevelOf } from './species.js';
 
 const TAU = Math.PI * 2;
@@ -42,7 +42,7 @@ export const TOOLS = [
   { id: 'relief', name: 'Relief', key: '2', hint: 'Clic ou glisser : monter, creuser ou effacer le relief. Mode Canyon : ajoute un point au canyon. Mode Faille : perce un couloir dans la falaise, au bord le plus proche. Modes Salle et Passage : dessinent une grotte.' },
   { id: 'object', name: 'Objets', key: '3', hint: 'Clic : poser un obstacle ou une cheminée. Alt : sans aimantation.' },
   { id: 'zone', name: 'Zones de décor', key: '4', hint: 'Clic : poser une zone où le décor (algues, coraux, herbiers, roches) sera plus dense.' },
-  { id: 'enemy', name: 'Ennemis', key: '5', hint: 'Clic : poser un ennemi au niveau choisi. Son cône ou sa sphère s\'affiche aussitôt.' },
+  { id: 'enemy', name: 'Ennemis et PNJ', key: '5', hint: 'Clic : poser un ennemi au niveau choisi, ou un PNJ (tortue, raie, hippocampe). Cliquer un PNJ en mode Sélection montre sa trajectoire, qu\'on peut déplacer point par point.' },
   { id: 'patrol', name: 'Patrouille', key: '6', hint: 'Choisir un ennemi, puis cliquer pour ajouter ses points de passage dans l\'ordre. Retour arrière : retirer le dernier point.' },
   { id: 'mark', name: 'Départ, objectif', key: '7', hint: 'Clic : placer le départ de l\'équipe ou l\'épave à atteindre.' },
   { id: 'trigger', name: 'Déclencheurs', key: '8', hint: 'Clic : poser une zone qui affiche un message, déclenche l\'alarme ou termine la mission.' },
@@ -53,8 +53,11 @@ const TRIG_NAMES = { msg: 'Message', alarm: 'Alarme', win: 'Victoire' };
 const TRIG_COL = { msg: 0x6fc3ff, alarm: 0xff4a3a, win: 0xffd25a };
 const ENEMY_NAMES = { baudroie: 'Baudroie', requin: 'Requin', homard: 'Homard', globe: 'Poisson-globe', baleine: 'Baleine', sonar: 'Méduse sonar' };
 const ENEMY_COL = { baudroie: 0xffb020, requin: 0xd6e2ec, homard: 0xe0603a, globe: 0xf0e050, baleine: 0x6fa0d0, sonar: 0x66e6ff };
-const OBJ_NAMES = { pillar: 'Pilier de roche', bommie: 'Tête de corail', arch: 'Arche', vent: 'Cheminée' };
-const OBJ_DEF = { pillar: () => ({ t: 'pillar', r: 2, h: 7, yaw: r2(Math.random() * 3) }), bommie: () => ({ t: 'bommie', s: 2, sy: 1, yaw: r2(Math.random() * TAU) }), arch: () => ({ t: 'arch', s: 1.2, yaw: r2(Math.random() * TAU) }) };
+const NPC_NAMES = { tortue: 'Tortue', raie: 'Raie', hippo: 'Hippocampe' };
+const NPC_COL = { tortue: 0x8fdc6a, raie: 0xd9b987, hippo: 0xffd24a };
+const NPC_LOOP = { tortue: 14, raie: 18 };
+const OBJ_NAMES = { pillar: 'Pilier de roche', bommie: 'Tête de corail', hazard: 'Corail dangereux', arch: 'Arche', vent: 'Cheminée' };
+const OBJ_DEF = { pillar: () => ({ t: 'pillar', r: 2, h: 7, yaw: r2(Math.random() * 3) }), bommie: () => ({ t: 'bommie', s: 2, sy: 1, yaw: r2(Math.random() * TAU) }), hazard: () => ({ t: 'bommie', s: 2.4, sy: 1, yaw: r2(Math.random() * TAU), hz: 6 }), arch: () => ({ t: 'arch', s: 1.2, yaw: r2(Math.random() * TAU) }) };
 const LOOP = { baudroie: 12, requin: 22, homard: 8, baleine: 30 };
 
 /**
@@ -112,7 +115,7 @@ export function createEditor(api) {
     const L = ed.L; if (!s) return null;
     switch (s.kind) {
       case 'start': return L.start; case 'objective': return L.objective;
-      case 'enemy': return L.enemies[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': return L.objects[s.i]; case 'vent': return L.vents[s.i];
+      case 'enemy': return L.enemies[s.i]; case 'npc': return L.npcs[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': return L.objects[s.i]; case 'vent': return L.vents[s.i];
       case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'room': return L.terrain.cave.rooms[s.i]; case 'passage': return L.terrain.cave.passages[s.i]; case 'mouth': return L.terrain.cave.mouths[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
       default: return null;
     }
@@ -125,7 +128,7 @@ export function createEditor(api) {
   function getPos(s) {
     const it = itemOf(s); if (!it) return null;
     if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') return { x: it.x, z: it.z };
-    if (s.kind === 'enemy') { const p = it.pts[s.wp || 0] || it.pts[0]; return { x: p[0], z: p[1] }; }
+    if (s.kind === 'enemy' || s.kind === 'npc') { const p = it.pts[s.wp || 0] || it.pts[0]; return { x: p[0], z: p[1] }; }
     if (s.kind === 'passage') return { x: (it[0] + it[2]) / 2, z: (it[1] + it[3]) / 2 };
     return { x: it[0], z: it[1] };
   }
@@ -167,7 +170,7 @@ export function createEditor(api) {
     }
     [x, z] = bound(x, z); x = r2(x); z = r2(z);
     if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') { it.x = x; it.z = z; }
-    else if (s.kind === 'enemy') { const p = it.pts[s.wp || 0] || it.pts[0]; p[0] = x; p[1] = z; } else { it[0] = x; it[1] = z; }
+    else if (s.kind === 'enemy' || s.kind === 'npc') { const p = it.pts[s.wp || 0] || it.pts[0]; p[0] = x; p[1] = z; } else { it[0] = x; it[1] = z; }
   }
   /**
    * Rayon de sélection et d'affichage de l'élément choisi.
@@ -223,7 +226,7 @@ export function createEditor(api) {
   function fixSel() {
     const s = ed.sel; if (!s) return; const it = itemOf(s);
     if (!it) { ed.sel = null; return; }
-    if (s.kind === 'enemy' && s.wp != null && s.wp >= it.pts.length) s.wp = it.pts.length - 1;
+    if ((s.kind === 'enemy' || s.kind === 'npc') && s.wp != null && s.wp >= it.pts.length) s.wp = it.pts.length - 1;
   }
   /**
    * Relance la validation du niveau (erreurs, avertissements, informations).
@@ -238,6 +241,12 @@ export function createEditor(api) {
     const L = ed.L, c = [], on = (k) => ed.layers[k] || (k === 'zones' && ed.tool === 'zone') || (k === 'relief' && ed.tool === 'relief') || (k === 'triggers' && ed.tool === 'trigger');
     c.push({ kind: 'start', x: L.start.x, z: L.start.z, r: 3, p: 0 }, { kind: 'objective', x: L.objective.x, z: L.objective.z, r: 5, p: 0 });
     L.enemies.forEach((e, i) => e.pts.forEach((p, w) => c.push({ kind: 'enemy', i, wp: w, x: p[0], z: p[1], r: 2.4, p: 0 })));
+    L.npcs.forEach((n, i) => {
+      const sel = ed.sel && ed.sel.kind === 'npc' && ed.sel.i === i, live = api.npcPos ? api.npcPos(i) : null;
+      if (sel) n.pts.forEach((p, w) => c.push({ kind: 'npc', i, wp: w, x: p[0], z: p[1], r: 2.4, p: 0 }));
+      else c.push({ kind: 'npc', i, wp: 0, x: n.pts[0][0], z: n.pts[0][1], r: 2.4, p: 0 });
+      if (live) c.push({ kind: 'npc', i, wp: 0, x: live.x, z: live.z, r: 3.4, p: 1, live: true });
+    });
     L.sonars.forEach((p, i) => c.push({ kind: 'sonar', i, x: p[0], z: p[1], r: 2.4, p: 0 }));
     L.objects.forEach((o, i) => c.push({ kind: 'object', i, x: o.x, z: o.z, r: o.t === 'pillar' ? o.r : o.t === 'bommie' ? o.s * 1.1 : 3.6 * o.s, p: 1 }));
     L.vents.forEach((p, i) => c.push({ kind: 'vent', i, x: p[0], z: p[1], r: 1.8, p: 1 }));
@@ -280,7 +289,7 @@ export function createEditor(api) {
     const s = ed.sel; if (!s) return false; const L = ed.L;
     if (s.kind === 'start' || s.kind === 'objective') { api.toast('Le départ et l\'objectif ne se suppriment pas : déplacez-les', true); return false; }
     const label = 'Supprimer';
-    if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
+    if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'npc') L.npcs.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
     else if (s.kind === 'canyon') L.terrain.canyon.splice(s.i, 1); else if (s.kind === 'fault') L.terrain.faults.splice(s.i, 1); else if (s.kind === 'trigger') L.triggers.splice(s.i, 1); else if (s.kind === 'zone') L.zones[s.zk].splice(s.i, 1);
     else if (s.kind === 'reef') L.terrain.reefs.splice(s.i, 1); else if (s.kind === 'bump') L.terrain.bumps.splice(s.i, 1);
     else if (s.kind === 'passage') L.terrain.cave.passages.splice(s.i, 1);
@@ -302,6 +311,7 @@ export function createEditor(api) {
     const L = ed.L, it = itemOf(s), off = 4; let n = null;
     if (s.kind === 'object') { if (L.objects.length >= LIMITS.objects) return api.toast('Nombre maximal d\'objets atteint', false); L.objects.push({ ...clone(it), x: r2(inb(it.x + off)), z: r2(inb(it.z + off)) }); n = { kind: 'object', i: L.objects.length - 1 }; }
     else if (s.kind === 'enemy') { if (L.enemies.length >= LIMITS.enemies) return api.toast('Nombre maximal d\'ennemis atteint', false); const c = clone(it); c.pts = c.pts.map((p) => [r2(inb(p[0] + off)), r2(inb(p[1] + off))]); L.enemies.push(c); n = { kind: 'enemy', i: L.enemies.length - 1, wp: 0 }; }
+    else if (s.kind === 'npc') { if (L.npcs.length >= LIMITS.npcs) return api.toast('Nombre maximal de PNJ atteint', false); const c = clone(it); c.pts = c.pts.map((p) => [r2(inb(p[0] + off)), r2(inb(p[1] + off))]); L.npcs.push(c); n = { kind: 'npc', i: L.npcs.length - 1, wp: 0 }; }
     else if (s.kind === 'sonar') { L.sonars.push([r2(inb(it[0] + off)), r2(inb(it[1] + off))]); n = { kind: 'sonar', i: L.sonars.length - 1 }; }
     else if (s.kind === 'vent') { L.vents.push([r2(inb(it[0] + off)), r2(inb(it[1] + off))]); n = { kind: 'vent', i: L.vents.length - 1 }; }
     else if (s.kind === 'trigger') { L.triggers.push({ ...clone(it), x: r2(inb(it.x + off)), z: r2(inb(it.z + off)) }); n = { kind: 'trigger', i: L.triggers.length - 1 }; }
@@ -348,6 +358,11 @@ export function createEditor(api) {
       if (L.zones[o.kind].length >= LIMITS.zones) return api.toast('Nombre maximal de zones atteint', false);
       L.zones[o.kind].push([x, z, o.r, o.k]); ed.sel = { kind: 'zone', zk: o.kind, i: L.zones[o.kind].length - 1 }; commit('Zone : ' + ZONE_NAMES[o.kind]);
     } else if (t === 'enemy') {
+      if (NPC_NAMES[o.kind]) {
+        if (L.npcs.length >= LIMITS.npcs) return api.toast('Nombre maximal de PNJ atteint (' + LIMITS.npcs + ')', false);
+        const d = NPC_LOOP[o.kind], pts = o.kind === 'hippo' ? [[x, z]] : [[x - d, z - d], [x + d, z - d], [x + d, z + d], [x - d, z + d]].map((p) => [r2(inb(p[0])), r2(inb(p[1]))]);
+        L.npcs.push({ k: o.kind, pts }); ed.sel = { kind: 'npc', i: L.npcs.length - 1, wp: 0 }; commit('Poser : ' + NPC_NAMES[o.kind]); return;
+      }
       if (o.kind === 'sonar') { if (L.sonars.length >= LIMITS.sonars) return api.toast('Nombre maximal de sonars atteint', false); L.sonars.push([x, z]); ed.sel = { kind: 'sonar', i: L.sonars.length - 1 }; commit('Poser un sonar'); return; }
       if (L.enemies.length >= LIMITS.enemies) return api.toast('Nombre maximal d\'ennemis atteint (' + LIMITS.enemies + ')', false);
       const d = LOOP[o.kind], pts = o.kind === 'globe' ? [[x, z]] : [[x - d, z - d], [x + d, z - d], [x + d, z + d], [x - d, z + d]].map((p) => [r2(inb(p[0])), r2(inb(p[1]))]);
@@ -366,7 +381,13 @@ export function createEditor(api) {
    */
   function addWaypoint(x, z) {
     const s = ed.sel, L = ed.L;
-    if (!s || s.kind !== 'enemy') return api.toast('Choisissez d\'abord un ennemi (clic dessus)', true);
+    if (!s || (s.kind !== 'enemy' && s.kind !== 'npc')) return api.toast('Choisissez d\'abord un ennemi ou un PNJ (clic dessus)', true);
+    if (s.kind === 'npc') {
+      const n = L.npcs[s.i];
+      if (n.k === 'hippo') return api.toast('Un hippocampe reste autour de son point : il n\'a pas de trajectoire', true);
+      if (n.pts.length >= LIMITS.pts) return api.toast('12 points au maximum par trajectoire', false);
+      n.pts.push([x, z]); ed.sel = { kind: 'npc', i: s.i, wp: n.pts.length - 1 }; commit('Point de trajectoire'); return;
+    }
     const e = L.enemies[s.i];
     if (e.k === 'globe') return api.toast('Un poisson-globe reste en place : il n\'a pas de patrouille', true);
     if (e.pts.length >= LIMITS.pts) return api.toast('12 points au maximum par patrouille', false);
@@ -442,11 +463,11 @@ export function createEditor(api) {
     if (type === 'down') {
       if (ed.tool === 'select') {
         const c = pick(g.x, g.z);
-        if (c) { select(c); const p = getPos(c); ed.drag = { s: ed.sel, ox: p.x - g.x, oz: p.z - g.z, moved: false, whole: e.shiftKey && c.kind === 'enemy', last: p }; }
+        if (c) { select(c); const p = getPos(c); ed.drag = { s: ed.sel, ox: p.x - g.x, oz: p.z - g.z, moved: false, whole: (e.shiftKey || !!c.live) && (c.kind === 'enemy' || c.kind === 'npc'), last: p }; }
         else { select(null); }
       } else if (ed.tool === 'patrol') {
         const c = pick(g.x, g.z);
-        if (c && c.kind === 'enemy') select(c); else addWaypoint(x, z);
+        if (c && (c.kind === 'enemy' || c.kind === 'npc')) select(c); else addWaypoint(x, z);
       } else if (ed.tool === 'relief') {
         ed.drag = { stamps: [], last: { x: g.x, z: g.z }, changed: false }; if (brush(x, z, ed.drag.stamps)) ed.drag.changed = true; refreshOverlay();
       } else place(x, z, e);
@@ -510,7 +531,7 @@ export function createEditor(api) {
     if (k === 'g') { ed.layers.grid = !ed.layers.grid; refreshOverlay(); refreshPanel(); updateGhost(); return true; }
     if (e.code === 'Delete') { removeSel(); return true; }
     if (e.code === 'Backspace') {
-      if (ed.tool === 'patrol' && ed.sel && ed.sel.kind === 'enemy') { const en = ed.L.enemies[ed.sel.i]; if (en.k !== 'globe' && en.pts.length > 1) { en.pts.pop(); ed.sel.wp = en.pts.length - 1; commit('Retirer un point'); } return true; }
+      if (ed.tool === 'patrol' && ed.sel && (ed.sel.kind === 'enemy' || ed.sel.kind === 'npc')) { const en = ed.sel.kind === 'npc' ? ed.L.npcs[ed.sel.i] : ed.L.enemies[ed.sel.i]; if (en.k !== 'globe' && en.k !== 'hippo' && en.pts.length > 1) { en.pts.pop(); ed.sel.wp = en.pts.length - 1; commit('Retirer un point'); } return true; }
       removeSel(); return true;
     }
     if (e.code === 'Escape') {
@@ -677,6 +698,14 @@ export function createEditor(api) {
       e.pts.forEach((p, w) => { const m = dot(p[0], p[1], w === 0 ? 1.1 : 0.7, col); if (w === 0) disc(p[0], p[1], 1.6, col, 0.9); });
       if (e.k === 'globe') { const p = e.pts[0], h = e.heading || 0; addLine([new THREE.Vector3(p[0], H(p[0], p[1]) + 0.7, p[1]), new THREE.Vector3(p[0] + Math.sin(h) * 4, H(p[0], p[1]) + 0.7, p[1] + Math.cos(h) * 4)], col, 0.9, false, 26); }
     });
+    // PNJ : un repère à leur départ ; leur trajectoire n'apparaît que lorsqu'on les choisit
+    L.npcs.forEach((n, i) => {
+      const col = NPC_COL[n.k], sel = !!ed.sel && ed.sel.kind === 'npc' && ed.sel.i === i;
+      if (sel && n.pts.length > 1) addLine(n.pts.map((p) => new THREE.Vector3(p[0], H(p[0], p[1]) + 0.6, p[1])), col, 1, true, 25);
+      if (sel && n.k === 'hippo') circle(n.pts[0][0], n.pts[0][1], 3, col, 0.8);
+      if (sel) n.pts.forEach((p, w) => dot(p[0], p[1], w === 0 ? 1.1 : 0.7, col));
+      disc(n.pts[0][0], n.pts[0][1], sel ? 1.6 : 1.1, col, sel ? 0.9 : 0.55);
+    });
     L.sonars.forEach(([x, z]) => { disc(x, z, 1.6, ENEMY_COL.sonar, 0.9); dot(x, z, 0.8, ENEMY_COL.sonar); });
     L.vents.forEach(([x, z]) => dot(x, z, 1.0, 0xff8a3a));
     if (showT) L.triggers.forEach((t) => { circle(t.x, t.z, t.r, TRIG_COL[t.t], 0.9); dot(t.x, t.z, 0.8, TRIG_COL[t.t]); });
@@ -735,8 +764,9 @@ export function createEditor(api) {
     const h = ed.hover; if (!h || !ed.on || ed.paused) { ghost.visible = false; updateGrid(); return; }
     const t = ed.tool, o = ed.o[t]; let r = 0, col = 0xffffff;
     if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : o.mode === 'room' || o.mode === 'passage' ? 0xc9a8ff : o.mode === 'mouth' ? 0x8be9ff : 0x7dffb0; if (o.mode === 'mouth') r = 8; if (o.mode === 'fault') r = 3; if (o.mode === 'room') r = 12; if (o.mode === 'passage') r = 3; }
-    else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'arch' ? 4.3 : 1.2; col = 0xcfe8ff; }
+    else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'hazard' ? 6 : o.kind === 'arch' ? 4.3 : 1.2; col = o.kind === 'hazard' ? 0xff5a4a : 0xcfe8ff; }
     else if (t === 'zone') { r = o.r; col = ZONE_COL[o.kind]; }
+    else if (t === 'enemy' && NPC_NAMES[o.kind]) { r = 2; col = NPC_COL[o.kind]; }
     else if (t === 'enemy') { const inf = o.kind === 'sonar' ? { range: 5 } : api.enemyInfo(o.kind); r = o.kind === 'sonar' ? 5 : ((fixedLevelOf(o.kind) ?? o.lv) >= 2 ? inf.sph : inf.range); col = ENEMY_COL[o.kind]; }
     else if (t === 'trigger') { r = o.r; col = TRIG_COL[o.type]; }
     else if (t === 'mark') { r = o.which === 'start' ? 2.4 : 7; col = o.which === 'start' ? 0x7dffb0 : 0xffd25a; }
@@ -829,15 +859,15 @@ export function createEditor(api) {
       if (o.mode === 'up' || o.mode === 'down') box.append(range('Force', o.h, 0.3, 4, 0.1, (v) => v.toFixed(1) + ' m', (v) => { o.h = v; re(); }));
       box.append(el('p', 'tip', o.mode === 'room' ? 'Un clic pose une salle ovale (clic sur une salle existante : la choisir). Réglez sa taille et sa direction dans la sélection. ' + ed.L.terrain.cave.rooms.length + ' sur ' + LIMITS.rooms + '.' : o.mode === 'mouth' ? 'Un clic près d\'un bord perce une bouche ouverte sur la mer, reliée à la salle la plus proche. L\'entrée est la bouche proche du départ, la sortie celle proche de l\'épave. ' + ed.L.terrain.cave.mouths.length + ' sur ' + LIMITS.mouths + '.' : o.mode === 'passage' ? (ed.pending ? 'Cliquez sur la salle d\'arrivée.' : 'Deux clics, de salle à salle, tracent un passage. ' + ed.L.terrain.cave.passages.length + ' sur ' + LIMITS.passages + '.') : o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
     } else if (t === 'object') {
-      box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
-      box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
+      box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['hazard', 'Corail dangereux'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
+      box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : o.kind === 'hazard' ? 'Corail rouge entouré d\'une zone interdite aux héros, à contourner. Réglez son rayon (2 à ' + HAZARD_MAX + ' m) dans la sélection. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
     } else if (t === 'zone') {
       box.append(seg(ZONE_KINDS.map((k) => [k, ZONE_NAMES[k]]), o.kind, (v) => { o.kind = v; re(); }));
       box.append(range('Rayon', o.r, 6, 40, 1, (v) => v + ' m', (v) => { o.r = v; re(); }), range('Densité', o.k, 0.1, 1, 0.1, (v) => Math.round(v * 100) + ' %', (v) => { o.k = v; }));
     } else if (t === 'enemy') {
-      box.append(seg([['baudroie', 'Baudroie'], ['requin', 'Requin'], ['homard', 'Homard'], ['globe', 'Globe'], ['baleine', 'Baleine'], ['sonar', 'Sonar']], o.kind, (v) => { o.kind = v; re(); }));
-      if (o.kind !== 'sonar' && fixedLevelOf(o.kind) == null) box.append(el('div', 'rw', '<label>Niveau</label>')), box.lastChild.appendChild(seg([0, 1, 2, 3, 4].map((n) => [n, 'N' + n]), o.lv, (v) => { o.lv = v; re(); }));
-      box.append(el('p', 'tip', o.kind === 'sonar' ? 'Cercle de détection fixe autour de la méduse.' : o.kind === 'baleine' ? 'La baleine reste toujours au niveau 4 : sphère de détection en 3D.' : o.lv <= 1 ? 'Niveaux 0 et 1 : cône de vision.' : 'Niveaux 2 à 4 : sphère de détection en 3D.'));
+      box.append(seg([['baudroie', 'Baudroie'], ['requin', 'Requin'], ['homard', 'Homard'], ['globe', 'Globe'], ['baleine', 'Baleine'], ['sonar', 'Sonar'], ['tortue', 'Tortue'], ['raie', 'Raie'], ['hippo', 'Hippocampe']], o.kind, (v) => { o.kind = v; re(); }));
+      if (o.kind !== 'sonar' && !NPC_NAMES[o.kind] && fixedLevelOf(o.kind) == null) box.append(el('div', 'rw', '<label>Niveau</label>')), box.lastChild.appendChild(seg([0, 1, 2, 3, 4].map((n) => [n, 'N' + n]), o.lv, (v) => { o.lv = v; re(); }));
+      box.append(el('p', 'tip', NPC_NAMES[o.kind] ? 'PNJ neutre : il ne détecte personne. ' + ed.L.npcs.length + ' sur ' + LIMITS.npcs + '. En mode Sélection, un clic sur lui montre sa trajectoire.' : o.kind === 'sonar' ? 'Cercle de détection fixe autour de la méduse.' : o.kind === 'baleine' ? 'La baleine vole au dessus des falaises, hors de l\'échelle des niveaux : décor vivant, elle ne détecte personne.' : o.lv <= 1 ? 'Niveaux 0 et 1 : cône de vision.' : 'Niveaux 2 à 4 : sphère de détection en 3D.'));
     } else if (t === 'mark') {
       box.append(seg([['start', 'Départ'], ['goal', 'Objectif']], o.which, (v) => { o.which = v; re(); }));
       box.append(el('p', 'tip', 'L\'équipe démarre autour du départ. L\'épave est atteinte quand un héros est à moins de 7 m.'));
@@ -847,7 +877,7 @@ export function createEditor(api) {
       if (o.type === 'msg') { const i = el('input', 'txt'); i.type = 'text'; i.maxLength = 80; i.value = o.text; i.setAttribute('aria-label', 'Texte du message'); i.addEventListener('change', () => { o.text = i.value; }); box.append(i); }
       box.append(el('p', 'tip', o.type === 'msg' ? 'Le texte s\'affiche quand un héros entre dans la zone.' : o.type === 'alarm' ? 'Tous les ennemis passent en alerte pendant 8 secondes.' : 'Un héros dans la zone termine la mission.'));
     } else if (t === 'patrol') {
-      const s = ed.sel; box.append(el('p', 'tip', s && s.kind === 'enemy' ? 'Ennemi choisi : ' + ENEMY_NAMES[ed.L.enemies[s.i].k] + ', ' + ed.L.enemies[s.i].pts.length + ' point(s). Cliquez pour ajouter un point.' : 'Aucun ennemi choisi : cliquez sur un ennemi.'));
+      const s = ed.sel; box.append(el('p', 'tip', s && s.kind === 'enemy' ? 'Ennemi choisi : ' + ENEMY_NAMES[ed.L.enemies[s.i].k] + ', ' + ed.L.enemies[s.i].pts.length + ' point(s). Cliquez pour ajouter un point.' : s && s.kind === 'npc' ? 'PNJ choisi : ' + NPC_NAMES[ed.L.npcs[s.i].k] + ', ' + ed.L.npcs[s.i].pts.length + ' point(s). Cliquez pour ajouter un point.' : 'Aucun ennemi ni PNJ choisi : cliquez sur l\'un d\'eux.'));
     } else box.append(el('p', 'tip', 'Cliquez sur un élément pour le choisir, puis glissez pour le déplacer.'));
   }
   /**
@@ -887,9 +917,12 @@ export function createEditor(api) {
     if (s.kind === 'start') { title('Départ de l\'équipe'); posF(); }
     else if (s.kind === 'objective') { title('Objectif : l\'épave'); posF(); }
     else if (s.kind === 'object') {
-      title(OBJ_NAMES[it.t]); posF();
+      title(it.t === 'bommie' && it.hz > 0 ? OBJ_NAMES.hazard : OBJ_NAMES[it.t]); posF();
       if (it.t === 'pillar') { field(box, 'Rayon', () => it.r, (v) => { it.r = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Hauteur', () => it.h, (v) => { it.h = r2(v); }, { min: 2, max: 16, step: 0.5 }); }
-      else if (it.t === 'bommie') { field(box, 'Taille', () => it.s, (v) => { it.s = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Étirement', () => it.sy, (v) => { it.sy = r2(v); }, { min: 0.5, max: 1.6, step: 0.1 }); }
+      else if (it.t === 'bommie') {
+        field(box, 'Taille', () => it.s, (v) => { it.s = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Étirement', () => it.sy, (v) => { it.sy = r2(v); }, { min: 0.5, max: 1.6, step: 0.1 });
+        field(box, 'Zone dangereuse (m, 0 : aucune)', () => it.hz || 0, (v) => { if (+v > 0) it.hz = r2(clamp(+v, HAZARD_MIN, HAZARD_MAX)); else delete it.hz; }, { min: 0, max: HAZARD_MAX, step: 1 });
+      }
       else field(box, 'Taille', () => it.s, (v) => { it.s = r2(v); }, { min: 0.6, max: 2.4, step: 0.1 });
       field(box, 'Rotation (°)', () => deg(it.yaw), (v) => { it.yaw = r2(rad(v)); }, { min: 0, max: 360, step: 15 });
     } else if (s.kind === 'vent') { title('Cheminée'); posF(); }
@@ -902,6 +935,16 @@ export function createEditor(api) {
         box.appendChild(el('div', 'tip', it.pts.length + ' point(s) de passage. Point choisi : ' + ((s.wp || 0) + 1) + '.'));
         const row = el('div', 'acts2');
         row.append(btn('Ajouter des points', 'sb', () => setTool('patrol')), btn('Retirer ce point', 'sb', () => { if (it.pts.length > 1) { it.pts.splice(s.wp || 0, 1); s.wp = Math.min(s.wp || 0, it.pts.length - 1); commit('Retirer un point'); } }), btn('Inverser le sens', 'sb', () => { it.pts.reverse(); s.wp = 0; commit('Inverser la patrouille'); }));
+        box.appendChild(row);
+      }
+    } else if (s.kind === 'npc') {
+      title(NPC_NAMES[it.k] + ' ' + (s.i + 1) + ' (PNJ)'); posF();
+      field(box, 'Espèce', () => it.k, (v) => { it.k = v; if (v === 'hippo') { it.pts = [it.pts[0]]; s.wp = 0; } else if (it.pts.length < 2) { const [x, z] = it.pts[0], d = NPC_LOOP[v]; it.pts = [[x, z], [r2(inb(x + d)), z], [r2(inb(x + d)), r2(inb(z + d))]]; } }, { opts: Object.entries(NPC_NAMES) });
+      if (it.k === 'hippo') box.appendChild(el('div', 'tip', 'Il reste autour de ce point, dans un rayon de 3 m.'));
+      else {
+        box.appendChild(el('div', 'tip', it.pts.length + ' point(s) de trajectoire, parcourus en boucle. Point choisi : ' + ((s.wp || 0) + 1) + '. Glissez un point pour le déplacer, Majuscule pour déplacer toute la trajectoire.'));
+        const row = el('div', 'acts2');
+        row.append(btn('Ajouter des points', 'sb', () => setTool('patrol')), btn('Retirer ce point', 'sb', () => { if (it.pts.length > 2) { it.pts.splice(s.wp || 0, 1); s.wp = Math.min(s.wp || 0, it.pts.length - 1); commit('Retirer un point'); } }), btn('Inverser le sens', 'sb', () => { it.pts.reverse(); s.wp = 0; commit('Inverser la trajectoire'); }));
         box.appendChild(row);
       }
     } else if (s.kind === 'sonar') { title('Méduse sonar'); posF(); }
@@ -994,11 +1037,10 @@ export function createEditor(api) {
       } catch (e) { api.toast('Lecture du fichier impossible', false); }
     });
     a.append(imp, fi); box.appendChild(a);
-    box.appendChild(el('div', 'ttl', 'Exporter les cartes'));
+    box.appendChild(el('div', 'ttl', 'Exporter la carte'));
     const ex = el('div', 'acts2');
     ex.append(
       btn('Cette carte (.json)', 'sb', () => { const ok = api.download('niveau-' + api.slug(ed.L.name) + '.json', JSON.stringify(ed.L, null, 1)); api.toast(ok ? 'Carte exportée en JSON' : 'Export impossible dans ce navigateur', ok); }),
-      btn('Toutes les cartes (.json)', 'sb', () => { const n = api.exportAll(ed.L, ed.slotId); api.toast(n ? n + ' carte(s) exportée(s) dans un seul fichier' : 'Export impossible dans ce navigateur', !!n); }),
       btn('Plan de la carte (.png)', 'sb', async () => { const ok = await api.exportPlan(ed.L); api.toast(ok ? 'Plan exporté en image' : 'Export de l\'image impossible dans ce navigateur', ok); }),
     );
     box.appendChild(ex);

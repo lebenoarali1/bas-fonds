@@ -10,7 +10,7 @@
  * Manipule : des objets niveau (terrain, objets, gardes, sonars, PNJ, zones, déclencheurs), des nombres au hasard à graine (mulberry32).
  */
 
-import { fixedLevelOf } from './species.js';
+import { fixedLevelOf, isSky } from './species.js';
 import { TAU, clamp, smooth, mulberry32 } from './math.js';
 import { LV_H } from './rules.js';
 
@@ -29,6 +29,8 @@ export const HERO_OFFSETS = [[0, 0], [-3, -1.5], [-1.5, -3.5], [2.5, -2.5]];
 export const HERO_R = 0.8;
 export const WIN_R = 7;
 export const LIMITS = { objects: 160, enemies: 40, sonars: 12, bumps: 300, zones: 60, triggers: 20, npcs: 30, pts: 12, vents: 12, reefs: 24, canyon: 12, faults: 8, rooms: 12, passages: 16, mouths: 4 };
+/** Rayon minimal et maximal, en mètres, de la zone dangereuse d'un corail (`hz` d'une tête de corail ; 0 ou absent : corail ordinaire). */
+export const HAZARD_MIN = 2, HAZARD_MAX = 16;
 /** Hauteur de la falaise de bord au-dessus du fond, en mètres : plus haut que le niveau 4 (32 m), donc infranchissable même à la nage. */
 export const CLIFF_H = 46;
 /** Profondeur du canyon par défaut et bornes réglables dans l'éditeur, en mètres. */
@@ -133,7 +135,7 @@ export function normalizeLevel(src) {
     if (!b || !OBJECT_KINDS.includes(b.t)) return null;
     const x = r2(num(b.x)), z = r2(num(b.z)), yaw = r2(num(b.yaw));
     if (b.t === 'pillar') return { t: 'pillar', x, z, r: r2(clamp(num(b.r, 2), 0.6, 6)), h: r2(clamp(num(b.h, 7), 2, 16)), yaw };
-    if (b.t === 'bommie') return { t: 'bommie', x, z, s: r2(clamp(num(b.s, 2), 0.6, 6)), sy: r2(clamp(num(b.sy, 1), 0.5, 1.6)), yaw };
+    if (b.t === 'bommie') { const hz = num(b.hz, 0) > 0 ? r2(clamp(num(b.hz), HAZARD_MIN, HAZARD_MAX)) : 0; return { t: 'bommie', x, z, s: r2(clamp(num(b.s, 2), 0.6, 6)), sy: r2(clamp(num(b.sy, 1), 0.5, 1.6)), yaw, ...(hz ? { hz } : {}) }; }
     return { t: 'arch', x, z, s: r2(clamp(num(b.s, 1.2), 0.6, 2.4)), yaw };
   }).filter(Boolean);
   L.enemies = arr(src.enemies).slice(0, LIMITS.enemies).map((e) => {
@@ -478,6 +480,104 @@ export function obstaclesOf(L) {
   return out;
 }
 /**
+ * Zones dangereuses du niveau : le disque de rayon `hz` autour de chaque corail déclaré dangereux. Aucun héros n'y entre, à aucune altitude, il faut les contourner. Les gardes n'en tiennent pas compte.
+ * @param {any} L niveau normalisé
+ * @returns {{x:number,z:number,r:number,o:number}[]} cercles interdits aux héros, `o` est l'indice de l'objet
+ */
+export function hazardsOf(L) {
+  const out = [];
+  L.objects.forEach((b, i) => { if (b.t === 'bommie' && b.hz > 0) out.push({ x: b.x, z: b.z, r: b.hz, o: i }); });
+  return out;
+}
+/**
+ * Un point est-il dans une zone dangereuse ?
+ * @param {{x:number,z:number,r:number}[]} hz zones dangereuses
+ * @param {number} x position au sol
+ * @param {number} z position au sol
+ * @param {number} [pad] marge supplémentaire, en mètres
+ * @returns {{x:number,z:number,r:number}|undefined} la première zone qui contient le point
+ */
+export const inHazard = (hz, x, z, pad = 0) => hz.find((c) => Math.hypot(x - c.x, z - c.z) < c.r + pad);
+/**
+ * Ramène un point hors des zones dangereuses : s'il est dans l'une d'elles, il est repoussé sur son bord.
+ * @param {{x:number,z:number,r:number}[]} hz zones dangereuses
+ * @param {number} x position au sol
+ * @param {number} z position au sol
+ * @param {number} [pad] marge au delà du bord, en mètres
+ * @returns {number[]} point corrigé [x, z]
+ */
+export function outOfHazards(hz, x, z, pad = 0.3) {
+  for (let k = 0; k < 4; k++) {
+    const c = inHazard(hz, x, z, pad - 1e-6); if (!c) break;
+    const d = Math.hypot(x - c.x, z - c.z);
+    if (d < 1e-6) { x = c.x + c.r + pad; z = c.z; continue; }
+    const f = (c.r + pad) / d; x = c.x + (x - c.x) * f; z = c.z + (z - c.z) * f;
+  }
+  return [x, z];
+}
+/**
+ * Contourne des zones interdites : un segment qui traverse un cercle est remplacé par un chemin qui le longe, trouvé par recherche A* sur une grille de 1,5 m puis lissé en lignes droites.
+ * Fonctionne aussi quand plusieurs zones se touchent ou se chevauchent. Les points de départ et d'arrivée ne bougent pas ;
+ * un point qui serait dans un cercle n'est pas pris en compte (il faut d'abord l'en sortir avec outOfHazards) ; si aucun chemin n'existe, le segment est rendu tel quel.
+ * @param {number[][]} path points de passage [x, z], du premier au dernier
+ * @param {{x:number,z:number,r:number}[]} hz cercles à éviter
+ * @param {number} [margin] distance de sécurité au delà du bord, en mètres
+ * @returns {number[][]} nouveau chemin
+ */
+export function detour(path, hz, margin = 0.5) {
+  const out = [[path[0][0], path[0][1]]];
+  for (let i = 1; i < path.length; i++) for (const p of detourSeg(path[i - 1], path[i], hz, margin)) out.push(p);
+  return out;
+}
+/**
+ * Contourne les zones sur un seul segment : renvoie les points à suivre après a, le dernier étant b.
+ * @param {number[]} a début [x, z]
+ * @param {number[]} b fin [x, z]
+ * @param {{x:number,z:number,r:number}[]} hz cercles à éviter
+ * @param {number} margin distance de sécurité au delà du bord, en mètres
+ * @returns {number[][]}
+ */
+function detourSeg(a, b, hz, margin) {
+  const rel = hz.filter((q) => Math.hypot(a[0] - q.x, a[1] - q.z) >= q.r && Math.hypot(b[0] - q.x, b[1] - q.z) >= q.r);
+  if (!rel.some((q) => segHitsCircle(a[0], a[1], b[0], b[1], q))) return [[b[0], b[1]]];
+  const cell = 1.5, pad = 2 * Math.max(...rel.map((q) => q.r)) + 10, x0 = Math.min(a[0], b[0]) - pad, z0 = Math.min(a[1], b[1]) - pad;
+  const w = Math.ceil((Math.abs(a[0] - b[0]) + 2 * pad) / cell) + 1, h = Math.ceil((Math.abs(a[1] - b[1]) + 2 * pad) / cell) + 1;
+  const blocked = new Uint8Array(w * h);
+  for (const q of rel) {
+    const rad = q.r + margin, i0 = Math.max(0, Math.floor((q.x - rad - x0) / cell)), i1 = Math.min(w - 1, Math.ceil((q.x + rad - x0) / cell));
+    const j0 = Math.max(0, Math.floor((q.z - rad - z0) / cell)), j1 = Math.min(h - 1, Math.ceil((q.z + rad - z0) / cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (Math.hypot(x0 + i * cell - q.x, z0 + j * cell - q.z) < rad) blocked[j * w + i] = 1;
+  }
+  const cellOf = (p) => Math.max(0, Math.min(h - 1, Math.round((p[1] - z0) / cell))) * w + Math.max(0, Math.min(w - 1, Math.round((p[0] - x0) / cell)));
+  const s = cellOf(a), g = cellOf(b); blocked[s] = 0; blocked[g] = 0;
+  const gx = g % w, gz = (g - gx) / w, cost = new Float32Array(w * h).fill(Infinity), from = new Int32Array(w * h).fill(-1), done = new Uint8Array(w * h);
+  /** @type {number[][]} */ const heap = [];
+  /** Ajoute une case au tas, triée par coût estimé. */
+  const push = (k, f) => { heap.push([f, k]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+  /** Retire la case de plus faible coût estimé. */
+  const pop = () => { const top = heap[0], last = /** @type {number[]} */ (heap.pop()); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top[1]; };
+  cost[s] = 0; push(s, 0);
+  while (heap.length) {
+    const k = pop(); if (done[k]) continue; done[k] = 1; if (k === g) break;
+    const ci = k % w, cj = (k - ci) / w;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+      const n = nj * w + ni; if (blocked[n] || done[n]) continue;
+      if (di && dj && (blocked[cj * w + ni] || blocked[nj * w + ci])) continue;
+      const c = cost[k] + (di && dj ? 1.4142 : 1); if (c < cost[n]) { cost[n] = c; from[n] = k; push(n, c + Math.hypot(ni - gx, nj - gz)); }
+    }
+  }
+  if (!done[g]) return [[b[0], b[1]]];
+  /** @type {number[][]} */ const pts = []; for (let k = g; k !== -1; k = from[k]) { const i = k % w; pts.push([x0 + i * cell, z0 + (k - i) / w * cell]); }
+  pts.reverse(); pts[0] = [a[0], a[1]]; pts[pts.length - 1] = [b[0], b[1]];
+  /** Le segment p vers q reste-t-il à bonne distance de toutes les zones ? */
+  const clear = (p, q) => !rel.some((c) => segHitsCircle(p[0], p[1], q[0], q[1], { x: c.x, z: c.z, r: c.r + margin * 0.5 }));
+  /** @type {number[][]} */ const res = []; let i = 0;
+  while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !clear(pts[i], pts[j])) j--; res.push(pts[j]); i = j; }
+  return res;
+}
+/**
  * Position de départ du héros d'index i, décalée autour du point de départ du niveau.
  * @param {any} L niveau
  * @param {number} i index du héros de 0 à 3
@@ -504,7 +604,7 @@ export function reachability(L, extra = [], full = false) {
   const half = L.half, cell = 2, n = Math.ceil(half * 2 / cell) + 1, blocked = new Uint8Array(n * n), pad = HERO_R + 0.2;
   /** Convertit une coordonnée en mètres en indice de case de la grille d'accessibilité, borné à la grille. */
   const toI = (v) => clamp(Math.round((v + half) / cell), 0, n - 1);
-  [...obstaclesOf(L), ...extra].forEach((o) => {
+  [...obstaclesOf(L), ...hazardsOf(L), ...extra].forEach((o) => {
     const rad = o.r + pad, i0 = toI(o.x - rad), i1 = toI(o.x + rad), j0 = toI(o.z - rad), j1 = toI(o.z + rad);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (Math.hypot(i * cell - half - o.x, j * cell - half - o.z) < rad) blocked[j * n + i] = 1;
   });
@@ -558,6 +658,9 @@ export function validateLevel(L) {
   if (!inb(L.start.x, L.start.z, 2)) add('error', 'start-out', 'Le départ est hors de la zone jouable.', L.start);
   if (!inb(L.objective.x, L.objective.z, 2)) add('error', 'goal-out', 'L\'objectif est hors de la zone jouable.', L.objective);
   HERO_OFFSETS.forEach((_, i) => { const p = heroStart(L, i), o = inObs(p.x, p.z, 0, HERO_R); if (o) add(i ? 'warn' : 'error', 'hero-in-rock', 'Le héros ' + (i + 1) + ' démarre dans un obstacle.', p); });
+  const hzs = hazardsOf(L);
+  if (inHazard(hzs, L.start.x, L.start.z, 3.5)) add('error', 'hazard-start', 'Le départ est dans une zone de corail dangereux ou trop près de son bord.', L.start);
+  if (inHazard(hzs, L.objective.x, L.objective.z)) add('error', 'hazard-goal', 'L\'objectif est dans une zone de corail dangereux.', L.objective);
   const dSG = Math.hypot(L.start.x - L.objective.x, L.start.z - L.objective.z);
   if (dSG < 40) add('warn', 'too-close', 'Départ et objectif sont à moins de 40 m : le niveau sera très court.', L.objective);
   const rep = reachability(L, [], cave);
@@ -565,7 +668,8 @@ export function validateLevel(L) {
   L.enemies.forEach((e, i) => {
     const name = 'Ennemi ' + (i + 1) + ' (' + e.k + ')';
     e.pts.forEach(([x, z], j) => {
-      if (!inb(x, z, 1)) add('error', 'enemy-out', name + ' : un point est hors de la zone jouable.', { x, z });
+      if (isSky(e.k)) { if (Math.max(Math.abs(x), Math.abs(z)) > half) add('error', 'enemy-out', name + ' : un point est hors de la carte.', { x, z }); }
+      else if (!inb(x, z, 1)) add('error', 'enemy-out', name + ' : un point est hors de la zone jouable.', { x, z });
       else { const o = inObs(x, z, e.lv, 0.3); if (o) add('error', 'enemy-in-rock', name + ' est dans un rocher.', { x, z }); }
       if (Math.hypot(x - L.start.x, z - L.start.z) < 14 && !e.test) add('warn', 'enemy-near-start', name + ' est à moins de 14 m du départ.', { x, z });
     });
@@ -611,7 +715,7 @@ export function validateLevel(L) {
   if (L.objects.length >= LIMITS.objects) add('warn', 'objects-max', 'Nombre maximal d\'objets atteint (' + LIMITS.objects + ').');
   if (L.terrain.bumps.length >= LIMITS.bumps) add('warn', 'bumps-max', 'Nombre maximal de coups de pinceau de relief atteint (' + LIMITS.bumps + ').');
   const errors = issues.filter((i) => i.sev === 'error').length, warns = issues.filter((i) => i.sev === 'warn').length;
-  return { ok: errors === 0, errors, warns, issues, reach: rep, stats: { objects: L.objects.length, enemies: L.enemies.length, sonars: L.sonars.length, npcs: L.npcs.length, obstacles: obs.length, bumps: L.terrain.bumps.length, triggers: L.triggers.length, distance: Math.round(dSG) } };
+  return { ok: errors === 0, errors, warns, issues, reach: rep, stats: { hazards: hzs.length, objects: L.objects.length, enemies: L.enemies.length, sonars: L.sonars.length, npcs: L.npcs.length, obstacles: obs.length, bumps: L.terrain.bumps.length, triggers: L.triggers.length, distance: Math.round(dSG) } };
 }
 
 /**

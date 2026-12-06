@@ -20,26 +20,26 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { LV_H, HOVER_T, RUN, SPEEDS, DIFFICULTY, angDiff, levelOfAlt, sphereRadius, groundReach, enemySees, timeScale, climb as climbRule, tickDescent } from './rules.js';
+import { LV_H, HOVER_T, RUN, SPEEDS, DIFFICULTY, angDiff, levelOfAlt, guardSphere, guardY, stepAlt, fowLight, fowVisible, FOW_R, FOW_DARK, enemySees, timeScale, climb as climbRule, tickDescent } from './rules.js';
 import { mergeMap, matchAction } from './keymap.js';
 import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, hazardsOf, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
 import { TAU, lerp, smooth, clamp, mulberry32, hash2 } from './math.js';
 import { el, $ } from './dom.js';
 import { TX } from './textures.js';
-import { uTime, uCaus, uTQ, surf, smoothMats, track, std, skin, env, sway, GLOW, halo } from './materials.js';
+import { uTime, uCaus, uTQ, uFow, surf, smoothMats, track, std, skin, env, sway, GLOW, halo } from './materials.js';
 import { jitterGeo, ni } from './geom.js';
 import { createHighlight } from './highlight.js';
 import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
-import { ATTACK_PERIOD, attackPose, placePrey, stageDistance } from './attack.js';
-import { SPECIES, castsGroundShadow, fixedLevelOf, colorOf } from './species.js';
+import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance } from './attack.js';
+import { SPECIES, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, MAKERS, styleCreature } from './creatures.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits } from './chars.js';
 
@@ -57,7 +57,7 @@ const WORLD = 110;
 let HALF = 110;
 const opts = loadOpts();
 let keymap = mergeMap(store.get('keys', null));
-const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: false };
+const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: false, fow: opts.fow, attack: opts.attack, freeze: false };
 const audio = createAudio({ volume: opts.volume, muted: opts.muted, vAmb: opts.vAmb, vFx: opts.vFx, vMusic: opts.vMusic });
 /** Tension sonore de 0 à 1 : monte vite quand un garde alerte, retombe lentement. */
 let tens = 0, audPaused = false;
@@ -283,6 +283,10 @@ function inst(geo, mat, base, fn, o = {}) {
   return out;
 }
 const obstacles = [];
+/** Zones de corail dangereux du niveau : disques où aucun héros n'entre, à aucune altitude (voir hazardsOf). */
+const hazards = [];
+/** Matériaux partagés par les anneaux des zones dangereuses, pulsés à chaque image. */
+const hazMats = { ring: new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), fill: new THREE.MeshBasicMaterial({ color: 0xff2a20, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) };
 
 // géométries communes à tous les niveaux (créées une seule fois)
 const rockLod = [2, 3, 5].map((d, i) => jitterGeo(new THREE.IcosahedronGeometry(1, d), [0.42, 0.4, 0.38][i]));
@@ -489,11 +493,30 @@ function buildDecor() {
 
 /* objets posés (piliers, têtes de corail, arches) : ce sont eux que l'éditeur déplace et que la validation vérifie */
 /**
+ * Dessine une zone de corail dangereux : un disque et un anneau rouges qui suivent le relief du fond.
+ * @param {{x:number,z:number,r:number}} z zone (centre et rayon, en mètres)
+ * @returns {THREE.Group} groupe ajouté à la scène
+ */
+function hazardZone(z) {
+  const grp = new THREE.Group(), seg = 72, rings = Math.max(3, Math.round(z.r / 2.5));
+  /** Disque ou anneau dont chaque sommet est posé sur le relief : de r0 à r1, en n anneaux. */
+  const skin = (r0, r1, n) => {
+    const pos = [], idx = [];
+    for (let k = 0; k <= n; k++) for (let i = 0; i < seg; i++) { const a = i / seg * TAU, r = r0 + (r1 - r0) * k / n, x = z.x + Math.cos(a) * r, zz = z.z + Math.sin(a) * r; pos.push(x, H(x, zz) + 0.22, zz); }
+    for (let k = 0; k < n; k++) for (let i = 0; i < seg; i++) { const a = k * seg + i, b = k * seg + (i + 1) % seg, c = (k + 1) * seg + i, d = (k + 1) * seg + (i + 1) % seg; idx.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+  };
+  const fill = new THREE.Mesh(skin(0.01, z.r, rings), hazMats.fill), edge = new THREE.Mesh(skin(Math.max(0.1, z.r - 0.5), z.r, 1), hazMats.ring);
+  fill.renderOrder = edge.renderOrder = 4; fill.frustumCulled = edge.frustumCulled = false; grp.add(fill, edge); scene.add(grp); return grp;
+}
+/**
  * Construit les objets posés du niveau (piliers, têtes de corail, arches) et remplit la liste des obstacles utilisée par les règles.
+
  * @param {any} L niveau au format de level.js
  */
 function buildObjects(L) {
   obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o));
+  hazards.length = 0; hazardsOf(L).forEach((o) => hazards.push(o)); hazards.forEach((z) => worldObjs.push(hazardZone(z)));
   const d = new THREE.Object3D(), c = new THREE.Color();
   const P = L.objects.filter((b) => b.t === 'pillar');
   if (P.length) {
@@ -507,9 +530,11 @@ function buildObjects(L) {
   const B = L.objects.filter((b) => b.t === 'bommie');
   if (B.length) {
     const bg = once('gBommie', () => lod3(bommieGeo)), m = new THREE.InstancedMesh(bg[0], once('mBommie', () => env(0xffffff, 'pore', 0.5, 0.85, 0.2, { emissive: 0x2a1020 })), B.length);
-    B.forEach(({ x, z, s, sy, yaw }, i) => {
+    B.forEach(({ x, z, s, sy, yaw, hz }, i) => {
       d.position.set(x, H(x, z) + s * 0.35, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s * sy, s); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
-      c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.06, 0.5, 0.4 + hv(x, z, 4) * 0.14, THREE.SRGBColorSpace); m.setColorAt(i, c); aoSpots.push({ x, z, r: s * 1.4, core: true });
+      if (hz > 0) c.setHSL(0.995 + (hv(x, z, 3) - 0.5) * 0.02, 0.88, 0.45 + hv(x, z, 4) * 0.08, THREE.SRGBColorSpace);
+      else c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.06, 0.5, 0.4 + hv(x, z, 4) * 0.14, THREE.SRGBColorSpace);
+      m.setColorAt(i, c); aoSpots.push({ x, z, r: s * 1.4, core: true });
     });
     m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, bg]); worldObjs.push(m);
   }
@@ -788,7 +813,7 @@ const HEROES = [
 ];
 HEROES.forEach((h) => {
   const c = h.make(); h.def = { speed: h.speed, lvMax: h.lvMax, css: h.css }; h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.queue = []; h.stuck = 0; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false;
-  h.lvl = 0; h.alt = 0; h.lvT = 0; h.run = false; h.rs = 0; h.active = true; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
+  h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.run = false; h.rs = 0; h.active = true; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
   h.drop = makeDrop(h.css);
   h.mkM = new THREE.MeshBasicMaterial({ color: h.css, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   h.mk = new THREE.Group(); h.mk.add(new THREE.Mesh(new THREE.RingGeometry(0.42, 0.58, 32).rotateX(-Math.PI / 2), h.mkM));
@@ -797,6 +822,8 @@ HEROES.forEach((h) => {
   scene.add(h.g);
 });
 let selected = 0;
+/** Instant du dernier message « zone infranchissable », pour ne pas le répéter à chaque image. */
+let hazMsgT = -99;
 const selRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
 selRing.renderOrder = 6; scene.add(selRing);
 const ripple = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -833,13 +860,13 @@ const ENEMY_DEF = {
  */
 function addEnemy(kind, pts, heading = 0, o = {}) {
   const ch = CHARS[kind] || {}, vm = ch.vision ?? 1, d = vm === 1 && ch.speed == null ? ENEMY_DEF[kind] : { ...ENEMY_DEF[kind], range: ENEMY_DEF[kind].range * vm, sph: ENEMY_DEF[kind].sph * vm, speed: ch.speed ?? ENEMY_DEF[kind].speed };
-  const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, alt = lv ? lv * LV_H : d.hover;
+  const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, sky = isSky(kind);
   styleCreature(c, SPECIES[kind].base, ch);
-  const e = { kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, base: o.rad ?? d.sph };
+  const e = { kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
   const vs = game.vision;
   if (lv <= 1) { e.fan = makeFan(d.range * vs, d.fov); if (lv === 1) e.fan2 = makeFan(d.range * vs, d.fov, LV_H + 0.14); }
-  else { const rad = sphereRadius(e.base, lv, vs); e.zone = makeSphereZone(rad, groundReach(rad, lv)); }
-  e.badge = badge(lv); e.drop = lv ? makeDrop(0xffc060) : null;
+  else { const s = guardSphere(e.base, lv, sky, vs); e.zone = makeSphereZone(s.rad, s.reach); }
+  e.badge = badge(lv); e.drop = lv && !sky ? makeDrop(0xffc060) : null;
   scene.add(c.g); ENEMIES.push(e); castTree(c.g, !!d.cast); return e;
 }
 /**
@@ -1112,10 +1139,17 @@ function resize() {
 new ResizeObserver(resize).observe(canvas.parentElement);
 
 const ptrs = new Map(); let tapStart = null, pinch0 = 0, dist0 = 0, moved = false, edDrag = null;
+/** Rotation de la caméra au clic molette : identifiant du pointeur et dernière abscisse, ou null. */
+let rotDrag = null;
+/** Radians de rotation de la caméra par pixel parcouru avec le bouton du milieu. */
+const ROT_PX = 0.007;
 canvas.addEventListener('contextmenu', (e) => { if (game.state === 'edit') e.preventDefault(); });
+canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
   if (game.state === 'atelier') { canvas.setPointerCapture(e.pointerId); viewer.pointer('down', e); return; }
   if (bench.on) return;
+  if (e.button === 1 && (game.state === 'play' || game.state === 'paused') && rotDrag == null) { e.preventDefault(); rotDrag = { id: e.pointerId, x: e.clientX }; canvas.setPointerCapture(e.pointerId); hideHint(); camGoto = null; return; }
   if (game.state === 'edit' && e.button === 0 && ptrs.size === 0 && edDrag == null) { edDrag = e.pointerId; canvas.setPointerCapture(e.pointerId); editor.pointer('down', e); return; }
   canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   hideHint(); camGoto = null;
@@ -1124,6 +1158,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (game.state === 'atelier') { viewer.pointer('move', e); return; }
+  if (rotDrag && rotDrag.id === e.pointerId) { const a = (e.clientX - rotDrag.x) * ROT_PX; rotDrag.x = e.clientX; camS.yawT -= a; camS.yaw -= a; return; }
   if (game.state === 'edit' && edDrag === e.pointerId) { editor.pointer('move', e); return; }
   if (game.state === 'edit' && edDrag == null && !ptrs.has(e.pointerId)) { editor.pointer('hover', e); return; }
   const p = ptrs.get(e.pointerId); if (!p) return;
@@ -1142,12 +1177,13 @@ canvas.addEventListener('pointermove', (e) => {
  */
 function endPtr(e) {
   if (game.state === 'atelier') { viewer.pointer('up', e); return; }
+  if (rotDrag && rotDrag.id === e.pointerId) { rotDrag = null; return; }
   if (edDrag === e.pointerId) { edDrag = null; editor.pointer('up', e); return; }
   const had = ptrs.has(e.pointerId); ptrs.delete(e.pointerId);
   if (had && ptrs.size === 0 && !moved && tapStart && game.state !== 'edit') onTap(e.clientX, e.clientY);
   if (ptrs.size === 0) tapStart = null; pinch0 = 0;
 }
-canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', (e) => { if (edDrag === e.pointerId) { edDrag = null; editor.pointer('cancel', e); return; } ptrs.delete(e.pointerId); moved = true; });
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', (e) => { if (rotDrag && rotDrag.id === e.pointerId) { rotDrag = null; return; } if (edDrag === e.pointerId) { edDrag = null; editor.pointer('cancel', e); return; } ptrs.delete(e.pointerId); moved = true; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (game.state === 'atelier') { viewer.wheel(e); return; } camS.dist = clamp(camS.dist * (1 + Math.sign(e.deltaY) * 0.08), 22, game.state === 'edit' ? 300 : 190); }, { passive: false });
 const rc = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
 /**
@@ -1170,14 +1206,16 @@ function pickGround(ray) {
 }
 let lastTap = null;
 /**
- * Donne un ordre de marche ou de course à un héros et pose les repères visuels de destination.
+ * Donne un ordre de marche ou de course à un héros et pose les repères visuels de destination. Sans effet pour un héros mort.
  * @param {number} i index du héros
  * @param {number} x destination
  * @param {number} z destination
  * @param {boolean} run vrai pour courir
  */
 function orderMove(i, x, z, run) {
-  const h = HEROES[i], wp = WALK.route(h.pos.x, h.pos.y, x, z); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
+  if (!HEROES[i] || HEROES[i].dead) return;
+  [x, z] = outOfHazards(hazards, x, z, 0.6);
+  const h = HEROES[i], wp = detour([[h.pos.x, h.pos.y], ...WALK.route(h.pos.x, h.pos.y, x, z)], hazards, 0.5).slice(1); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
   h.mkM.color.set(run ? 0xfff2a8 : h.css); h.mk2.visible = !!run;
   h.mk.position.set(x, H(x, z) + 0.16, z); h.mk.visible = true;
   ripple.position.set(x, H(x, z) + 0.15, z); rippleT = 0; ripple.material.color.set(run ? 0xfff2a8 : h.css);
@@ -1191,8 +1229,8 @@ function onTap(cx, cy) {
   if (game.state !== 'play') return;
   const r = canvas.getBoundingClientRect(), px = cx - r.left, py = cy - r.top, now = performance.now();
   let best = -1, bd = 52, eb = null, ebd = 46;
-  HEROES.forEach((h, i) => { if (!h.active) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
-  ENEMIES.forEach((e) => { v3.set(e.g.position.x, e.g.position.y + 0.9, e.g.position.z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < ebd) { ebd = d; eb = e; } });
+  HEROES.forEach((h, i) => { if (!h.active || h.dead) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
+  ENEMIES.forEach((e) => { if (!e.g.visible) return; v3.set(e.g.position.x, e.g.position.y + 0.9, e.g.position.z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < ebd) { ebd = d; eb = e; } });
   if (best >= 0 && (!eb || bd <= ebd)) { select(best); lastTap = null; return; }
   if (eb) { toggleZone(eb); lastTap = null; return; }
   v2.set((px / W) * 2 - 1, -(py / Hh) * 2 + 1); rc.setFromCamera(v2, cam);
@@ -1242,9 +1280,9 @@ function toggleAllZones() { const on = !ENEMIES.some((x) => x.zoneOn) && !NPCS.s
  */
 function climb(i) {
   const h = HEROES[i];
-  if (!h.active || game.state !== 'play') return;
+  if (!h.active || h.dead || game.state !== 'play') return;
   if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
-  const r = climbRule(h.lvl, h.lvMax); h.lvT = HOVER_T;
+  const r = climbRule(h.lvl, h.lvMax); h.lvT = HOVER_T; h.autoDown = false;
   if (r.atMax) { toast(h.name + ' : niveau maximum (' + h.lvMax + ')', true); audio.play('denied'); return; }
   h.lvl = r.lvl; audio.play('climb');
 }
@@ -1254,9 +1292,9 @@ function climb(i) {
  */
 function dive(i) {
   const h = HEROES[i];
-  if (!h.active || game.state !== 'play') return;
+  if (!h.active || h.dead || game.state !== 'play') return;
   if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
-  if (h.lvl > 0) { h.lvl = 0; h.lvT = 0; audio.play('dive'); }
+  if (h.lvl > 0) { h.lvl = 0; h.lvT = 0; h.autoDown = false; audio.play('dive'); }
 }
 /**
  * Place un héros directement à un endroit (outil de debug).
@@ -1284,11 +1322,11 @@ function zoomBy(f) { camS.dist = clamp(camS.dist * f, 22, game.state === 'edit' 
  * Sélectionne un héros et recentre la caméra sur lui.
  * @param {number} k index du héros
  */
-function pickHero(k) { if (!HEROES[k] || !HEROES[k].active) return; hideHint(); select(k); camGoto = { x: HEROES[k].pos.x, z: HEROES[k].pos.y }; }
+function pickHero(k) { if (!HEROES[k] || !HEROES[k].active || HEROES[k].dead) return; hideHint(); select(k); camGoto = { x: HEROES[k].pos.x, z: HEROES[k].pos.y }; }
 /**
  * Sélectionne le héros actif suivant (touche Tab).
  */
-function nextHero() { for (let k = 1; k <= HEROES.length; k++) { const j = (selected + k) % HEROES.length; if (HEROES[j].active) { pickHero(j); return; } } }
+function nextHero() { for (let k = 1; k <= HEROES.length; k++) { const j = (selected + k) % HEROES.length; if (HEROES[j].active && !HEROES[j].dead) { pickHero(j); return; } } }
 /**
  * Coupe ou rétablit le son et enregistre le réglage (touche M).
  */
@@ -1391,17 +1429,6 @@ function importLevelText(text) {
  */
 function exportSaved(id) { const e = getSavedLevel(id); if (!e) return false; return download('niveau-' + slug(e.name) + '.json', JSON.stringify(e.data, null, 1)); }
 /**
- * Exporte toutes les cartes en un seul fichier : celles enregistrées dans le navigateur, avec l'état en cours d'édition à la place de la version enregistrée.
- * @param {any} cur niveau ouvert dans l'éditeur (modifications non enregistrées comprises)
- * @param {string|null} slotId emplacement du niveau ouvert, ou null s'il n'est pas enregistré
- * @returns {number} nombre de cartes exportées, 0 si le navigateur refuse
- */
-function exportAll(cur, slotId) {
-  const saved = listLevels().map((e) => (e.id === slotId ? normalizeLevel(cur) : e.data));
-  if (!saved.some((d) => sameLevel(d, cur))) saved.push(normalizeLevel(cur));
-  return download('cartes-bas-fonds.json', serializeBundle(saved)) ? saved.length : 0;
-}
-/**
  * Exporte toutes les cartes enregistrées dans le navigateur en un seul fichier (depuis l'écran de sélection).
  * @returns {number} nombre de cartes exportées, 0 s'il n'y en a pas ou si le navigateur refuse
  */
@@ -1438,9 +1465,10 @@ const editor = createEditor({
   rebuild: (L, o = {}) => { loadLevel(L, { keepCam: !!o.keepCam }); loadedKey = 'editor'; if (!o.keepCam && game.state === 'edit') { camS.dist = 88; camS.pitch = 1.05; } },
   pan: (f, r) => { const k = camS.dist * 0.035, fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw); camS.tx = clamp(camS.tx + (fx * f + rx * r) * k, -PAN, PAN); camS.tz = clamp(camS.tz + (fz * f + rz * r) * k, -PAN, PAN); camGoto = null; },
   rotate: (d) => { camS.yawT += d * Math.PI / 2; }, zoom: (f) => zoomBy(f), focus: (x, z) => { camGoto = { x, z }; },
-  toast, audio, download, slug, blank: () => blankLevel(), exportAll, exportPlan,
+  toast, audio, download, slug, blank: () => blankLevel(), exportPlan,
   test: (L) => testFromEditor(L), exit: () => closeEditor(), validate: validateLevel,
   save: saveLevel, list: listLevels, remove: deleteLevel, get: getSavedLevel, importText: importLevelText,
+  npcPos: (i) => (NPCS[i] ? { x: NPCS[i].x, z: NPCS[i].z } : null),
   enemyInfo: (k) => ENEMY_DEF[k] && { range: ENEMY_DEF[k].range * ((CHARS[k] || {}).vision ?? 1), fov: ENEMY_DEF[k].fov, sph: ENEMY_DEF[k].sph * ((CHARS[k] || {}).vision ?? 1), label: ENEMY_DEF[k].label },
 });
 /**
@@ -1528,7 +1556,7 @@ ui.buildHeroBar();
  * Sélectionne un héros comme héros actif : anneau, puce de la barre des héros.
  * @param {number} i index du héros
  */
-function select(i) { if (!HEROES[i].active) return; if (i !== selected) audio.play('select'); selected = i; ui.setSelected(i); selRing.material.color.set(HEROES[i].css); }
+function select(i) { if (!HEROES[i].active || HEROES[i].dead) return; if (i !== selected) audio.play('select'); selected = i; ui.setSelected(i); selRing.material.color.set(HEROES[i].css); }
 select(0);
 $('#rotL').addEventListener('click', () => { camS.yawT += Math.PI / 2; hideHint(); });
 $('#rotR').addEventListener('click', () => { camS.yawT -= Math.PI / 2; hideHint(); });
@@ -1572,7 +1600,7 @@ function drawMini() {
   mctx.closePath(); mctx.stroke();
   const [ox, oy] = P(wreckPos.x, wreckPos.z); mctx.fillStyle = '#ffd25a'; mctx.beginPath(); mctx.moveTo(ox, oy - 6); mctx.lineTo(ox + 5, oy); mctx.lineTo(ox, oy + 6); mctx.lineTo(ox - 5, oy); mctx.closePath(); mctx.fill(); mctx.strokeStyle = '#4a3200'; mctx.lineWidth = 1; mctx.stroke();
   ENEMIES.forEach((e) => { const [px, py] = P(e.x, e.z); mctx.fillStyle = e.alert > 0 ? '#ff3a30' : colorOf(e.kind); mctx.beginPath(); mctx.arc(px, py, 3.2, 0, TAU); mctx.fill(); mctx.strokeStyle = 'rgba(0,0,0,0.6)'; mctx.lineWidth = 1; mctx.stroke(); });
-  HEROES.forEach((h, i) => { if (!h.active) return; const [px, py] = P(h.pos.x, h.pos.y); mctx.fillStyle = h.css; mctx.beginPath(); mctx.arc(px, py, i === selected ? 4.6 : 3.4, 0, TAU); mctx.fill(); mctx.strokeStyle = i === selected ? '#fff' : 'rgba(0,0,0,0.7)'; mctx.lineWidth = i === selected ? 2 : 1; mctx.stroke(); });
+  HEROES.forEach((h, i) => { if (!h.active || h.dead) return; const [px, py] = P(h.pos.x, h.pos.y); mctx.fillStyle = h.css; mctx.beginPath(); mctx.arc(px, py, i === selected ? 4.6 : 3.4, 0, TAU); mctx.fill(); mctx.strokeStyle = i === selected ? '#fff' : 'rgba(0,0,0,0.7)'; mctx.lineWidth = i === selected ? 2 : 1; mctx.stroke(); });
 }
 let miniDown = false;
 /**
@@ -1603,7 +1631,7 @@ function setQ(i) {
   qi = clamp(i, 0, NQ - 1); const q = QUAL[qi];
   try { if (q.post) ensureComposer(); if (q.post > 1) ensureCinema(); } catch (e) { NQ = qi; return setQ(Math.max(0, qi - 1)); }
   applyRes();
-  uCaus.value = q.caus; uTQ.value = q.tex;
+  uCaus.value = q.caus * opts.caus; uTQ.value = q.tex;
   snow.geometry.setDrawRange(0, q.snow); plankton.geometry.setDrawRange(0, q.plank);
   qualityMeshes.forEach((m) => { const u = m.userData, on = qi >= u.minQ; m.count = on ? Math.min(u.N, Math.max(u.fish ? 1 : 0, Math.round(u.base * (u.fish ? q.fish : q.inst)))) : 0; m.visible = on; });
   shafts.forEach((m) => { m.visible = qi >= m.userData.minQ && m.userData.on !== false; });
@@ -1670,7 +1698,7 @@ function applyDifficulty(name) {
   ENEMIES.forEach((e) => {
     if (e.kind === 'meduse') return;
     if (e.fan) { e.fan.range = e.d.range * v; if (e.fan2) e.fan2.range = e.fan.range; }
-    if (e.zone) { const rad = sphereRadius(e.base, e.lv, v); e.zone.setRad(rad, groundReach(rad, e.lv)); }
+    if (e.zone) { const s = guardSphere(e.base, e.lv, e.sky, v); e.zone.setRad(s.rad, s.reach); }
   });
 }
 /**
@@ -1678,7 +1706,8 @@ function applyDifficulty(name) {
  * @param {boolean} [keepCam] vrai pour ne pas toucher à la caméra
  */
 function resetMission(keepCam) {
-  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; });
+  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.atk = null; });
+  ATTACKS.length = 0; ENEMIES.forEach((e) => { e.atk = null; }); game.defT = 0;
   removeSpawned();
   ENEMIES.forEach((e) => {
     e.alert = 0; e.fs = undefined; if (e.kind === 'meduse') return;
@@ -1724,7 +1753,7 @@ function toMenu() { game.fromEditor = false; HEROES.forEach((h) => { h.active = 
  */
 function endMission(h) {
   game.ended = true; audio.play('win');
-  ui.renderEnd({ time: game.time, alerts: game.alerts, heroes: HEROES.filter((x) => x.active).length, maxLvl: game.maxLvl, diff: game.diff, by: h.name });
+  ui.renderEnd({ won: true, time: game.time, alerts: game.alerts, heroes: HEROES.filter((x) => x.active && !x.dead).length, maxLvl: game.maxLvl, diff: game.diff, by: h.name });
   setState('end', 'end');
 }
 /**
@@ -1778,7 +1807,7 @@ function toggleFullscreen() {
  * @returns {boolean}
  */
 function seesHero(e, h, wy) {
-  if (!h.active || game.god) return false;
+  if (!h.active || h.dead || game.god) return false;
   const hero = { camo: h.camo, alt: h.alt, x: h.pos.x, y: h.g.position.y, z: h.pos.y };
   const seen = e.lv <= 1 ? enemySees({ lv: e.lv, ax: e.x + Math.sin(e.yaw) * e.d.ahead, az: e.z + Math.cos(e.yaw) * e.d.ahead, yaw: e.yaw, range: e.fan.range, fov: e.fan.fov }, hero) : enemySees({ lv: e.lv, cx: e.x, cy: wy, cz: e.z, rad: e.zone.rad }, hero);
   return seen && WALK.clear(e.x, e.z, h.pos.x, h.pos.y);
@@ -1851,6 +1880,112 @@ function stepEat(dt) {
  */
 function removeSpawned() { const l = ENEMIES.filter((e) => e.spawned); l.forEach(removeEnemy); return l.length; }
 
+/**
+ * Règle une option du panneau de debug et l'enregistre avec les réglages : brouillard de vision, mode attaque, son coupé, reflets des vagues.
+ * @param {string} k nom de l'option : fow, attack, muted ou caus
+ * @param {boolean|number} v nouvelle valeur (booléen, ou nombre de 0 à 1 pour caus)
+ */
+function setDebugOpt(k, v) {
+  if (k === 'fow') game.fow = opts.fow = !!v;
+  else if (k === 'attack') game.attack = opts.attack = !!v;
+  else if (k === 'muted') { opts.muted = !!v; audio.setMuted(!!v); }
+  else if (k === 'caus') { opts.caus = clamp(+v, 0, 1); uCaus.value = QUAL[qi].caus * opts.caus; }
+  store.set('opts', opts);
+}
+
+/* ------------------------------------------------------------ brouillard de vision */
+/** Vrai quand le brouillard de vision est actif à cette image. */
+let fowOn = false;
+/**
+ * Positions au sol des héros qui voient (vivants, ou en train d'être attaqués), pour le brouillard de vision.
+ * @type {{x:number,z:number}[]}
+ */
+let seers = [];
+/**
+ * Met à jour le brouillard de vision : écrit les positions des héros dans le tableau partagé uFow lu par les shaders, et retient qui voit pour masquer les gardes lointains. Actif en partie seulement (pas dans le menu, l'éditeur ni l'atelier).
+ */
+function stepFow() {
+  fowOn = game.fow && (game.state === 'play' || game.state === 'paused');
+  seers = fowOn ? HEROES.filter((h) => h.active && (!h.dead || h.atk)).map((h) => ({ x: h.pos.x, z: h.pos.y })) : [];
+  uFow.fill(0);
+  if (fowOn) { seers.forEach((s, i) => { uFow[i * 4] = s.x; uFow[i * 4 + 1] = s.z; uFow[i * 4 + 2] = 1; }); uFow[16] = 1; uFow[17] = FOW_R; uFow[18] = FOW_DARK; }
+}
+
+/* ------------------------------------------------------------ mode attaque */
+/**
+ * Attaques en cours : un garde qui a repéré un héros fonce sur lui (approche), le mord, puis le héros reste ventre en l'air.
+ * @type {{e:any,h:any,t:number,ang:number,from:{x:number,z:number},to:{x:number,z:number},stage:THREE.Vector3,scale0:number,sfx:boolean}[]}
+ */
+const ATTACKS = [];
+/**
+ * Distance du centre d'un garde à sa gueule au repos, mesurée sur un modèle neuf de l'espèce.
+ * @param {string} kind espèce du garde
+ * @returns {number} distance en mètres
+ */
+function mouthOffset(kind) {
+  const probe = buildCreature(ENEMY_DEF[kind].make), off = probe.mouth ? probe.mouth.position.z * probe.g.scale.x * ((CHARS[kind] || {}).size || 1) : 1; dropCreature(probe);
+  return off;
+}
+/**
+ * Lance l'attaque d'un garde sur le héros qu'il vient de repérer, si le mode attaque est actif : le garde s'approche, le héros se tourne vers lui, tombe sous les mâchoires et reste ventre en l'air.
+ * Le héros est mort dès le début de l'attaque : on ne peut plus le commander et les autres gardes l'ignorent. Ni les sonars, ni la baleine (qui vole au dessus des falaises) n'attaquent.
+ * @param {any} e garde qui attaque
+ * @param {any} h héros repéré
+ * @returns {boolean} faux si l'attaque n'a pas lieu
+ */
+function startAttack(e, h) {
+  if (!game.attack || e.atk || e.demo || e.sky || e.kind === 'meduse' || h.dead || !h.active || game.state !== 'play') return false;
+  const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), dist = stageDistance(SPECIES[e.kind].size) + mouthOffset(e.kind);
+  const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to: { x: h.pos.x + Math.sin(ang) * dist, z: h.pos.y + Math.cos(ang) * dist }, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
+  ATTACKS.push(a); e.atk = h.atk = a;
+  h.dead = true; h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false;
+  if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => x.active && !x.dead); if (n >= 0) select(n); }
+  ui.log(h.name + ' est attaqué par ' + e.d.label, 'alert');
+  return true;
+}
+/**
+ * Termine une attaque : le garde reprend sa patrouille, le héros reste mort sur place.
+ * @param {any} a attaque à terminer
+ */
+function endAttack(a) {
+  const i = ATTACKS.indexOf(a); if (i >= 0) ATTACKS.splice(i, 1);
+  a.e.atk = null; a.h.atk = null; a.h.shadow.visible = true;
+}
+/**
+ * Fait avancer les attaques : approche du garde, morsure, héros lâché ventre en l'air ; puis déclare la défaite quand tous les héros de l'équipe sont morts.
+ * @param {number} dt temps de jeu écoulé, en secondes
+ */
+function stepAttacks(dt) {
+  ATTACKS.slice().forEach((a) => {
+    const { e, h } = a; a.t += dt; h.target = null;
+    if (!ENEMIES.includes(e)) { endAttack(a); return; }
+    e.alert = Math.max(e.alert, 1.4); e.heading = a.ang + Math.PI; e.scan = 0;
+    if (a.t < 0) {
+      const k = smooth(0, 1, (a.t + APPROACH_T) / APPROACH_T);
+      e.x = lerp(a.from.x, a.to.x, k); e.z = lerp(a.from.z, a.to.z, k); e.mv = 1;
+      h.yaw += angDiff(a.ang, h.yaw) * Math.min(1, dt * 6);
+      return;
+    }
+    const p = a.t / ATTACK_PERIOD;
+    e.x = a.to.x; e.z = a.to.z; e.mv = 0;
+    if (!a.sfx && p > 0.3) { a.sfx = true; sfxAt('devour', a.stage.x, a.stage.z); }
+    e.g.updateMatrixWorld(true); e.c.mouth.getWorldPosition(tmpV);
+    placeVictim(h.g, a.stage, tmpV, Math.min(p, 1), T, h.yaw, a.scale0);
+    h.shadow.visible = true; h.drop.visible = false;
+    if (p >= 1) endAttack(a);
+  });
+  const team = HEROES.filter((h) => h.active);
+  if (game.state === 'play' && !game.ended && !ATTACKS.length && team.length && team.every((h) => h.dead)) { game.defT = (game.defT || 0) + dt; if (game.defT > 1.8) defeat(); } else game.defT = 0;
+}
+/**
+ * Termine la mission par une défaite : tous les héros de l'équipe sont morts.
+ */
+function defeat() {
+  game.ended = true; audio.play('denied');
+  ui.renderEnd({ won: false, time: game.time, alerts: game.alerts, heroes: 0, maxLvl: game.maxLvl, diff: game.diff, by: '' });
+  setState('end', 'end');
+}
+
 /* ------------------------------------------------------------ chargement d'un niveau */
 /**
  * Libère la mémoire des géométries d'un groupe d'objets et de ses maillages instanciés.
@@ -1865,7 +2000,7 @@ function disposeTree(o) {
 function clearWorld() {
   worldObjs.forEach((o) => { scene.remove(o); disposeTree(o); }); worldObjs.length = 0;
   for (let i = qualityMeshes.length - 1; i >= 0; i--) if (!qualityMeshes[i].userData.fish) qualityMeshes.splice(i, 1);
-  lodDecor.length = 0; obstacles.length = 0; aoSpots.length = 0; bubbles = null; objective = null;
+  lodDecor.length = 0; obstacles.length = 0; hazards.length = 0; aoSpots.length = 0; bubbles = null; objective = null;
   ENEMIES.slice().forEach(removeEnemy); NPCS.slice().forEach(removeNPC);
   resetTerrain();
 }
@@ -1882,7 +2017,7 @@ function updateTriggers(dt) {
   if (alarmT > 0) { alarmT -= dt; ENEMIES.forEach((e) => { if (e.kind !== 'meduse') e.alert = Math.max(e.alert, 0.5); }); }
   LV.triggers.forEach((t, i) => {
     if (trigState[i]) return;
-    const h = HEROES.find((x) => x.active && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r); if (!h) return;
+    const h = HEROES.find((x) => x.active && !x.dead && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r); if (!h) return;
     trigState[i] = true;
     if (t.t === 'msg') { ui.log(t.text || 'Zone franchie', 'info'); toast(t.text || 'Zone franchie', true); audio.play('zone'); }
     else if (t.t === 'alarm') { detected('Alarme déclenchée par ' + h.name); alarmT = 8; }
@@ -2030,6 +2165,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
   const raw = dt, rdt = Math.min(dt, 0.05); dt = rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
+  hazMats.ring.opacity = 0.5 + 0.18 * Math.sin(RT * 2.4); hazMats.fill.opacity = 0.13 + 0.05 * Math.sin(RT * 2.4);
   const live = isLive(); if (live) game.time += dt;
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }
   const q = QUAL[qi];
@@ -2040,6 +2176,7 @@ function frame(now) {
     dbg.update(); return;
   }
 
+  stepFow();
   HEROES.forEach((h, i) => {
     if (!h.active) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
@@ -2058,31 +2195,33 @@ function frame(now) {
       }
     }
     obstacles.forEach((o) => { const ox = h.pos.x - o.x, oz = h.pos.y - o.z, od = Math.hypot(ox, oz), mn = o.r + 0.8; if (od < mn && od > 0.001) { h.pos.x = o.x + ox / od * mn; h.pos.y = o.z + oz / od * mn; } });
+    if (hazards.length && !h.dead && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : zone infranchissable, il faut la contourner', true); } }
     if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); h.pos.x = cx; h.pos.y = cz; }
-    if (h.lvl > 0 && !h.fish) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); h.lvl = r.lvl; h.lvT = r.timer; }
-    const alT = h.lvl * LV_H; h.alt = lerp(h.alt, alT, Math.min(1, dt * 3.2)); if (Math.abs(h.alt - alT) < 0.01) h.alt = alT;
+    if (h.lvl > 0 && !h.fish) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); if (r.lvl === 0) h.autoDown = true; h.lvl = r.lvl; h.lvT = r.timer; }
+    const alT = h.lvl * LV_H; if (!h.atk) h.alt = stepAlt(h.alt, alT, dt, !!h.autoDown); if (h.alt === alT) h.autoDown = false;
     h.mv = lerp(h.mv, moving ? 1 : 0, Math.min(1, dt * 8));
     h.rs = lerp(h.rs, moving && h.run ? 1 : 0, Math.min(1, dt * 6)); h.at += dt * (1 + 0.7 * h.rs);
     const px = h.pos.x, pz = h.pos.y, gy = H(px, pz), bob = h.hover > 0.3 ? Math.sin(T * 2 + i) * 0.06 : 0;
     const sy = Math.sin(h.yaw), cy = Math.cos(h.yaw), hf = H(px + sy * 0.9, pz + cy * 0.9), hb = H(px - sy * 0.9, pz - cy * 0.9), hr = H(px + cy * 0.7, pz - sy * 0.7), hl = H(px - cy * 0.7, pz + sy * 0.7);
     const flat = 1 - Math.min(1, h.alt / LV_H) * 0.85, k = Math.min(1, dt * 8); h.pitch = lerp(h.pitch, -Math.atan2(hf - hb, 1.8) * 0.9 * flat, k); h.roll = lerp(h.roll, Math.atan2(hr - hl, 1.4) * 0.9 * flat, k);
     const wy = gy + h.hover + bob + h.alt;
-    h.g.position.set(px, wy, pz); h.g.rotation.set(h.pitch, h.yaw, h.roll);
-    h.camo = h.id === 'seiche' && h.mv < 0.15;
+    if (!h.dead) { h.g.position.set(px, wy, pz); h.g.rotation.set(h.pitch, h.yaw, h.roll); }
+    else if (!h.atk || h.atk.t < 0) { h.g.position.set(px, wy + (h.atk ? 0 : DEAD_LIFT) + Math.sin(T * 0.9 + i) * 0.07, pz); h.g.rotation.set(h.atk ? h.pitch : DEAD_PITCH, h.yaw, (h.atk ? h.roll : DEAD_ROLL + Math.sin(T * 0.7 + i) * 0.06)); }
+    h.camo = !h.dead && h.id === 'seiche' && h.mv < 0.15;
     h.c.update(h.at, h.mv, h.camo);
     const ss = 1.5 + h.hover * 0.2 + h.alt * 0.06; h.shadow.position.set(px, gy + 0.08, pz); h.shadow.scale.set(ss, 1, ss);
     if (h.alt > 0.5) { setDrop(h.drop, px, wy - 0.3, gy + 0.1, pz); h.drop.visible = true; } else h.drop.visible = false;
     if (h.target) { h.mk.visible = true; h.mk.scale.setScalar(1 + Math.sin(RT * (h.run ? 9 : 5)) * 0.08); } else h.mk.visible = false;
     h.seenT = Math.max(0, h.seenT - dt); if (live && h.lvl > game.maxLvl) game.maxLvl = h.lvl;
-    const lab = h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (h.fish ? ', libre' : ', ' + Math.ceil(h.lvT) + ' s') : h.role;
+    const lab = h.dead ? 'Mort' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (h.fish ? ', libre' : ', ' + Math.ceil(h.lvT) + ' s') : h.role;
     if (lab !== h.chipTxt) { h.chipTxt = lab; h.chipSpan.textContent = lab; }
-    const cls = h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); }
+    const cls = h.dead ? 3 : h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); h.chip.classList.toggle('dead', cls === 3); }
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
     if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + (h.fish ? 1 : clamp(h.lvT / HOVER_T, 0, 1)).toFixed(3) + ')';
   });
   if (live) updateTriggers(dt);
-  if (live && !game.ended) { const w = HEROES.find((h) => h.active && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
-  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && sh.active; selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
+  if (live && !game.ended) { const w = HEROES.find((h) => h.active && !h.dead && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
+  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && sh.active && !sh.dead; selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
   if (rippleT < 0.9) { rippleT += rdt; const k = rippleT / 0.9; ripple.scale.setScalar(1 + k * 3); ripple.material.opacity = 0.9 * (1 - k); }
 
   // son : écouteur, altitude du héros choisi, mouvement, tension, étouffement pendant la pause
@@ -2090,7 +2229,7 @@ function frame(now) {
     audio.setListener(camS.tx, camS.tz, camS.yaw);
     const act = game.state === 'play' || game.state === 'paused';
     let mv = 0, alarm = false;
-    if (live) { HEROES.forEach((h) => { if (h.active) mv = Math.max(mv, h.mv * (h.run ? 1 : 0.55)); }); alarm = ENEMIES.some((e) => !e.demo && e.alert > 0); }
+    if (live) { HEROES.forEach((h) => { if (h.active && !h.dead) mv = Math.max(mv, h.mv * (h.run ? 1 : 0.55)); }); alarm = ENEMIES.some((e) => !e.demo && e.alert > 0); }
     tens += ((alarm ? 1 : 0) - tens) * Math.min(1, dt * (alarm ? 1.5 : 0.18));
     audio.update({ alt: act && sh.active ? sh.lvl : 0, tension: act ? tens : 0, motion: mv });
     const ps = game.state === 'paused' || (game.state === 'play' && speedIdx === 0); if (ps !== audPaused) { audPaused = ps; audio.setPaused(ps); }
@@ -2101,21 +2240,21 @@ function frame(now) {
     if (e.kind === 'meduse') {
       const gy = H(e.x, e.z); e.g.position.set(e.x, e.baseY + Math.sin(T * 1.2) * 0.35, e.z); e.c.update(T); e.shadow.position.set(e.x, gy + 0.08, e.z);
       const vs = game.vision, k = (T % 3.2) / 3.2; if (e.pk != null && k < e.pk && live && Math.hypot(e.x - camS.tx, e.z - camS.tz) < 70) sfxAt('sonar', e.x, e.z); e.pk = k; e.pulse.scale.setScalar((1 + k * 4.2) * vs); e.ring.scale.setScalar(vs); e.pulse.material.opacity = 0.55 * (1 - k);
-      e.ring.visible = e.pulse.visible = zoneShown(e) && aids;
+      const hidS = fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0); e.g.visible = e.shadow.visible = !hidS; e.ring.visible = e.pulse.visible = zoneShown(e) && aids && !hidS;
       let first = null;
-      if (live && !game.god) HEROES.forEach((h) => { if (h.active && !h.camo && levelOfAlt(h.alt) <= 1 && Math.hypot(h.pos.x - e.x, h.pos.y - e.z) < 5 * vs && WALK.clear(e.x, e.z, h.pos.x, h.pos.y)) { h.seenT = 1.4; first = first || h; } });
+      if (live && !game.god) HEROES.forEach((h) => { if (h.active && !h.dead && !h.camo && levelOfAlt(h.alt) <= 1 && Math.hypot(h.pos.x - e.x, h.pos.y - e.z) < 5 * vs && WALK.clear(e.x, e.z, h.pos.x, h.pos.y)) { h.seenT = 1.4; first = first || h; } });
       if (first) { if (e.alert <= 0) detected('Sonar : ' + first.name + ' détecté', e); e.alert = 1.4; }
       if (e.alert > 0) { e.alert -= dt; e.ring.material.color.set(0xff3a30); e.pulse.material.color.set(0xff3a30); } else { e.ring.material.color.set(0x66e6ff); e.pulse.material.color.set(0x66e6ff); }
       return;
     }
     const d = e.d, lv = e.lv;
-    if (game.state !== 'edit' && !e.demo) e.patrol.step(e, dt); e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
-    const gy = H(e.x, e.z), wy = gy + (lv ? lv * LV_H : d.hover) + Math.sin(T * 1.6 + e.x) * d.bob;
-    e.g.position.set(e.x, wy, e.z); e.g.rotation.y = e.yaw; e.c.update(T, e.demo ? 0.4 : e.mv, e.alert > 0, e.demo && eat ? attackPose(eat.t / ATTACK_PERIOD) : undefined);
+    if (game.state !== 'edit' && !e.demo && !e.atk && !game.freeze) e.patrol.step(e, dt); e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
+    const gy = H(e.x, e.z), wy = guardY(e.sky, gy, lv, d.hover) + Math.sin(T * 1.6 + e.x) * d.bob, hid = fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0 || !!e.atk);
+    e.g.visible = e.shadow.visible = !hid; e.g.position.set(e.x, wy, e.z); e.g.rotation.y = e.yaw; const biting = e.atk && e.atk.t >= 0; e.c.update(T, e.demo || biting ? 0.4 : e.mv, e.alert > 0, e.demo && eat ? attackPose(eat.t / ATTACK_PERIOD) : biting ? attackPose(e.atk.t / ATTACK_PERIOD) : undefined);
     placeShadow(e.shadow, e.x, gy, e.z, e.yaw, wy - gy);
     if (q.lights && e.kind === 'baudroie' && li < lureLights.length) { e.g.updateMatrixWorld(true); e.c.orb.getWorldPosition(tmpV); lureLights[li].position.copy(tmpV); li++; }
-    const near = Math.hypot(e.x - camS.tx, e.z - camS.tz) < camS.dist * 1.7 + 40, vis = near && zoneShown(e) && aids;
-    e.badge.visible = near && aids && camS.dist < 90; if (e.badge.visible) e.badge.position.set(e.x, wy + 2.7, e.z);
+    const near = !hid && Math.hypot(e.x - camS.tx, e.z - camS.tz) < camS.dist * 1.7 + 40, vis = near && zoneShown(e) && aids;
+    e.badge.visible = near && aids && camS.dist < 90 && !e.sky; if (e.badge.visible) e.badge.position.set(e.x, wy + 2.7, e.z);
     if (e.drop) { e.drop.visible = near && aids; if (near) setDrop(e.drop, e.x, wy - 0.4, gy + 0.1, e.z); }
     if (lv <= 1) {
       const ax = e.x + Math.sin(e.yaw) * d.ahead, az = e.z + Math.cos(e.yaw) * d.ahead;
@@ -2125,12 +2264,12 @@ function frame(now) {
       const z = e.zone; z.show(vis); if (vis) { z.shell.position.set(e.x, wy, e.z); z.wire.position.copy(z.shell.position); z.ring.position.set(e.x, gy + 0.16, e.z); }
     }
     let first = null;
-    if (live && !e.demo) HEROES.forEach((h) => { if (seesHero(e, h, wy)) { h.seenT = 1.4; first = first || h; } });
-    if (first) { if (e.alert <= 0) detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré', e); e.alert = 1.4; }
+    if (live && !e.demo && !e.atk) HEROES.forEach((h) => { if (seesHero(e, h, wy)) { h.seenT = 1.4; first = first || h; } });
+    if (first) { if (e.alert <= 0) detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré', e); e.alert = 1.4; startAttack(e, first); }
     if (e.alert > 0) e.alert -= dt;
     const st = e.alert > 0 ? 1 : 0; if (st !== e.fs) { e.fs = st; const col = st ? [1, 0.1, 0.08] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
   });
-  stepEat(dt);
+  stepEat(dt); stepAttacks(dt);
   NPCS.forEach((n) => {
     if (!n.g.visible) { n.fan.m.visible = false; return; }
     let gy;
@@ -2192,7 +2331,7 @@ function frame(now) {
   if (bench.on) benchStep(raw);
 }
 const dbg = createDebug({
-  game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles, audio,
+  game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles, audio, opts, setOpt: setDebugOpt,
   T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, spawnGuard, removeSpawned, startEat, applyDifficulty, setAllZones,
   selected: () => selected, qi: () => qi, toast, report: showReport, restart: () => startMission(), start: () => startMission(),
   info: () => { const n = Math.min(60, fpsBuf.length), ms = n ? fpsBuf.slice(-n).reduce((a, b) => a + b, 0) / n * 1000 : 0; return { fps: fpsShow, ms, calls: lastInfo.calls, triangles: lastInfo.triangles, w: W, h: Hh, pr: curPR, gpu: gpuName() }; },
@@ -2205,9 +2344,9 @@ setState('menu', 'menu');
 requestAnimationFrame(frame);
 /** @type {any} */ (window).__sea = {
   screenOf(o) { v3.set(o.g.position.x, o.g.position.y + 0.9, o.g.position.z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
-  get H() { return H; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, spawnGuard, removeSpawned, applyDifficulty,
+  get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, spawnGuard, removeSpawned, applyDifficulty,
   startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
-  startEat, get eat() { return eat; },
+  startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
   get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   atelier, viewer, toggleHighlight, get hl() { return hl; }, mantas, blobs, SPECIES,

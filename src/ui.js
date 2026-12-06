@@ -406,18 +406,21 @@ export function createUI(api) {
   const endBox = panel('Mission accomplie'); endBox.style.width = 'min(420px,100%)'; sEnd.appendChild(endBox);
   const endStats = el('div', 'stats'), endActs = el('div', 'acts');
   const eEd = btn('Retour à l\'éditeur', '', () => api.backToEditor());
-  endActs.append(btn('Rejouer', 'big', () => api.restart()), eEd, btn('Continuer à jouer', '', () => api.continuePlay()), btn('Menu principal', '', () => api.toMenu()));
-  endBox.prepend(el('div', 'okt', 'Épave atteinte'));
+  const eCont = btn('Continuer à jouer', '', () => api.continuePlay()), endOk = el('div', 'okt', 'Épave atteinte'), endH = /** @type {HTMLElement} */ (endBox.querySelector('h2'));
+  endActs.append(btn('Rejouer', 'big', () => api.restart()), eEd, eCont, btn('Menu principal', '', () => api.toMenu()));
+  endBox.prepend(endOk);
   endBox.append(endStats, endActs);
   /**
-   * Remplit l'écran de fin de mission : durée, alertes, héros, altitude maximale, difficulté, héros arrivé.
-   * @param {{time:number,alerts:number,heroes:number,maxLvl:number,diff:string,by:string}} st statistiques de la partie
+   * Remplit l'écran de fin de mission : durée, alertes, héros, altitude maximale, difficulté, héros arrivé. Une défaite (équipe morte) change les titres et retire « Continuer à jouer ».
+   * @param {{won?:boolean,time:number,alerts:number,heroes:number,maxLvl:number,diff:string,by:string}} st statistiques de la partie (won vaut vrai par défaut)
    */
   function renderEnd(st) {
     /** Construit une ligne de l'écran de fin : un libellé et sa valeur (durée, alertes, etc.). */
     const row = (a, b) => '<span>' + a + '</span><span>' + b + '</span>';
+    const won = st.won !== false;
+    endOk.textContent = won ? 'Épave atteinte' : 'Équipe dévorée'; endH.textContent = won ? 'Mission accomplie' : 'Mission échouée'; eCont.style.display = won ? '' : 'none';
     eEd.style.display = game.fromEditor ? '' : 'none';
-    endStats.innerHTML = row('Durée', fmtTime(st.time)) + row('Alertes', st.alerts) + row('Héros dans l\'équipe', st.heroes) + row('Altitude maximale atteinte', 'niveau ' + st.maxLvl) + row('Difficulté', DIFFICULTY[st.diff].label) + row('Atteint par', st.by);
+    endStats.innerHTML = row('Durée', fmtTime(st.time)) + row('Alertes', st.alerts) + row('Héros dans l\'équipe', st.heroes) + row('Altitude maximale atteinte', 'niveau ' + st.maxLvl) + row('Difficulté', DIFFICULTY[st.diff].label) + (won ? row('Atteint par', st.by) : '');
   }
 
   /**
@@ -532,7 +535,7 @@ export function createUI(api) {
    */
   function hintHtml() {
     const k = api.keymap(), d = (id) => '<b>' + labelOf((k[id] || [])[0] || 'key:?') + '</b>';
-    return '<b>Clic</b> : marcher. <b>Double clic</b> : courir. ' + d('climb') + ' : monter. ' + d('dive') + ' : redescendre.<br>Zoom : ' + d('zoomOut') + ' et ' + d('zoomIn') + '. ' + d('pause') + ' : pause. ' + d('speed1') + ' ' + d('speed2') + ' ' + d('speed3') + ' : vitesse.<br>Clic sur un garde : sa zone. ' + d('zones') + ' : toutes les zones. ' + d('highlight') + ' : contours des PNJ. <b>Échap</b> : menu.';
+    return '<b>Clic</b> : marcher. <b>Double clic</b> : courir. ' + d('climb') + ' : monter. ' + d('dive') + ' : redescendre.<br>Zoom : ' + d('zoomOut') + ' et ' + d('zoomIn') + '. ' + d('pause') + ' : pause. ' + d('speed1') + ' ' + d('speed2') + ' ' + d('speed3') + ' : vitesse. <b>Clic molette</b> et glisser : pivoter.<br>Clic sur un garde : sa zone. ' + d('zones') + ' : toutes les zones. ' + d('highlight') + ' : contours des PNJ. <b>Échap</b> : menu.';
   }
   /**
    * Met à jour l'aide de départ.

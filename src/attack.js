@@ -7,7 +7,8 @@
  * main.js (action de debug : le garde le plus proche dévore le héros sélectionné), tests/attack.test.js.
  * Comment : la progression `p` va de 0 à 1 sur ATTACK_PERIOD secondes. attackPose(p) donne l'ouverture de la gueule, l'élan et la déglutition ;
  * preyState(p) donne l'avancement de la proie vers la gueule et sa taille ; placePrey les applique à un modèle 3D.
- * Les fonctions de chronologie sont pures. Seul placePrey utilise three.js, pour des vecteurs et un groupe.
+ * Dans une vraie attaque (mode attaque du jeu), le garde s'approche pendant APPROACH_T secondes, puis le héros n'est pas avalé : victimState(p) et placeVictim le montrent secoué puis lâché, ventre en l'air (pose morte, DEAD_*).
+ * Les fonctions de chronologie sont pures. Seuls placePrey et placeVictim utilisent three.js, pour des vecteurs et un groupe.
  * Manipule : un nombre p de 0 à 1, deux points 3D (départ de la proie et gueule) et le groupe 3D de la proie.
  */
 import * as THREE from 'three';
@@ -100,4 +101,41 @@ export function placePrey(preyGroup, stage, mouth, p, t, yaw = Math.PI, base = 1
   preyGroup.scale.setScalar(k);
   preyGroup.visible = st.scale > 0.02;
   preyGroup.rotation.set(Math.sin(t * 17) * 0.5 * st.struggle, yaw + Math.sin(t * 13) * 0.6 * st.struggle + st.reach * 2.2, Math.sin(t * 11) * 0.4 * st.struggle);
+}
+
+/** Durée de l'approche d'un garde vers le héros qu'il a repéré, avant l'attaque proprement dite, en secondes. */
+export const APPROACH_T = 1.1;
+/** Hauteur à laquelle un héros mort flotte au dessus de sa position, en mètres. */
+export const DEAD_LIFT = 0.9;
+/** Roulis d'un héros mort : ventre en l'air. */
+export const DEAD_ROLL = Math.PI;
+/** Tangage d'un héros mort : la tête retombe un peu. */
+export const DEAD_PITCH = 0.18;
+
+/**
+ * Ce que devient le héros attaqué : attiré vers la gueule et secoué, puis lâché, inerte, et il bascule ventre en l'air (position « morte »).
+ * @param {number} p progression de l'attaque, de 0 à 1
+ * @returns {{reach:number,struggle:number,limp:number}} avancement vers la gueule (0 à 1), agitation (0 à 1), part de la pose morte (0 à 1)
+ */
+export function victimState(p) {
+  const q = clamp(p, 0, 1);
+  return { reach: smooth(0.36, 0.5, q) * (1 - smooth(0.52, 0.72, q)), struggle: smooth(0.3, 0.45, q) * (1 - smooth(0.5, 0.6, q)), limp: smooth(0.5, 0.75, q) };
+}
+
+/**
+ * Place le modèle du héros attaqué : il glisse du départ vers la gueule, se débat, est lâché puis flotte ventre en l'air. Contrairement à placePrey, il n'est jamais avalé : il reste visible à sa taille normale.
+ * À p = 1, sa position est celle du départ relevée de DEAD_LIFT et son orientation est celle de la pose morte.
+ * @param {THREE.Object3D} group groupe 3D du héros
+ * @param {THREE.Vector3} stage position du héros au départ
+ * @param {THREE.Vector3} mouth position de la gueule à cet instant
+ * @param {number} p progression de l'attaque, de 0 à 1
+ * @param {number} t temps en secondes, pour l'agitation
+ * @param {number} yaw cap du héros au départ, en radians
+ * @param {number} base taille normale du héros
+ */
+export function placeVictim(group, stage, mouth, p, t, yaw, base) {
+  const v = victimState(p);
+  group.position.lerpVectors(stage, mouth, v.reach); group.position.y += v.limp * DEAD_LIFT;
+  group.scale.setScalar(base); group.visible = true;
+  group.rotation.set(Math.sin(t * 17) * 0.5 * v.struggle + v.limp * DEAD_PITCH, yaw + Math.sin(t * 13) * 0.6 * v.struggle + v.reach * 2.2, Math.sin(t * 11) * 0.4 * v.struggle + v.limp * DEAD_ROLL);
 }

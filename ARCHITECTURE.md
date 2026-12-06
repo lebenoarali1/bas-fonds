@@ -72,7 +72,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 
 | Zone | Fichiers | Contenu |
 | --- | --- | --- |
-| Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js` | Pur (sauf placePrey). Altitude, détection, temps, catalogue des espèces, touches, chronologie d'attaque |
+| Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js` | Pur (sauf placePrey et placeVictim). Altitude, détection, brouillard de vision, temps, catalogue des espèces, touches, chronologie d'attaque |
 | Données | `level.js`, `levels-store.js`, `store.js`, `chars.js` | Format et validation des niveaux, falaises, failles et zone praticable, générateur à graine, enregistrement local, caractéristiques des personnages |
 | Monde 3D | `main.js`, `creatures.js`, `materials.js`, `textures.js`, `geom.js` | Scène, terrain, décor, créatures, shaders |
 | Rendu | `main.js`, `postfx.js`, `highlight.js` | Qualité, post-traitement, contours des PNJ |
@@ -85,7 +85,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 
 1. Calcule le temps écoulé et l'échelle de temps de l'état courant (`timeScale` de `rules.js` : pause, vitesse 1 à 3, atelier toujours à 1).
 2. Dans l'état `atelier`, laisse `viewer.js` dessiner seul la scène noire puis revient.
-3. Sinon : lit les entrées, déplace les héros, met à jour les gardes (patrouille, détection par `enemySees`), les PNJ neutres et la faune.
+3. Sinon : lit les entrées, met à jour le brouillard de vision (`stepFow`), déplace les héros (altitude par `stepAlt`, zones dangereuses par `outOfHazards`), met à jour les gardes (patrouille, détection par `enemySees`, début d'attaque par `startAttack`), les attaques en cours (`stepAttacks`), les PNJ neutres et la faune.
 4. Met à jour la caméra, les zones de vision (`zoneShown`), les ombres au sol, les étiquettes.
 5. Dessine avec le compositeur (bloom, occlusion ambiante, profondeur de champ, grain selon la qualité). Si les contours des PNJ sont actifs (touche H), `highlight.js` ajoute son passage avant la sortie.
 
@@ -112,6 +112,20 @@ Une grotte est `terrain.cave = { rooms, passages, mouths }` : salles `[x, z, rx,
 `level.js` décrit le relief (`makeHeight`) : mur de falaise au bord de la carte, canyon dont la profondeur varie, failles qui creusent la falaise (`terrain.faults`, chaque faille `[x, z, lacet, longueur, largeur]`). `makeWalk(L)` renvoie la zone praticable (`walk`, `clampTo`, `route`, `regionOf`) : le carré de la carte plus les couloirs et chambres des failles. `main.js` s'en sert pour borner les héros (glissement le long des murs, ordre abandonné après 0,5 s de blocage) et pour router les ordres par la bouche des failles ; l'éditeur et la validation utilisent la même fonction.
 
 La règle des ombres s'en déduit seule : toute espèce plus grande que la raie projette une grande ombre au sol (`castsGroundShadow`).
+
+## Brouillard de vision, mode attaque, coraux dangereux
+
+Trois mécanismes de jeu ajoutés ensemble, tous réglables dans le panneau Debug (F9, section Options) pour les deux premiers.
+
+Brouillard de vision. Les règles pures sont dans `rules.js` : `fowLight(seers, x, z)` donne la clarté d'un point (1 près d'un héros, `FOW_DARK` au delà de `FOW_R`, dégradé entre les deux), `fowVisible` dit si un garde se voit (en alerte, toujours). Le rendu passe par les shaders : `installFow()` de `materials.js` remplace au chargement les chunks `fog_*` de Three.js (varying `vFowP` calculé dans le vertex shader, assombrissement dans le fragment shader) et branche un seul tableau d'uniformes partagé, `uFow`, dans chaque matériau qui a un brouillard. Les matériaux n'ont donc pas à être modifiés un par un, et `main.js` (`stepFow`) n'écrit que ce tableau chaque image. Les maillages sans brouillard (rayons de lumière) restent clairs : limite connue. Le brouillard ne change aucune détection.
+
+Mode attaque. `startAttack(e, h)` de `main.js` marque le héros mort et lance l'attaque du garde qui l'a repéré, sauf pour la baleine, les méduses sonars et les gardes de démonstration (`game.attack` coupe tout le mode). `stepAttacks` fait avancer deux phases : l'approche du garde (`APPROACH_T`), puis la morsure sur la chronologie de `attack.js` (`attackPose` pour le garde, `victimState` et `placeVictim` pour le héros : tiré vers la gueule, lâché, flottant ventre en l'air, sa taille ne change jamais). Un héros mort est ignoré partout (ordres, sélection, repérage, objectif) et sa pastille passe à Mort. Quand tous les héros actifs sont morts et qu'aucune attaque ne court, `defeat()` affiche l'écran de fin en défaite (`renderEnd` avec `won: false`). Sans le mode attaque, `startAttack` ne fait rien et le repérage ne déclenche que l'alerte.
+
+Baleine au ciel. `species.js` marque la baleine `sky`. `guardY` la place à `SKY_Y` (60 m, plus haut que les falaises de 46 m) et `guardSphere` lui garde son rayon sans portée au sol : elle ne voit personne. `validateLevel` ne contrôle ses points de passage que contre les bords de la carte.
+
+Coraux dangereux. Une tête de corail (`bommie`) peut porter `hz`, le rayon d'une zone interdite (2 à 16 m ; absent pour un corail ordinaire, ce qui garde intacte la sortie des anciens niveaux). `level.js` fournit `hazardsOf`, `inHazard`, `outOfHazards` (repousse un point au bord) et `detour` (contourne les cercles : recherche A* sur une grille de 1,5 m puis lissage en lignes droites, qui tient aussi quand plusieurs zones se touchent). `main.js` bâtit pour chaque zone un anneau et un disque qui suivent le relief, avec des matériaux pulsés partagés, repousse les héros qui s'y trouvent et passe chaque ordre de déplacement par `outOfHazards` puis `detour`. `reachability` traite les zones comme des obstacles et `validateLevel` signale `hazard-start` (départ à moins de 3,5 m) et `hazard-goal` (objectif dans une zone). `plan.js` les dessine en rouge, l'éditeur les pose depuis la palette Objets.
+
+Autres ajouts. Clic molette : en mission seulement (dans l'éditeur le bouton central garde son rôle de déplacement de la vue), `main.js` suit le glissé du bouton central (`rotDrag`, `ROT_PX` radians par pixel) et déplace `camS.yaw` et `camS.yawT`, en plus des boutons de 90 degrés. Redescente automatique : `stepAlt` de `rules.js` (vitesse constante `DESCENT_SPEED`, la plongée manuelle reste exponentielle). Reflets des vagues : l'uniforme `uCaus` est multiplié par l'option `caus` (0 à 1, 0,4 par défaut). PNJ dans l'éditeur : élément `npc` de `editor.js`, avec sa trajectoire visible à la sélection (`api.npcPos` donne la position vivante).
 
 ## Typage
 

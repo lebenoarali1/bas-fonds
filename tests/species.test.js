@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPECIES, SPECIES_KEYS, SHADOW_REF, castsGroundShadow, fixedLevelOf, speciesByRole, colorOf } from '../src/species.js';
+import { SPECIES, SPECIES_KEYS, SHADOW_REF, castsGroundShadow, fixedLevelOf, isSky, speciesByRole, colorOf } from '../src/species.js';
 import { ENEMY_KINDS, NPC_KINDS } from '../src/level.js';
 
 test('chaque espèce a un nom, un rôle connu, une taille positive et au moins une animation', () => {
@@ -46,4 +46,10 @@ test('couleur : gardes et sonar ont la leur, les autres retombent sur le blanc',
   assert.match(colorOf('meduse'), /^#[0-9a-f]{6}$/i);
   assert.equal(colorOf('tortue'), '#ffffff');
   assert.equal(colorOf('inconnu'), '#ffffff');
+});
+
+test('seule la baleine vole au dessus des falaises', () => {
+  assert.equal(isSky('baleine'), true);
+  for (const k of SPECIES_KEYS) if (k !== 'baleine') assert.equal(isSky(k), false, k);
+  assert.equal(isSky('inconnue'), false);
 });

@@ -43,7 +43,7 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null };
+export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: true, caus: 0.4 };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {
@@ -54,6 +54,9 @@ export function loadOpts() {
   if (typeof s.muted === 'boolean') o.muted = s.muted;
   if (typeof s.fps === 'boolean') o.fps = s.fps;
   if (typeof s.hint === 'boolean') o.hint = s.hint;
+  if (typeof s.fow === 'boolean') o.fow = s.fow;
+  if (typeof s.attack === 'boolean') o.attack = s.attack;
+  if (typeof s.caus === 'number' && s.caus >= 0 && s.caus <= 1) o.caus = s.caus;
   if (Number.isInteger(s.quality) || s.quality === 'auto') o.quality = s.quality;
   if (Number.isInteger(s.autoQ)) o.autoQ = s.autoQ;
   return o;

@@ -35,6 +35,67 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       const c = await counts(); assert.equal(c.o, 0); assert.equal(c.en, 0);
     });
 
+    await step('éditeur : le clic molette déplace la vue, il ne la fait pas pivoter', async () => {
+      const v0 = await ev('({ yaw: __sea.camS.yawT, x: __sea.camS.tx, z: __sea.camS.tz })');
+      await page.mouse.move(600, 400); await page.mouse.down({ button: 'middle' }); await page.mouse.move(680, 380, { steps: 5 }); await page.mouse.up({ button: 'middle' }); await wait(400);
+      const v1 = await ev('({ yaw: __sea.camS.yawT, x: __sea.camS.tx, z: __sea.camS.tz })');
+      assert.equal(v1.yaw, v0.yaw, 'pas de rotation dans l\'éditeur');
+      assert.ok(Math.hypot(v1.x - v0.x, v1.z - v0.z) > 1, 'la vue a bougé : ' + JSON.stringify([v0, v1]));
+      await ev(`(() => { __sea.camS.tx = ${v0.x}; __sea.camS.tz = ${v0.z}; })()`); await wait(300); // les étapes suivantes comptent sur la vue d'origine
+    });
+
+    await step('PNJ : posé, sa trajectoire apparaît à la sélection et se modifie', async () => {
+      const { x: sx, z: sz } = await ev(`${ED}.L.start`);
+      await tool('Ennemis'); await page.click('#ed-right .seg3 button:has-text("Tortue")'); await clickAt(sx + 10, sz - 6);
+      assert.equal(await ev(`${ED}.L.npcs.length`), 1); assert.equal(await ev(`${ED}.sel.kind`), 'npc');
+      assert.equal(await ev(`${ED}.L.npcs[0].k`), 'tortue'); assert.equal(await ev(`${ED}.L.npcs[0].pts.length`), 4);
+      assert.equal((await counts()).en, 0, 'un PNJ n\'est pas un ennemi');
+      // boucle serrée, bien visible à l'écran
+      await ev(`(() => { ${ED}.L.npcs[0].pts = [[${sx + 4}, ${sz - 12}], [${sx + 16}, ${sz - 12}], [${sx + 16}, ${sz}], [${sx + 4}, ${sz}]]; __sea.editor.commit('Boucle du PNJ'); })()`); await wait(600);
+      // un point de plus avec l'outil Patrouille
+      await tool('Patrouille'); await clickAt(sx + 10, sz + 6);
+      assert.equal(await ev(`${ED}.L.npcs[0].pts.length`), 5);
+      // désélection, puis un clic sur le PNJ le sélectionne : sa trajectoire s'affiche et ses points se déplacent
+      await tool('Sélection'); await clickAt(sx - 2, sz + 10); assert.equal(await ev(`${ED}.sel`), null);
+      await clickAt(sx + 4, sz - 12);
+      assert.equal(await ev(`${ED}.sel && ${ED}.sel.kind`), 'npc');
+      await clickAt(sx + 16, sz - 12); assert.equal(await ev(`${ED}.sel.wp`), 1, 'le deuxième point est choisi');
+      const [x1, y1] = await ev(`__sea.screenAt(${sx + 16}, ${sz - 12})`), [x2, y2] = await ev(`__sea.screenAt(${sx + 10}, ${sz - 8})`);
+      await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 6 }); await page.mouse.up(); await wait(700);
+      const q1 = await ev(`${ED}.L.npcs[0].pts[1]`); assert.ok(Math.hypot(q1[0] - (sx + 16), q1[1] - (sz - 12)) > 3, 'le point a bougé : ' + JSON.stringify(q1));
+      assert.equal(await ev(`${ED}.L.npcs[0].pts.length`), 5, 'sans perdre de point');
+      // retirer ce point, annuler, puis supprimer le PNJ
+      await page.click('#ed-right button:text-is("Retirer ce point")'); await wait(500);
+      assert.equal(await ev(`${ED}.L.npcs[0].pts.length`), 4);
+      await page.keyboard.press('Control+z'); await wait(500);
+      assert.equal(await ev(`${ED}.L.npcs[0].pts.length`), 5, 'annuler rend le point');
+      await page.keyboard.press('Delete'); await wait(500);
+      assert.equal(await ev(`${ED}.L.npcs.length`), 0, 'PNJ supprimé');
+    });
+
+    await step('corail dangereux : posé avec une zone, réglable, validé', async () => {
+      const { x: sx, z: sz } = await ev(`${ED}.L.start`);
+      const errs = async () => +((await ev("document.querySelector('#ed-right .vsum').textContent")).match(/(\d+) erreur/) || [0, 0])[1];
+      const base = await errs();
+      await tool('Objets'); await page.click('#ed-right .seg3 button:text-is("Corail dangereux")'); await clickAt(sx + 10, sz - 6);
+      const hz = () => ev(`${ED}.L.objects.filter((o) => o.hz > 0).map((o) => ({ t: o.t, hz: o.hz }))`);
+      assert.deepEqual(await hz(), [{ t: 'bommie', hz: 6 }]);
+      assert.equal(await ev(`${ED}.sel.kind`), 'object'); assert.equal(await errs(), base, 'une zone de 6 m à distance du départ ne gêne pas');
+      const field = page.locator('#ed-right .rw:has-text("Zone dangereuse") input');
+      await field.evaluate((i) => { i.value = '11'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(700);
+      assert.deepEqual(await hz(), [{ t: 'bommie', hz: 11 }]);
+      await field.evaluate((i) => { i.value = '99'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(700);
+      assert.equal((await hz())[0].hz, 16, 'borné à 16 m');
+      assert.ok(await errs() > base, 'une zone qui recouvre le départ est une erreur de validation');
+      // un corail ordinaire n'a pas de zone
+      await field.evaluate((i) => { i.value = '0'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(700);
+      assert.deepEqual(await hz(), []);
+      await page.keyboard.press('Control+z'); await wait(600);
+      assert.equal((await hz()).length, 1, 'annuler rend la zone');
+      await page.keyboard.press('Delete'); await wait(500);
+      assert.equal((await counts()).o, 0, 'corail supprimé');
+    });
+
     let cx = 0, cz = 0;
     await step('poser un objet, un ennemi, une patrouille, du relief', async () => {
       ({ x: cx, z: cz } = await ev(`${ED}.L.start`));
@@ -134,17 +195,10 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       assert.equal((await counts()).en, 1, 'un fichier invalide ne doit pas remplacer le niveau ouvert');
     });
 
-    await step('exporter toutes les cartes en un fichier, puis le réimporter', async () => {
-      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#ed-right button:text-is("Toutes les cartes (.json)")')]);
-      assert.equal(dl.suggestedFilename(), 'cartes-bas-fonds.json');
-      const file = join(dir, 'cartes.json'); await dl.saveAs(file);
-      const lot = JSON.parse(readFileSync(file, 'utf8'));
-      assert.equal(lot.format, 'sls-levels'); assert.ok(Array.isArray(lot.levels) && lot.levels.length >= 1);
-      assert.ok(lot.levels.every((l) => l.format === 'sls-level'));
-      assert.ok(lot.levels.some((l) => l.name === 'Essai e2e'), 'la carte ouverte doit figurer dans le lot');
-      await page.setInputFiles('#ed-right input[type=file]', file); await wait(2500);
-      assert.equal(await ev(`${ED}.L.name`), lot.levels[0].name);
-      assert.match(await ev("document.querySelector('#toast').textContent"), /carte|Niveau/);
+    await step('le panneau d\'export ne propose plus toutes les cartes en un fichier', async () => {
+      assert.equal(await page.locator('#ed-right button:text-is("Toutes les cartes (.json)")').count(), 0);
+      assert.equal(await page.locator('#ed-right button:text-is("Cette carte (.json)")').count(), 1);
+      assert.match(await ev("document.querySelector('#ed-right').innerText"), /Exporter la carte/);
     });
 
     await step('exporter le plan de la carte en image PNG', async () => {

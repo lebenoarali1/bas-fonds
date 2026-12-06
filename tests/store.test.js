@@ -52,3 +52,14 @@ test('sélection de niveau : identifiants et paramètres de carte générée con
   /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.sel': JSON.stringify({ level: 'edit' }) });
   assert.equal((await import(/** @type {string} */ ('../src/store.js?e'))).loadSel().level, 'recif');
 });
+
+test('options de jeu : brouillard de vision et mode attaque actifs par défaut, reflets atténués, valeurs invalides refusées', async () => {
+  /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ fow: 'oui', attack: 1, caus: 7 }) });
+  const { loadOpts, DEFAULT_OPTS } = await import(/** @type {string} */ ('../src/store.js?opts'));
+  assert.equal(DEFAULT_OPTS.fow, true); assert.equal(DEFAULT_OPTS.attack, true); assert.ok(DEFAULT_OPTS.caus > 0 && DEFAULT_OPTS.caus < 0.6);
+  const o = loadOpts();
+  assert.equal(o.fow, true); assert.equal(o.attack, true); assert.equal(o.caus, DEFAULT_OPTS.caus);
+  /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ fow: false, attack: false, caus: 0.2 }) });
+  const { loadOpts: again } = await import(/** @type {string} */ ('../src/store.js?opts2'));
+  const p = again(); assert.equal(p.fow, false); assert.equal(p.attack, false); assert.equal(p.caus, 0.2);
+});

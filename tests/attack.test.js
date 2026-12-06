@@ -3,7 +3,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ATTACK_PERIOD, NO_ATTACK, attackPose, preyState, preyScale, stageDistance } from '../src/attack.js';
+import * as THREE from 'three';
+import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, NO_ATTACK, attackPose, preyState, preyScale, stageDistance, victimState, placeVictim } from '../src/attack.js';
 
 test('au repos, la pose est neutre', () => {
   assert.deepEqual(attackPose(0), NO_ATTACK);
@@ -70,4 +71,26 @@ test('la distance de départ de la proie suit la taille du garde, bornée', () =
   assert.equal(stageDistance(100), 12);
   assert.ok(Math.abs(stageDistance(20) - 7) < 1e-9);
   assert.ok(ATTACK_PERIOD > 2 && ATTACK_PERIOD < 8);
+});
+
+test('héros attaqué : tiré vers la gueule, lâché, puis ventre en l\'air sans jamais disparaître', () => {
+  assert.deepEqual(victimState(0), { reach: 0, struggle: 0, limp: 0 });
+  const mid = victimState(0.48), end = victimState(1);
+  assert.ok(mid.reach > 0.5, 'proche de la gueule au moment de la morsure : ' + mid.reach);
+  assert.ok(mid.struggle > 0.2, 'il se débat');
+  assert.equal(end.reach, 0); assert.equal(end.struggle, 0); assert.equal(end.limp, 1);
+  let prev = 0; for (let p = 0.4; p <= 1; p += 0.02) { const l = victimState(p).limp; assert.ok(l >= prev - 1e-9, 'la pose morte ne fait que progresser'); prev = l; }
+  assert.ok(APPROACH_T > 0.5 && APPROACH_T < 2.5, 'approche courte');
+});
+
+test('placeVictim : à la fin, position du départ relevée et pose morte ; la taille ne change jamais', () => {
+  const g = new THREE.Group(), stage = new THREE.Vector3(3, 2, -4), mouth = new THREE.Vector3(8, 6, -4);
+  placeVictim(g, stage, mouth, 0.48, 1.3, 0.7, 1.4);
+  assert.ok(g.visible); assert.equal(g.scale.x, 1.4, 'jamais rétréci');
+  assert.ok(g.position.distanceTo(mouth) < g.position.distanceTo(stage), 'plus près de la gueule que du départ');
+  placeVictim(g, stage, mouth, 1, 9, 0.7, 1.4);
+  assert.ok(g.visible); assert.equal(g.scale.x, 1.4);
+  assert.ok(Math.abs(g.position.x - 3) < 1e-9 && Math.abs(g.position.z + 4) < 1e-9);
+  assert.ok(Math.abs(g.position.y - (2 + DEAD_LIFT)) < 1e-9);
+  assert.ok(Math.abs(g.rotation.z - DEAD_ROLL) < 1e-9 && Math.abs(g.rotation.x - DEAD_PITCH) < 1e-9 && Math.abs(g.rotation.y - 0.7) < 1e-9, 'ventre en l\'air, cap conservé');
 });

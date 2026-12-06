@@ -15,6 +15,34 @@ import { TX } from './textures.js';
 export const uTime = { value: 0 };
 /** Intensité des caustiques (reflets d'eau) : 0 les coupe. Réglée par la qualité. */
 export const uCaus = { value: 1 };
+/**
+ * Brouillard de vision, partagé par tous les matériaux : 5 vecteurs de 4 nombres.
+ * Les 4 premiers donnent la position au sol (x, z) et l'état (1 vivant, 0 absent) de chaque héros ; le dernier donne (actif, rayon de vision, clarté hors vision).
+ * @type {Float32Array}
+ */
+export const uFow = new Float32Array(20);
+/**
+ * Branche le brouillard de vision dans les shaders de three.js : tout matériau qui subit le brouillard d'eau est aussi assombri hors de la vue des héros.
+ * Le tableau uFow est le même objet pour tous les matériaux (three ne copie pas un Float32Array), il suffit donc de l'écrire à chaque image.
+ */
+function installFow() {
+  const C = THREE.ShaderChunk;
+  C.fog_pars_vertex += '\nvarying vec3 vFowP;\n';
+  C.fog_vertex += '\nvFowP = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);\n';
+  C.fog_pars_fragment += '\nvarying vec3 vFowP;\nuniform vec4 uFow[5];\n';
+  C.fog_fragment += `
+if (uFow[4].x > 0.5) {
+  float fv = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float fd = length(vFowP.xz - uFow[i].xy), ft = clamp((fd - uFow[4].y * 0.62) / (uFow[4].y * 0.38), 0.0, 1.0);
+    fv = max(fv, uFow[i].z * (1.0 - ft * ft * (3.0 - 2.0 * ft)));
+  }
+  gl_FragColor.rgb *= mix(uFow[4].z, 1.0, fv);
+}
+`;
+  for (const k of Object.keys(THREE.ShaderLib)) { const u = THREE.ShaderLib[k].uniforms; if (u && u.fogColor) u.uFow = { value: uFow }; }
+}
+installFow();
 /** Niveau de détail des textures : 0 aucune, 1 base, 2 relief, 3 deux échelles. Réglé par la qualité. */
 export const uTQ = { value: 2 };
 const FRAG_FUNCS = `

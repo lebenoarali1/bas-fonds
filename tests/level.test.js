@@ -439,3 +439,91 @@ test('une carte carrée n\'a jamais de bouche', () => {
   assert.deepEqual(g.terrain.cave, { rooms: [], passages: [], mouths: [] });
   assert.deepEqual(L.mouthRoles(g), []);
 });
+
+/* ------------------------------------------------------------ coraux dangereux */
+/** Niveau de base pour les tests de zones dangereuses : carré vide, départ et objectif éloignés. */
+const hazLevel = (objects) => { const l = L.emptyLevel('essai'); l.start = { x: -60, z: 0 }; l.objective = { x: 60, z: 0 }; l.objects = objects; return l; };
+
+test('corail dangereux : le rayon est borné, un corail ordinaire garde exactement son ancien format', () => {
+  const n = L.normalizeLevel(hazLevel([
+    { t: 'bommie', x: 0, z: 0, s: 2, sy: 1, yaw: 0 },
+    { t: 'bommie', x: 10, z: 0, s: 2, sy: 1, yaw: 0, hz: 8 },
+    { t: 'bommie', x: 20, z: 0, s: 2, sy: 1, yaw: 0, hz: 0.5 },
+    { t: 'bommie', x: 30, z: 0, s: 2, sy: 1, yaw: 0, hz: 999 },
+    { t: 'bommie', x: 40, z: 0, s: 2, sy: 1, yaw: 0, hz: -4 },
+    { t: 'pillar', x: 50, z: 0, r: 2, h: 7, yaw: 0, hz: 9 },
+  ]));
+  assert.ok(!('hz' in n.objects[0]), 'pas de champ pour un corail ordinaire');
+  assert.equal(n.objects[1].hz, 8);
+  assert.equal(n.objects[2].hz, L.HAZARD_MIN, 'trop petit : ramené au minimum');
+  assert.equal(n.objects[3].hz, L.HAZARD_MAX, 'trop grand : ramené au maximum');
+  assert.ok(!('hz' in n.objects[4]), 'négatif : corail ordinaire');
+  assert.ok(!('hz' in n.objects[5]), 'seule une tête de corail peut être dangereuse');
+  assert.deepEqual(L.hazardsOf(n).map((h) => [h.x, h.r, h.o]), [[10, 8, 1], [20, L.HAZARD_MIN, 2], [30, L.HAZARD_MAX, 3]]);
+  assert.deepEqual(L.hazardsOf(L.defaultLevel()), [], 'aucune zone dangereuse dans les cartes livrées');
+  assert.deepEqual(JSON.parse(JSON.stringify(L.normalizeLevel(n))), JSON.parse(JSON.stringify(n)), 'normaliser deux fois ne change rien');
+});
+
+test('zones dangereuses : repousser un point sur le bord, point dedans, marge', () => {
+  const hz = [{ x: 0, z: 0, r: 10 }];
+  assert.ok(L.inHazard(hz, 3, 4));
+  assert.ok(!L.inHazard(hz, 10, 0), 'le bord est dehors');
+  assert.ok(L.inHazard(hz, 10.5, 0, 1), 'avec une marge');
+  const [x, z] = L.outOfHazards(hz, 3, 4, 0.3);
+  assert.ok(Math.abs(Math.hypot(x, z) - 10.3) < 1e-6, 'sur le bord plus la marge');
+  assert.ok(Math.abs(z / x - 4 / 3) < 1e-6, 'dans la même direction');
+  assert.deepEqual(L.outOfHazards(hz, 30, 0), [30, 0], 'un point libre ne bouge pas');
+  const [cx, cz] = L.outOfHazards(hz, 0, 0); assert.ok(Math.hypot(cx, cz) > 10, 'même au centre exact');
+  // deux zones qui se chevauchent : le point finit hors des deux
+  const two = [{ x: 0, z: 0, r: 8 }, { x: 6, z: 0, r: 8 }], [ax, az] = L.outOfHazards(two, 3, 0.5);
+  assert.ok(!L.inHazard(two, ax, az, -0.01), 'hors des deux zones : ' + ax + ', ' + az);
+});
+
+test('détour : un chemin qui traverse une zone la longe, sans jamais y entrer, et garde ses extrémités', () => {
+  const hz = [{ x: 0, z: 0, r: 8 }], path = [[-30, 0], [30, 0]];
+  const out = L.detour(path, hz, 0.5);
+  assert.deepEqual(out[0], [-30, 0]); assert.deepEqual(out[out.length - 1], [30, 0]);
+  assert.ok(out.length > 2, 'des points de passage ont été ajoutés');
+  const dist = (a, b, c) => { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((c.x - a[0]) * dx + (c.z - a[1]) * dz) / l2)); return Math.hypot(c.x - a[0] - dx * t, c.z - a[1] - dz * t); };
+  for (let i = 1; i < out.length; i++) assert.ok(dist(out[i - 1], out[i], hz[0]) >= hz[0].r - 1e-6, 'le segment ' + i + ' reste hors de la zone');
+  // un chemin qui ne touche rien est rendu tel quel
+  assert.deepEqual(L.detour([[-30, 20], [30, 20]], hz), [[-30, 20], [30, 20]]);
+  // plusieurs zones sur le trajet, et un trajet en plusieurs segments
+  const many = [{ x: -18, z: 1, r: 6 }, { x: 14, z: 2, r: 6 }, { x: 27, z: -3, r: 5 }, { x: 8, z: -6, r: 4 }], o2 = L.detour([[-40, 0], [0, 0], [40, 0]], many, 0.5);
+  assert.ok(o2.length > 3);
+  for (let i = 1; i < o2.length; i++) for (const c of many) assert.ok(dist(o2[i - 1], o2[i], c) >= c.r - 1e-6, 'segment ' + i + ' hors de la zone ' + c.x);
+  // départ ou arrivée dans la zone : on ne fabrique pas de détour absurde
+  assert.deepEqual(L.detour([[0, 0], [30, 0]], hz), [[0, 0], [30, 0]]);
+});
+
+test('zones dangereuses : elles comptent pour l\'accessibilité et la validation', () => {
+  const ok = hazLevel([{ t: 'bommie', x: 0, z: 0, s: 2, sy: 1, yaw: 0, hz: 10 }]);
+  assert.equal(L.validateLevel(L.normalizeLevel(ok)).errors, 0, 'une zone au milieu se contourne');
+  // un mur de zones qui enferme l'objectif : inaccessible
+  const wall = []; for (let z = -110; z <= 110; z += 12) wall.push({ t: 'bommie', x: 0, z, s: 2, sy: 1, yaw: 0, hz: 10 });
+  const closed = L.validateLevel(L.normalizeLevel(hazLevel(wall)));
+  assert.ok(closed.issues.some((i) => i.code === 'unreachable'), JSON.stringify(closed.issues.map((i) => i.code)));
+  // départ dans une zone, objectif dans une zone
+  const s = L.validateLevel(L.normalizeLevel(hazLevel([{ t: 'bommie', x: -60, z: 0, s: 2, sy: 1, yaw: 0, hz: 6 }])));
+  assert.ok(s.issues.some((i) => i.code === 'hazard-start' && i.sev === 'error'));
+  const g = L.validateLevel(L.normalizeLevel(hazLevel([{ t: 'bommie', x: 60, z: 0, s: 2, sy: 1, yaw: 0, hz: 6 }])));
+  assert.ok(g.issues.some((i) => i.code === 'hazard-goal' && i.sev === 'error'));
+  // les gardes ne sont pas gênés : une patrouille dans une zone n'est pas une erreur
+  const e = hazLevel([{ t: 'bommie', x: 0, z: 40, s: 2, sy: 1, yaw: 0, hz: 10 }]); e.enemies = [{ k: 'baudroie', lv: 0, heading: 0, pts: [[-8, 40], [8, 40]] }];
+  assert.equal(L.validateLevel(L.normalizeLevel(e)).issues.filter((i) => i.sev === 'error').length, 0);
+  assert.equal(L.validateLevel(L.normalizeLevel(ok)).stats.hazards, 1);
+});
+
+test('baleine : ses points peuvent survoler une falaise, mais pas sortir de la carte', () => {
+  const l = hazLevel([]); l.enemies = [{ k: 'baleine', lv: 4, heading: 0, pts: [[0, 0], [30, 0], [30, 30]] }];
+  const base = L.normalizeLevel(l), half = base.half;
+  // un point sur la falaise de bord (hors de la zone marchable) reste permis pour la baleine
+  base.enemies[0].pts[1] = [half - 0.5, 0];
+  const v = L.validateLevel(base);
+  assert.ok(!v.issues.some((i) => i.code === 'enemy-out'), JSON.stringify(v.issues));
+  base.enemies[0].pts[1] = [half + 5, 0];
+  assert.ok(L.validateLevel(base).issues.some((i) => i.code === 'enemy-out'), 'hors de la carte');
+  // un baudroie au même endroit serait une erreur
+  base.enemies = [{ k: 'baudroie', lv: 0, heading: 0, pts: [[half - 0.5, 0], [0, 0]] }];
+  assert.ok(L.validateLevel(base).issues.some((i) => i.code === 'enemy-out'));
+});

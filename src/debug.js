@@ -68,6 +68,24 @@ export function createDebug(A) {
   mk('Rapport de performance', () => { A.report(); });
   sec('Outils', tools);
 
+  // options classiques : brouillard de vision, son, mode attaque, reflets, gardes figés. Les trois premières et les reflets sont enregistrées avec les réglages.
+  const optBox = el('div', 'g');
+  /**
+   * Fabrique un interrupteur d'option : le bouton reste enfoncé tant que l'option est active.
+   * @param {string} label texte du bouton
+   * @param {() => boolean} get lit l'état de l'option
+   * @param {(v:boolean) => void} set change l'option
+   * @returns {HTMLElement}
+   */
+  const mkOpt = (label, get, set) => { const b = el('button', 'sb', label); b.classList.toggle('on', !!get()); b.addEventListener('click', () => { set(!get()); b.classList.toggle('on', !!get()); }); optBox.appendChild(b); return b; };
+  mkOpt('Brouillard de vision', () => game.fow, (v) => A.setOpt('fow', v));
+  mkOpt('Mode attaque (un héros repéré est dévoré)', () => game.attack, (v) => A.setOpt('attack', v));
+  mkOpt('Son coupé', () => A.opts.muted, (v) => A.setOpt('muted', v));
+  mkOpt('Gardes figés', () => game.freeze, (v) => { game.freeze = v; });
+  const causL = el('span', '', 'Reflets des vagues ' + Math.round(A.opts.caus * 100) + ' %'), caus = el('input'); caus.type = 'range'; caus.min = '0'; caus.max = '100'; caus.value = String(Math.round(A.opts.caus * 100)); caus.title = 'Opacité des reflets d\'eau sur le sol';
+  caus.addEventListener('input', () => { causL.textContent = 'Reflets des vagues ' + caus.value + ' %'; A.setOpt('caus', +caus.value / 100); });
+  optBox.append(causL, caus); sec('Options', optBox);
+
   const spawn = el('div', 'g');
   const selKind = el('select'); ['baudroie', 'requin', 'homard', 'globe', 'baleine'].forEach((k) => selKind.appendChild(new Option(k, k)));
   const selLv = el('select'); [0, 1, 2, 3, 4].forEach((l) => selLv.appendChild(new Option('niveau ' + l, String(l))));

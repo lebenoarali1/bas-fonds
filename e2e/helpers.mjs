@@ -17,7 +17,7 @@ export async function launch({ width = 1100, height = 620 } = {}) {
   page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // réglages propres à chaque test, qualité minimale pour aller vite
-  await page.addInitScript(() => { try { if (!sessionStorage.getItem('init')) { localStorage.clear(); localStorage.setItem('sls.opts', JSON.stringify({ quality: 0 })); sessionStorage.setItem('init', '1'); } } catch (e) { /* rien */ } });
+  await page.addInitScript(() => { try { if (!sessionStorage.getItem('init')) { localStorage.clear(); localStorage.setItem('sls.opts', JSON.stringify({ quality: 0, fow: false, attack: false })); sessionStorage.setItem('init', '1'); } } catch (e) { /* rien */ } });
   await page.goto(URL_GAME);
   await page.waitForFunction('window.__sea && window.__sea.T > 0.3', null, { timeout: 120000 });
   return { browser, page, errors };

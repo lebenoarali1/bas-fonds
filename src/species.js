@@ -7,7 +7,7 @@
  * Utilisé par : main.js (ombres, niveau fixe), viewer.js (liste de l'atelier), ui.js (écran de l'atelier), level.js (garde fixe),
  * editor.js (liste des gardes), tests/species.test.js.
  * Comment : module pur, sans three.js ni navigateur ; les fabriques 3D sont associées par la clé dans creatures.js (MAKERS).
- * Manipule : un dictionnaire SPECIES indexé par clé d'espèce, et quatre fonctions de lecture (castsGroundShadow, fixedLevelOf, speciesByRole, colorOf).
+ * Manipule : un dictionnaire SPECIES indexé par clé d'espèce, et cinq fonctions de lecture (castsGroundShadow, fixedLevelOf, isSky, speciesByRole, colorOf).
  */
 
 /**
@@ -34,6 +34,7 @@
  * @property {number} size plus grande dimension mesurée, en unités du monde
  * @property {AnimDef[]} anims animations de l'atelier, la première est celle par défaut
  * @property {number} [fixedLevel] niveau d'altitude imposé (la baleine reste au niveau 4)
+ * @property {boolean} [sky] vrai pour une espèce qui vole au dessus des falaises, hors de l'échelle des niveaux (la baleine) : elle ne détecte aucun héros
  * @property {string} [color] couleur CSS du point sur les cartes, pour les gardes et le sonar
  * @property {string} base couleur d'origine du corps (hexadécimale), point de départ de la couleur personnalisée de l'atelier
  */
@@ -60,7 +61,7 @@ export const SPECIES = {
   requin: { key: 'requin', base: '#56707f', label: 'Requin', role: 'guard', size: 9.1, color: '#d6e2ec', anims: [SWIM, IDLE, ATTACK] },
   homard: { key: 'homard', base: '#3a5ea8', label: 'Homard', role: 'guard', size: 8.7, color: '#e0603a', anims: [SWIM, IDLE, ATTACK] },
   globe: { key: 'globe', base: '#e0c24e', label: 'Poisson-globe', role: 'guard', size: 2.8, color: '#f0e050', anims: [IDLE, ALERT, ATTACK] },
-  baleine: { key: 'baleine', base: '#33485c', label: 'Baleine', role: 'guard', size: 34, fixedLevel: 4, color: '#6fa0d0', anims: [SWIM, IDLE, ATTACK] },
+  baleine: { key: 'baleine', base: '#33485c', label: 'Baleine', role: 'guard', size: 34, fixedLevel: 4, sky: true, color: '#6fa0d0', anims: [SWIM, IDLE, ATTACK] },
   meduse: { key: 'meduse', base: '#8be0ff', label: 'Méduse sonar', role: 'sonar', size: 7.2, color: '#66e6ff', anims: [IDLE] },
   tortue: { key: 'tortue', base: '#7a8f3c', label: 'Tortue', role: 'neutral', size: 6.7, anims: [SWIM] },
   raie: { key: 'raie', base: '#a68a62', label: 'Raie', role: 'neutral', size: 8.1, anims: [SWIM] },
@@ -93,6 +94,13 @@ export function fixedLevelOf(key) {
   const s = SPECIES[key];
   return s && s.fixedLevel != null ? s.fixedLevel : null;
 }
+
+/**
+ * Une espèce vole-t-elle au dessus des falaises, hors de l'échelle des niveaux ?
+ * @param {string} key clé d'espèce
+ * @returns {boolean} vrai pour la baleine
+ */
+export const isSky = (key) => !!(SPECIES[key] && SPECIES[key].sky);
 
 /**
  * Espèces d'un rôle donné, dans l'ordre du catalogue.

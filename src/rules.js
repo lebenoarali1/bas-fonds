@@ -12,6 +12,10 @@
 export const LV_H = 8;
 export const MAX_LEVEL = 4; // niveaux 0 à 4
 export const HOVER_T = 8; // secondes avant la redescente automatique
+export const DESCENT_SPEED = 3; // vitesse de la redescente automatique, en mètres par seconde (un niveau en 2,7 s)
+export const SKY_Y = 60; // altitude de la baleine, en mètres : au dessus du sommet des falaises (46 m), hors de l'échelle des niveaux
+export const FOW_R = 36; // rayon de vision d'un héros dans le brouillard de vision, en mètres
+export const FOW_DARK = 0.14; // clarté de ce que les héros ne voient pas, de 0 (noir) à 1 (visible)
 export const RUN = 1.8; // facteur de vitesse de la course
 export const SPEEDS = [0, 1, 2, 3]; // 0 = pause
 
@@ -45,6 +49,29 @@ export const levelOfAlt = (alt) => clamp(Math.round(alt / LV_H), 0, MAX_LEVEL);
  * @returns {number} rayon
  */
 export const sphereRadius = (typeRadius, level, vision = 1) => Math.max(typeRadius, level * LV_H + 4) * vision;
+
+/**
+ * Sphère de vision d'un garde d'altitude : celle des niveaux 2 à 4 touche toujours le sol ; celle d'un garde du ciel (la baleine) garde le rayon de son espèce et ne descend pas jusqu'aux héros.
+ * @param {number} typeRadius rayon de base de l'espèce
+ * @param {number} level niveau d'altitude du garde
+ * @param {boolean} sky vrai pour un garde du ciel
+ * @param {number} [vision] multiplicateur de difficulté
+ * @returns {{rad:number,reach:number}} rayon de la sphère, et rayon du cercle où elle touche le sol (0 pour un garde du ciel)
+ */
+export function guardSphere(typeRadius, level, sky, vision = 1) {
+  const rad = sky ? typeRadius * vision : sphereRadius(typeRadius, level, vision);
+  return { rad, reach: sky ? groundReach(rad, SKY_Y / LV_H) : groundReach(rad, level) };
+}
+
+/**
+ * Altitude du garde dans le monde : celle du ciel pour la baleine, sinon son niveau (ou sa hauteur de vol au niveau 0) au dessus du sol.
+ * @param {boolean} sky vrai pour un garde du ciel
+ * @param {number} ground hauteur du sol sous le garde
+ * @param {number} level niveau d'altitude du garde
+ * @param {number} hover hauteur de vol au niveau 0
+ * @returns {number} altitude dans le monde, en mètres
+ */
+export const guardY = (sky, ground, level, hover) => (sky ? SKY_Y : ground + (level ? level * LV_H : hover));
 
 /**
  * Rayon du cercle où une sphère touche le sol sous le garde (0 si elle ne l'atteint pas).
@@ -123,6 +150,43 @@ export function tickDescent(lvl, timer, dt, fish) {
   const t = timer - dt;
   return t <= 0 ? { lvl: 0, timer: 0 } : { lvl, timer: t };
 }
+
+/**
+ * Altitude du héros au pas suivant : la montée et la descente manuelle suivent la cible de près, la redescente automatique est plus lente et régulière.
+ * @param {number} alt altitude actuelle, en mètres
+ * @param {number} target altitude visée, en mètres
+ * @param {number} dt temps écoulé
+ * @param {boolean} auto vrai pendant la redescente automatique
+ * @returns {number} nouvelle altitude
+ */
+export function stepAlt(alt, target, dt, auto) {
+  if (auto && target < alt) return Math.max(target, alt - DESCENT_SPEED * dt);
+  const a = alt + (target - alt) * Math.min(1, dt * 3.2);
+  return Math.abs(a - target) < 0.01 ? target : a;
+}
+
+/**
+ * Clarté d'un point dans le brouillard de vision : 1 près d'un héros vivant, qui retombe jusqu'à FOW_DARK au delà de FOW_R.
+ * @param {{x:number,z:number}[]} seers héros vivants (positions au sol)
+ * @param {number} x point testé
+ * @param {number} z point testé
+ * @returns {number} clarté de FOW_DARK à 1
+ */
+export function fowLight(seers, x, z) {
+  let v = 0;
+  for (const s of seers) { const d = Math.hypot(x - s.x, z - s.z), t = clamp((d - FOW_R * 0.62) / (FOW_R * 0.38), 0, 1); v = Math.max(v, 1 - t * t * (3 - 2 * t)); }
+  return FOW_DARK + (1 - FOW_DARK) * v;
+}
+
+/**
+ * Un garde est-il visible dans le brouillard de vision ? Oui s'il est assez clair, ou s'il est en alerte.
+ * @param {{x:number,z:number}[]} seers héros vivants
+ * @param {number} x position du garde
+ * @param {number} z position du garde
+ * @param {boolean} alerted vrai si le garde est en alerte
+ * @returns {boolean}
+ */
+export const fowVisible = (seers, x, z, alerted) => alerted || fowLight(seers, x, z) > 0.5;
 
 /**
  * Vitesse de déplacement, multipliée par RUN en course.
