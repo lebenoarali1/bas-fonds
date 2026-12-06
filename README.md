@@ -119,7 +119,18 @@ git remote add origin https://github.com/lebenoarali1/bas-fonds.git
 git push -u origin main
 ```
 
-Le dossier `dist/` et `node_modules/` sont ignorés par Git, ainsi que les captures d'écran locales (`shots*/`). Deux workflows sont fournis dans `.github/workflows/` : `ci.yml` (types, tests unitaires, construction, à chaque envoi et chaque demande de fusion) et `e2e.yml` (tests de bout en bout, à lancer à la main dans l'onglet Actions). Ils n'ont pas encore tourné sur GitHub. Pour publier une page jouable, envoyer le contenu de `dist/index.html` (par exemple avec GitHub Pages). Aucune licence n'est choisie : en ajouter une avant de rendre le dépôt public.
+Le dossier `dist/` et `node_modules/` sont ignorés par Git, ainsi que les captures d'écran locales (`shots*/`). Trois workflows sont fournis dans `.github/workflows/` : `pages.yml` (publication sur GitHub Pages), `ci.yml` (types, tests unitaires, construction, à chaque envoi et chaque demande de fusion) et `e2e.yml` (tests de bout en bout, à lancer à la main dans l'onglet Actions). Ils n'ont pas encore tourné sur GitHub. Pour publier une page jouable, envoyer le contenu de `dist/index.html` (par exemple avec GitHub Pages). Aucune licence n'est choisie : en ajouter une avant de rendre le dépôt public.
+
+## Publier en ligne avec GitHub Pages
+
+Le jeu tient dans un seul fichier, `dist/index.html`, sans aucune ressource externe : il se publie tel quel.
+
+1. Envoyer le code sur la branche `main` (section précédente).
+2. Sur GitHub : Settings, Pages, Source : choisir GitHub Actions (une seule fois).
+3. Le workflow `.github/workflows/pages.yml` se lance à chaque envoi sur `main` : types, tests, construction, puis publication. Suivre l'avancement dans l'onglet Actions ; il peut aussi se lancer à la main.
+4. Le jeu est alors en ligne sur https://lebenoarali1.github.io/bas-fonds/ (une à deux minutes après la première publication).
+
+Pages sert le jeu en HTTPS : l'export de cartes, le stockage des cartes et des réglages dans le navigateur y fonctionnent comme en local. Les cartes enregistrées restent dans le navigateur de chaque visiteur.
 
 ## Limites connues
 
