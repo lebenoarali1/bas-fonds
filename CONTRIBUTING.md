@@ -15,7 +15,7 @@ Ouvrir http://localhost:5173. Chaque enregistrement d'un fichier de `src/` recon
 npm run check
 ```
 
-Cette commande enchaîne `npm run typecheck` (types JSDoc), `npm test` (tests unitaires) et `npm run build`. Les tests de bout en bout (`npm run e2e`) demandent Chrome et prennent plus de temps : les lancer quand on touche au rendu, aux menus, à l'éditeur ou à l'atelier.
+Cette commande enchaîne `npm run typecheck` (types JSDoc), `npm test` (tests unitaires) et `npm run build`. Les tests de bout en bout (`npm run e2e`) demandent Chrome et prennent plus de temps : les lancer quand on touche au rendu, aux menus, à l'éditeur, aux grottes, au son ou à l'atelier. On peut n'en lancer qu'une partie : `npm run e2e -- caves audio`. Voir `CLAUDE.md` pour travailler avec Claude Code dans VS Code.
 
 ## Conventions
 

@@ -32,6 +32,20 @@
       "script": "test",
       "problemMatcher": [],
       "group": "test"
+    },
+    {
+      "label": "Vérification complète (types, tests, construction)",
+      "type": "npm",
+      "script": "check",
+      "problemMatcher": [
+        "$tsc"
+      ]
+    },
+    {
+      "label": "Tests de bout en bout (Chrome, fenêtre visible)",
+      "type": "npm",
+      "script": "e2e:headed",
+      "problemMatcher": []
     }
   ]
 }

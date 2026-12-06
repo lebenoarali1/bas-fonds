@@ -28,7 +28,7 @@ Ouvrir http://localhost:5173. Le serveur reconstruit le jeu à chaque enregistre
 | `npm run check` | Types, tests unitaires puis construction : à lancer avant chaque envoi sur GitHub |
 | `npm run e2e` | Construit puis pilote Chrome : parcours des menus, pause, touches, détection, fin de mission, scénarios de debug, éditeur de niveaux, grottes, univers sonore (mesures hors ligne), contours et zones, atelier des personnages |
 
-Pour `npm run e2e`, Chrome doit être installé. Sur une machine sans carte graphique (serveur, conteneur) : définir `E2E_SOFTWARE_GL=1`, et si besoin `CHROME_PATH` avec le chemin de Chrome. Dans ce mode les images par seconde ne veulent rien dire. `E2E_HEADED=1` affiche la fenêtre.
+Pour `npm run e2e`, Chrome doit être installé. Les réglages passent par des options, valables sous Windows comme ailleurs : `npm run e2e -- caves audio` ne lance que ces deux fichiers, `npm run e2e:headed` (ou `-- --headed`) affiche la fenêtre de Chrome, `-- --software-gl` sert sur une machine sans carte graphique (serveur, conteneur : les images par seconde ne veulent alors rien dire), `-- --chrome "chemin"` désigne un Chrome précis. Les variables `E2E_SOFTWARE_GL`, `E2E_HEADED` et `CHROME_PATH` restent lues, ce qui sert à la CI.
 
 ## Structure
 
@@ -76,6 +76,18 @@ Les règles de détection vivent dans `rules.js` et sont utilisées à la fois p
 * Toute créature plus grande que la raie (8,1 m) projette au sol une grande ombre allongée : requin, homard, baleine et manta. Cette ombre est visuelle, elle ne change aucune règle.
 * Difficulté : facile réduit les champs de vision de 20 %, difficile les agrandit de 25 %.
 * Objectif : amener un héros à l'épave.
+
+## Travailler sur PC avec Claude
+
+Deux façons de travailler avec Claude sur le même dépôt, qui se complètent : Claude Code dans VS Code, sur le PC, et Claude dans l'application de discussion, qui clone le dépôt GitHub. Le dépôt est la seule source de vérité : toujours `git pull` avant de commencer, commit à la fin, push quand on est content, et l'autre côté retrouve le travail.
+
+1. Cloner le dépôt, puis `npm install` (une fois) et `npm run dev` : le jeu s'ouvre sur http://localhost:5173 et se recharge à chaque enregistrement.
+2. Ouvrir le dossier dans VS Code et accepter les extensions proposées, dont Claude Code. Se connecter avec son compte Claude, puis ouvrir le panneau Claude Code (icône en haut à droite, ou la commande Claude Code dans la palette).
+3. Claude Code lit seul `CLAUDE.md` à la racine : commandes, conventions, pièges connus, façon de travailler. Les réglages de `.claude/settings.json` lui évitent de redemander l'accord pour les commandes `npm run` et la lecture de l'état git, et bloquent `git push --force` et `git reset --hard`.
+4. Tâches VS Code (menu Terminal, Exécuter la tâche) : serveur de développement, construction, types, tests, vérification complète, tests de bout en bout avec fenêtre visible.
+5. Avant un commit : `npm run check`. Quand on touche au rendu, aux menus, à l'éditeur ou au son : `npm run e2e -- <nom>` sur le fichier concerné, par exemple `caves`, `editor`, `audio`.
+
+Ce qu'un PC apporte et que le serveur de test n'a pas : une vraie carte graphique (les images par seconde du coin de l'écran deviennent vraies) et des haut parleurs (le son se juge enfin à l'oreille, panneau Debug F9, section Sons).
 
 ## Commandes par défaut
 
