@@ -58,7 +58,7 @@ test('attaque des gardes : atelier et démonstration en jeu', { timeout: 900000 
     });
 
     await step('en jeu : un garde posé dévore le héros sélectionné, sans effet sur la partie', async () => {
-      await page.click('.mb:has-text("Sélection de niveau")');
+      await page.click('.mb:has-text("Cartes et éditeur")');
       await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
       await page.waitForFunction('__sea.state === "play"'); await settle(page, 0.4);
       const before = await ev('({ n: __sea.ENEMIES.length, alerts: __sea.game.alerts, s: __sea.HEROES[0].g.scale.x, a: __sea.HEROES.filter((h) => h.active).length })');

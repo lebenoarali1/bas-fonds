@@ -26,7 +26,7 @@ import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { defaultLevel, generateLevel, makeHeight, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { defaultLevel, generateLevel, makeHeight, makeWalk, faultReach, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
 import { TAU, lerp, smooth, clamp, mulberry32, hash2 } from './math.js';
@@ -40,7 +40,8 @@ import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, attackPose, placePrey, stageDistance } from './attack.js';
 import { SPECIES, castsGroundShadow, fixedLevelOf, colorOf } from './species.js';
-import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, MAKERS } from './creatures.js';
+import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, MAKERS, styleCreature } from './creatures.js';
+import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits } from './chars.js';
 
 let R = mulberry32(20261205);
 /**
@@ -109,6 +110,9 @@ scene.add(sun); scene.add(sun.target);
 function nz(x, z) { return Math.sin(x * 0.21 + Math.sin(z * 0.17) * 1.7) * Math.cos(z * 0.19 + Math.sin(x * 0.13) * 1.3); }
 let LV = defaultLevel();
 let H = makeHeight(LV);
+let WALK = makeWalk(LV);
+/** Marge gardée entre un héros et la falaise ou le bord d'une faille, en mètres. */
+const WPAD = 0.9;
 const micro = microNoise;
 let KELPZ = [], REEFZ = [], VENTZ = [], CANYZ = [], GRASSZ = [], ROCKZ = [], vents = [];
 let PAN = WORLD + 6, MW = WORLD + 4;
@@ -119,7 +123,7 @@ const SPAWN = { x: 0, z: 0 }, wreckPos = { x: 0, z: 0 };
  * @param {any} L niveau normalisé (level.js)
  */
 function applyLevelParams(L) {
-  LV = L; H = makeHeight(L); HALF = L.half; PAN = HALF + 6; MW = HALF + 4;
+  LV = L; H = makeHeight(L); WALK = makeWalk(L); HALF = L.half; const reach = faultReach(L); PAN = HALF + 4 + reach; MW = HALF + 4 + reach;
   KELPZ = L.zones.kelp; REEFZ = L.zones.reef; VENTZ = L.zones.vent; GRASSZ = L.zones.grass; CANYZ = canyonZones(L); ROCKZ = rockZones(L); vents = L.vents;
   SPAWN.x = L.start.x; SPAWN.z = L.start.z; wreckPos.x = L.objective.x; wreckPos.z = L.objective.z;
 }
@@ -776,7 +780,7 @@ const HEROES = [
   { id: 'seiche', name: 'Seiche', role: 'Caméléon', css: '#e9c46a', make: makeSeiche, speed: 3.4, hover: 0.45, lvMax: 2, r: 1.3, x: SPAWN.x + 2.5, z: SPAWN.z - 2.5 },
 ];
 HEROES.forEach((h) => {
-  const c = h.make(); h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false;
+  const c = h.make(); h.def = { speed: h.speed, lvMax: h.lvMax, css: h.css }; h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.queue = []; h.stuck = 0; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false;
   h.lvl = 0; h.alt = 0; h.lvT = 0; h.run = false; h.rs = 0; h.active = true; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
   h.drop = makeDrop(h.css);
   h.mkM = new THREE.MeshBasicMaterial({ color: h.css, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -821,7 +825,9 @@ const ENEMY_DEF = {
  * @returns {any} le garde, ajouté à ENEMIES
  */
 function addEnemy(kind, pts, heading = 0, o = {}) {
-  const d = ENEMY_DEF[kind], c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, alt = lv ? lv * LV_H : d.hover;
+  const ch = CHARS[kind] || {}, vm = ch.vision ?? 1, d = vm === 1 && ch.speed == null ? ENEMY_DEF[kind] : { ...ENEMY_DEF[kind], range: ENEMY_DEF[kind].range * vm, sph: ENEMY_DEF[kind].sph * vm, speed: ch.speed ?? ENEMY_DEF[kind].speed };
+  const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, alt = lv ? lv * LV_H : d.hover;
+  styleCreature(c, SPECIES[kind].base, ch);
   const e = { kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, base: o.rad ?? d.sph };
   const vs = game.vision;
   if (lv <= 1) { e.fan = makeFan(d.range * vs, d.fov); if (lv === 1) e.fan2 = makeFan(d.range * vs, d.fov, LV_H + 0.14); }
@@ -836,7 +842,7 @@ function addEnemy(kind, pts, heading = 0, o = {}) {
  * @returns {any} le sonar, ajouté à ENEMIES
  */
 function addSonar(x, z) {
-  const c = buildCreature(makeMeduse);
+  const c = buildCreature(makeMeduse); styleCreature(c, SPECIES.meduse.base, CHARS.meduse);
   const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.0, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x66e6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
   const pulse = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x66e6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
   ring.renderOrder = pulse.renderOrder = 5; ring.position.set(x, H(x, z) + 0.15, z); pulse.position.copy(ring.position); scene.add(ring, pulse); scene.add(c.g);
@@ -862,7 +868,7 @@ const NPCS = [];
  * @param {any} o réglages : vitesse, altitude, qualité minimale, ombre, cône
  */
 function addNPC(kind, make, pts, o) {
-  const c = buildCreature(make), fan = makeFan(o.view?.[0] ?? 8, o.view?.[1] ?? 1.3); setFanColor(fan, [0.35, 0.95, 0.8]); fan.m.visible = false;
+  const c = buildCreature(make), fan = makeFan(o.view?.[0] ?? 8, o.view?.[1] ?? 1.3); styleCreature(c, SPECIES[kind].base, CHARS[kind]); setFanColor(fan, [0.35, 0.95, 0.8]); fan.m.visible = false;
   const n = { fan, zoneOn: false, ahead: o.view?.[2] ?? 1.5, kind, c, g: c.g, pts, i: 0, x: pts[0][0], z: pts[0][1], yaw: o.yaw ?? 0, heading: 0, speed: o.speed || 0, hover: o.hover, bob: o.bob ?? 0.25, turn: o.turn || 1.2, minQ: o.minQ, ph: R() * 6, shadow: o.blob ? shadowFor(kind, o.blob) : null, cast: !!o.cast, bank: o.bank ?? 0.5 };
   scene.add(c.g); NPCS.push(n); castTree(c.g, n.cast);
 }
@@ -907,6 +913,50 @@ track.on = false;
 function castTree(g, cast) { g.traverse((o) => { const m = /** @type {THREE.Mesh} */ (o); if (m.isMesh) { m.castShadow = cast && /** @type {THREE.Material} */ (m.material).blending !== THREE.AdditiveBlending; m.receiveShadow = true; } }); }
 HEROES.forEach((h) => castTree(h.g, true));
 mantas.forEach((m) => castTree(m.g, true));
+
+/* ------------------------------------------------------------ caractéristiques personnalisées (atelier) */
+/** Réglages enregistrés par le joueur : couleur, vitesse, taille, vision, altitude maximale, par espèce (chars.js). */
+let CHARS = loadChars();
+/** Brouillon de l'atelier : réglages en cours de modification, visibles dans la visionneuse, pas encore enregistrés. */
+const DRAFT = /** @type {Record<string, any>} */ ({});
+let charsReload = false;
+/**
+ * Valeurs d'origine d'une espèce : couleur du corps, taille et portée à 1, vitesse et altitude maximale du catalogue du jeu.
+ * @param {string} key clé d'espèce
+ * @returns {{color:string,size:number,vision:number,speed?:number,lvMax?:number}}
+ */
+function charDefaults(key) {
+  const h = HEROES.find((x) => x.id === key), d = /** @type {any} */ (ENEMY_DEF)[key];
+  return { color: SPECIES[key].base, size: 1, vision: 1, ...(h ? { speed: h.def.speed, lvMax: h.def.lvMax } : d && d.speed ? { speed: d.speed } : {}) };
+}
+/**
+ * Réglages à appliquer à une espèce : le brouillon de l'atelier s'il existe, sinon les réglages enregistrés.
+ * @param {string} key clé d'espèce
+ * @returns {Record<string, any>}
+ */
+const charsOf = (key) => DRAFT[key] ?? CHARS[key] ?? {};
+/**
+ * Applique les réglages enregistrés à un héros : vitesse, altitude maximale, couleur, taille, couleur d'accent de l'interface.
+ * @param {any} h héros de HEROES
+ */
+function applyHero(h) {
+  const ch = CHARS[h.id] || {};
+  h.speed = ch.speed ?? h.def.speed; h.lvMax = ch.lvMax ?? h.def.lvMax;
+  styleCreature(h.c, SPECIES[h.id].base, ch);
+  h.css = ch.color ? accentOf(ch.color) : h.def.css;
+  h.mkM.color.set(h.css); h.drop.material.color.set(h.css);
+}
+/**
+ * Applique tous les réglages enregistrés aux créatures déjà dans la scène (héros et raies manta), puis rafraîchit les portraits et la barre des héros.
+ * Les gardes, sonars et PNJ les lisent à leur création : ils changent au prochain chargement du niveau.
+ * @param {boolean} [portraits] vrai pour refaire les portraits (faux au démarrage, où ils sont faits ensuite)
+ */
+function applyChars(portraits = true) {
+  HEROES.forEach(applyHero);
+  mantas.forEach((m) => styleCreature(m, SPECIES.manta.base, CHARS.manta));
+  select(selected);
+  if (portraits) capturePortraits();
+}
 minis.forEach((m) => castTree(m.g, false));
 
 const lureLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffd37a, 45, 17, 2); l.visible = false; scene.add(l); return l; });
@@ -1094,7 +1144,7 @@ let lastTap = null;
  * @param {boolean} run vrai pour courir
  */
 function orderMove(i, x, z, run) {
-  const h = HEROES[i]; h.target = new THREE.Vector2(x, z); h.run = !!run;
+  const h = HEROES[i], wp = WALK.route(h.pos.x, h.pos.y, x, z); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
   h.mkM.color.set(run ? 0xfff2a8 : h.css); h.mk2.visible = !!run;
   h.mk.position.set(x, H(x, z) + 0.16, z); h.mk.visible = true;
   ripple.position.set(x, H(x, z) + 0.15, z); rippleT = 0; ripple.material.color.set(run ? 0xfff2a8 : h.css);
@@ -1115,9 +1165,9 @@ function onTap(cx, cy) {
   v2.set((px / W) * 2 - 1, -(py / Hh) * 2 + 1); rc.setFromCamera(v2, cam);
   const hit = pickGround(rc.ray);
   if (hit) {
-    if (game.tp) { teleport(selected, clamp(hit.x, -HALF, HALF), clamp(hit.z, -HALF, HALF)); return; }
+    if (game.tp) { const [tx, tz] = WALK.clampTo(hit.x, hit.z, WPAD); teleport(selected, tx, tz); return; }
     if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
-    const x = clamp(hit.x, -HALF, HALF), z = clamp(hit.z, -HALF, HALF), dbl = !!lastTap && now - lastTap.t < 360 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 30;
+    const [x, z] = WALK.clampTo(hit.x, hit.z, WPAD), dbl = !!lastTap && now - lastTap.t < 360 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 30;
     orderMove(selected, x, z, dbl); lastTap = { t: now, x: cx, y: cy };
   }
 }
@@ -1181,7 +1231,7 @@ function dive(i) {
  * @param {number} x destination
  * @param {number} z destination
  */
-function teleport(i, x, z) { const h = HEROES[i]; h.pos.set(x, z); h.target = null; h.mk.visible = false; game.tp = false; dbg.disarm(); toast(h.name + ' téléporté', true); }
+function teleport(i, x, z) { const h = HEROES[i]; h.pos.set(x, z); h.target = null; h.queue = []; h.mk.visible = false; game.tp = false; dbg.disarm(); toast(h.name + ' téléporté', true); }
 let speedIdx = 1;
 /**
  * Règle la vitesse du jeu : 0 pause, 1 à 3 vitesses normales.
@@ -1335,7 +1385,7 @@ async function exportPlan(L) {
   try {
     const side = 1024, { w, h } = planSize(side), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const g = cv.getContext('2d'); if (!g) return false;
-    drawPlan(g, side, normalizeLevel(L), miniBase);
+    drawPlan(g, side, normalizeLevel(L), miniBase, MW);
     const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
     return blob ? download('plan-' + slug(L.name) + '.png', blob) : false;
   } catch (e) { return false; }
@@ -1358,7 +1408,7 @@ const editor = createEditor({
   toast, audio, download, slug, blank: () => blankLevel(), exportAll, exportPlan,
   test: (L) => testFromEditor(L), exit: () => closeEditor(), validate: validateLevel,
   save: saveLevel, list: listLevels, remove: deleteLevel, get: getSavedLevel, importText: importLevelText,
-  enemyInfo: (k) => ENEMY_DEF[k] && { range: ENEMY_DEF[k].range, fov: ENEMY_DEF[k].fov, sph: ENEMY_DEF[k].sph, label: ENEMY_DEF[k].label },
+  enemyInfo: (k) => ENEMY_DEF[k] && { range: ENEMY_DEF[k].range * ((CHARS[k] || {}).vision ?? 1), fov: ENEMY_DEF[k].fov, sph: ENEMY_DEF[k].sph * ((CHARS[k] || {}).vision ?? 1), label: ENEMY_DEF[k].label },
 });
 /**
  * Ouvre l'éditeur sur un niveau vide ou sur une copie du niveau choisi (un niveau enregistré s'édite en place).
@@ -1378,9 +1428,9 @@ function openEditor(mode) {
   editor.open(L, { slotId });
 }
 /**
- * Referme l'éditeur et revient au menu ; le niveau choisi sera rechargé au prochain besoin.
+ * Referme l'éditeur et revient à l'écran Cartes et éditeur ; la carte choisie sera rechargée au prochain besoin.
  */
-function closeEditor() { loadedKey = 'editor'; toMenu(); }
+function closeEditor() { loadedKey = 'editor'; toMenu(); ui.go('select'); }
 /**
  * Lance une partie d'essai sur le niveau en cours d'édition.
  * @param {any} L niveau en cours d'édition
@@ -1401,15 +1451,34 @@ function backToEditor() {
 
 /* ------------------------------------------------------------ interface */
 /** Atelier des personnages : visionneuse sur fond noir (viewer.js). */
-const viewer = createViewer({ renderer, refreshLod: () => { curLod = -1; applyLod(QUAL[qi].lod); } });
+const viewer = createViewer({ renderer, refreshLod: () => { curLod = -1; applyLod(QUAL[qi].lod); }, styleOf: (k) => charsOf(k) });
 let atelierPrevQ = -1;
 /** Actions de l'atelier appelées par l'interface (ui.js). */
 const atelier = {
   open() { if (game.state !== 'menu') return; atelierPrevQ = qi; viewer.select(viewer.state().key); setState('atelier', 'atelier'); },
-  close() { viewer.close(); if (atelierPrevQ >= 0 && atelierPrevQ !== qi) setQ(atelierPrevQ); atelierPrevQ = -1; setState('menu', 'menu'); },
+  close() {
+    viewer.close(); if (atelierPrevQ >= 0 && atelierPrevQ !== qi) setQ(atelierPrevQ); atelierPrevQ = -1;
+    Object.keys(DRAFT).forEach((k) => { delete DRAFT[k]; });
+    setState('menu', 'menu');
+    if (charsReload) { charsReload = false; loadedKey = null; ensureLevel(); }
+  },
   select: (k) => viewer.select(k), anim: (id) => viewer.setAnim(id), prey: (k) => viewer.setPrey(k), spin: (on) => viewer.setSpin(on), pause: (on) => viewer.setPaused(on), seek: (p) => viewer.seek(p),
   quality: () => qi, setQuality: (i) => { if (i >= 0 && i < NQ) setQ(i); },
   state: () => viewer.state(), measure: () => viewer.measure(),
+  /** Caractéristiques réglables d'une espèce : liste, valeurs d'origine, valeurs actuelles (brouillon compris), état enregistré et modifié. */
+  traits: (k) => ({ list: traitsOf(k), def: charDefaults(k), val: { ...charDefaults(k), ...charsOf(k) }, saved: !!CHARS[k], dirty: !sameTraits(charsOf(k), CHARS[k]), custom: Object.keys(charsOf(k)).length > 0 }),
+  /** Change une caractéristique dans le brouillon (null : retour à la valeur d'origine) et le montre aussitôt dans la visionneuse. */
+  setTrait(k, trait, v) { const cur = { ...charsOf(k) }; if (v == null || String(v).toLowerCase() === String(/** @type {any} */ (charDefaults(k))[trait]).toLowerCase()) delete cur[trait]; else cur[trait] = v; DRAFT[k] = cleanTraits(k, cur); viewer.restyle(); },
+  /** Enregistre le brouillon de l'espèce dans le navigateur et l'applique au jeu. */
+  save(k) {
+    const d = cleanTraits(k, charsOf(k)); if (Object.keys(d).length) CHARS[k] = d; else delete CHARS[k];
+    delete DRAFT[k]; const ok = saveChars(CHARS); charsReload = true; applyChars(); viewer.restyle();
+    toast(ok ? SPECIES[k].label + ' : réglages enregistrés' : 'Réglages appliqués, mais le navigateur refuse l\'enregistrement', ok);
+  },
+  /** Remet l'espèce à ses valeurs d'origine dans le brouillon (à enregistrer pour que le jeu les reprenne). */
+  reset(k) { DRAFT[k] = {}; viewer.restyle(); },
+  /** Abandonne le brouillon : retour aux réglages enregistrés. */
+  revert(k) { delete DRAFT[k]; viewer.restyle(); },
 };
 const ui = createUI({
   game, HEROES, QUAL, opts, audio, atelier,
@@ -1447,7 +1516,7 @@ function buildMiniBase() {
   for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
     const x = ((i + 0.5) / MS * 2 - 1) * MW, z = ((j + 0.5) / MS * 2 - 1) * MW, h = H(x, z), sl = Math.hypot(H(x + 1, z) - H(x - 1, z), H(x, z + 1) - H(x, z - 1)) / 2;
     groundColor(x, z, h, sl, c);
-    const wall = smooth(HALF - 3, HALF + 5, Math.max(Math.abs(x), Math.abs(z))), hx = c.getHex(), k = (0.9 - 0.45 * wall) * (0.92 + 0.05 * clamp(h, -2, 3));
+    const wall = smooth(HALF - 3, HALF + 8, Math.max(Math.abs(x), Math.abs(z))), hx = c.getHex(), k = (0.9 - 0.45 * wall) * (0.92 + 0.05 * clamp(h, -2, 3));
     const o = (j * MS + i) * 4; im.data[o] = ((hx >> 16) & 255) * k; im.data[o + 1] = ((hx >> 8) & 255) * k; im.data[o + 2] = (hx & 255) * k * 1.05; im.data[o + 3] = 255;
   }
   g.putImageData(im, 0, 0);
@@ -1576,7 +1645,7 @@ function applyDifficulty(name) {
  * @param {boolean} [keepCam] vrai pour ne pas toucher à la caméra
  */
 function resetMission(keepCam) {
-  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; });
+  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; });
   removeSpawned();
   ENEMIES.forEach((e) => {
     e.alert = 0; e.fs = undefined; if (e.kind === 'meduse') return;
@@ -1711,7 +1780,7 @@ function startEat(kind, level) {
   const h = HEROES[selected];
   if (eat || !h || !h.active || !ENEMY_DEF[kind]) return false;
   const size = SPECIES[kind].size, dist = stageDistance(size);
-  const probe = buildCreature(ENEMY_DEF[kind].make), off = probe.mouth ? probe.mouth.position.z * probe.g.scale.x : 1; dropCreature(probe);
+  const probe = buildCreature(ENEMY_DEF[kind].make), off = probe.mouth ? probe.mouth.position.z * probe.g.scale.x * ((CHARS[kind] || {}).size || 1) : 1; dropCreature(probe);
   const hy = h.yaw, e = spawnGuard(kind, level, h.pos.x + Math.sin(hy) * (dist + off), h.pos.y + Math.cos(hy) * (dist + off), hy + Math.PI, { amp: 0 });
   e.demo = true; h.target = null;
   eat = { e, h, t: 0, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x };
@@ -1931,9 +2000,19 @@ function frame(now) {
     let moving = false;
     if (h.target) {
       const dx = h.target.x - h.pos.x, dy = h.target.y - h.pos.y, d = Math.hypot(dx, dy);
-      if (d < 0.15) { h.target = null; h.run = false; } else { moving = true; const st = Math.min(d, h.speed * (h.run ? RUN : 1) * dt); h.pos.x += dx / d * st; h.pos.y += dy / d * st; h.yaw += angDiff(Math.atan2(dx, dy), h.yaw) * Math.min(1, dt * 9); }
+      if (d < 0.15) { const nx = h.queue && h.queue.shift(); if (nx) h.target = new THREE.Vector2(nx[0], nx[1]); else { h.target = null; h.run = false; } }
+      else {
+        moving = true; const st = Math.min(d, h.speed * (h.run ? RUN : 1) * dt), nx = h.pos.x + dx / d * st, nz = h.pos.y + dy / d * st;
+        // la falaise arrête : on avance, sinon on glisse le long de la paroi, sinon on reste sur place (et l'ordre est abandonné au bout d'une demi seconde)
+        if (WALK.walk(nx, nz, WPAD)) { h.pos.x = nx; h.pos.y = nz; h.stuck = 0; }
+        else if (WALK.walk(nx, h.pos.y, WPAD) && Math.abs(dx) > 0.02) { h.pos.x = nx; h.stuck = 0; }
+        else if (WALK.walk(h.pos.x, nz, WPAD) && Math.abs(dy) > 0.02) { h.pos.y = nz; h.stuck = 0; }
+        else { h.stuck = (h.stuck || 0) + dt; if (h.stuck > 0.5) { h.target = null; h.queue = []; h.run = false; h.stuck = 0; } }
+        h.yaw += angDiff(Math.atan2(dx, dy), h.yaw) * Math.min(1, dt * 9);
+      }
     }
     obstacles.forEach((o) => { const ox = h.pos.x - o.x, oz = h.pos.y - o.z, od = Math.hypot(ox, oz), mn = o.r + 0.8; if (od < mn && od > 0.001) { h.pos.x = o.x + ox / od * mn; h.pos.y = o.z + oz / od * mn; } });
+    if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); h.pos.x = cx; h.pos.y = cz; }
     if (h.lvl > 0 && !h.fish) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); h.lvl = r.lvl; h.lvT = r.timer; }
     const alT = h.lvl * LV_H; h.alt = lerp(h.alt, alT, Math.min(1, dt * 3.2)); if (Math.abs(h.alt - alT) < 0.01) h.alt = alT;
     h.mv = lerp(h.mv, moving ? 1 : 0, Math.min(1, dt * 8));
@@ -2064,7 +2143,7 @@ const dbg = createDebug({
 });
 loadLevel(levelFor(game.sel), { noQ: true }); loadedKey = levelKey(game.sel);
 resize(); setQ(qi); updateCam();
-capturePortraits();
+applyChars(false); capturePortraits();
 document.body.classList.toggle('nofps', !opts.fps);
 setState('menu', 'menu');
 requestAnimationFrame(frame);

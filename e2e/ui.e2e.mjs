@@ -11,7 +11,7 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
     await step('démarrage sur le menu principal', async () => { assert.equal(await ev('__sea.state'), 'menu'); });
 
     await step('difficulté facile appliquée aux cônes', async () => {
-      await page.click('.mb:has-text("Sélection de niveau")');
+      await page.click('.mb:has-text("Cartes et éditeur")');
       await page.click('button.tb:has-text("Facile")');
       await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
       await page.waitForFunction('__sea.state === "play"');
@@ -100,7 +100,7 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
     await step('retour au menu et équipe réduite à un héros', async () => {
       await page.click('#menuBtn'); await page.click('.scr.on .mb:has-text("Menu principal")');
       assert.equal(await ev('__sea.state'), 'menu');
-      await page.click('.mb:has-text("Sélection de niveau")');
+      await page.click('.mb:has-text("Cartes et éditeur")');
       for (const i of [1, 2, 3]) await page.click(`.hc >> nth=${i}`);
       await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
       await settle(page, 0.3);

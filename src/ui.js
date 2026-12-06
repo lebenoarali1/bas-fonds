@@ -11,6 +11,7 @@
 import { el, $ } from './dom.js';
 import { ACTIONS, FIXED, describe, labelOf, tokenOf, rebind, defaultMap, byKeyAction } from './keymap.js';
 import { DIFFICULTY } from './rules.js';
+import { TRAITS } from './chars.js';
 import { store } from './store.js';
 import { genParams, SIZES, SIZE_NAMES, GEN_RANGES } from './level.js';
 import { SPECIES, SPECIES_KEYS, colorOf, castsGroundShadow, speciesByRole } from './species.js';
@@ -23,7 +24,7 @@ import { SPECIES, SPECIES_KEYS, colorOf, castsGroundShadow, speciesByRole } from
 export const fmtTime = (s) => { const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ' min ' + String(r).padStart(2, '0') + ' s'; };
 
 const LEVELS = [
-  { id: 'recif', name: 'Grand récif', desc: 'Carte de 220 par 220 : récifs, forêts d\'algues, canyon et sources chaudes. Objectif : atteindre l\'épave.' },
+  { id: 'recif', name: 'Grand récif', desc: 'Carte de 220 par 220 : récifs, forêts d\'algues, canyon profond, sources chaudes et quatre failles dans la falaise. Objectif : atteindre l\'épave.' },
   { id: 'gen', name: 'Carte générée', desc: 'Une carte tirée d\'une graine : la même graine redonne toujours la même carte. Taille, densité et ennemis réglables.' },
 ];
 const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre', ambient: 'faune d\'ambiance' };
@@ -80,8 +81,7 @@ export function createUI(api) {
     const list = el('div', 'mlist');
     list.appendChild(btn('Jouer', 'big', () => api.start()));
     list.appendChild(btn('Continuer', '', null, 'aucune sauvegarde')).disabled = true;
-    list.appendChild(btn('Sélection de niveau', '', () => go('select')));
-    list.appendChild(btn('Éditeur de niveau', '', () => api.openEditor('copy')));
+    list.appendChild(btn('Cartes et éditeur', '', () => go('select'), 'choisir, créer, modifier'));
     list.appendChild(btn('Atelier des personnages', '', () => api.atelier.open()));
     list.appendChild(btn('Options', '', () => go('options')));
     list.appendChild(btn('Commandes', '', () => go('keys')));
@@ -94,12 +94,12 @@ export function createUI(api) {
 
   /* ---------- sélection */
   const sSel = screen('select', 'dim');
-  const selBox = panel('Sélection de mission', true); sSel.appendChild(selBox);
-  const selLevels = el('div', 'cards'), selGen = el('div', 'genbox'), selSaved = el('div', 'saved'), selHeroes = el('div', 'cards hz'), selDiff = el('div', 'seg'), selNote = el('div', 'note'), selRecap = el('div', 'lvinfo');
+  const selBox = panel('Cartes et éditeur', true); sSel.appendChild(selBox);
+  const selLevels = el('div', 'cards'), selGen = el('div', 'genbox'), selSaved = el('div', 'acts'), selTools = el('div', 'acts'), selHeroes = el('div', 'cards hz'), selDiff = el('div', 'seg'), selNote = el('div', 'note'), selRecap = el('div', 'lvinfo');
   const pvCv = el('canvas', 'pv'); pvCv.width = pvCv.height = 180;
   const selFile = el('input'); selFile.type = 'file'; selFile.accept = '.json,application/json'; selFile.style.display = 'none';
-  const selMid = el('div', 'selmid'); selMid.append(el('div', 'selpv', ''), selRecap); selMid.firstChild.appendChild(pvCv);
-  selBox.append(el('h3', '', 'Niveau'), selLevels, selMid, selGen, el('h3', '', 'Mes niveaux'), selSaved, el('h3', '', 'Équipe (au moins un héros)'), selHeroes, el('h3', '', 'Difficulté'), selDiff, selNote, selFile);
+  const selMid = el('div', 'selmid'); const selRight = el('div', 'selright'); selRight.append(selRecap, selTools); selMid.append(el('div', 'selpv', ''), selRight); selMid.firstChild.appendChild(pvCv);
+  selBox.append(el('h3', '', '1. Choisir une carte'), selLevels, selMid, selGen, el('h3', '', '2. Créer ou importer une carte'), selSaved, el('h3', '', '3. Équipe (au moins un héros)'), selHeroes, el('h3', '', '4. Difficulté'), selDiff, selNote, selFile);
   const selActs = el('div', 'acts'); selActs.append(btn('Retour', '', () => go('menu')), btn('Lancer la mission', 'big', () => api.start()));
   selBox.appendChild(selActs);
   /**
@@ -143,31 +143,36 @@ export function createUI(api) {
     /** Construit une ligne libellé et contrôle sans valeur affichée. */
     const r = (lab, w) => { const x = el('div', 'r2'); x.append(el('span', 'lb', lab), w); return x; };
     const can = el('button', 'tg' + (g.canyon ? ' on' : ''), g.canyon ? 'Oui' : 'Non'); can.addEventListener('click', () => upd({ canyon: !g.canyon }));
-    selGen.append(r0, r('Taille', size), r('Obstacles', rng('density', GEN_RANGES.density[0], GEN_RANGES.density[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Ennemis', rng('enemies', GEN_RANGES.enemies[0], GEN_RANGES.enemies[1], 1, (v) => String(v))), r('Zones de décor', rng('zones', GEN_RANGES.zones[0], GEN_RANGES.zones[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Canyon', can));
+    const fau = el('button', 'tg' + (g.faults ? ' on' : ''), g.faults ? 'Oui' : 'Non'); fau.addEventListener('click', () => upd({ faults: !g.faults }));
+    selGen.append(r0, r('Taille', size), r('Obstacles', rng('density', GEN_RANGES.density[0], GEN_RANGES.density[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Ennemis', rng('enemies', GEN_RANGES.enemies[0], GEN_RANGES.enemies[1], 1, (v) => String(v))), r('Zones de décor', rng('zones', GEN_RANGES.zones[0], GEN_RANGES.zones[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Canyon', can), r('Failles de falaise', fau));
   }
   /**
-   * Liste les niveaux enregistrés dans le navigateur, avec leurs boutons d'action.
+   * Ajoute à la grille les cartes enregistrées dans le navigateur, remplit les boutons de la carte choisie (modifier, exporter, supprimer) et ceux de création et d'import.
    */
   function renderSaved() {
-    selSaved.innerHTML = '';
-    const list = api.saved.list();
-    if (!list.length) selSaved.appendChild(el('div', 'note', 'Aucun niveau enregistré. Créez-en un dans l\'éditeur ou importez un fichier.'));
+    const list = api.saved.list(), cur = game.sel.level;
     list.forEach((e) => {
-      const id = 'slot:' + e.id, on = game.sel.level === id, d = e.data;
-      const row = el('div', 'sv' + (on ? ' on' : '')), tx = el('button', 'svn', '<b></b><span></span>');
-      tx.firstChild.textContent = e.name; tx.lastChild.textContent = (d.half * 2) + ' m, ' + (d.enemies.filter((x) => !x.test).length + d.sonars.length) + ' ennemis, ' + d.objects.length + ' objets, ' + when(e.t);
-      tx.addEventListener('click', () => changeLevel(id));
-      const ex = el('button', 'sb', 'Exporter'); ex.addEventListener('click', () => { if (!api.saved.exportOne(e.id)) notice('Export impossible dans ce navigateur.'); });
-      const rm = el('button', 'sb', 'Supprimer'); let armed = false;
-      rm.addEventListener('click', () => { if (!armed) { armed = true; rm.textContent = 'Confirmer'; rm.classList.add('on'); setTimeout(() => { armed = false; rm.textContent = 'Supprimer'; rm.classList.remove('on'); }, 3000); return; }
-        api.saved.remove(e.id); if (on) { game.sel.level = 'recif'; api.saveSel(); api.levelChanged(); } renderSelect(); });
-      row.append(tx, ex, rm); selSaved.appendChild(row);
+      const id = 'slot:' + e.id, on = cur === id, d = e.data, card = el('div', 'lc sv' + (on ? ' on' : '')), tx = el('button', 'svn', '<em>Ma carte</em><b></b><span></span>');
+      tx.querySelector('b').textContent = e.name; /** @type {HTMLElement} */ (tx.lastChild).textContent = (d.half * 2) + ' m, ' + (d.enemies.filter((x) => !x.test).length + d.sonars.length) + ' ennemis, ' + d.objects.length + ' objets, ' + when(e.t);
+      tx.addEventListener('click', () => changeLevel(id)); card.appendChild(tx); selLevels.appendChild(card);
     });
-    const acts = el('div', 'acts');
-    const imp = el('button', 'mb', 'Importer un fichier'); imp.addEventListener('click', () => selFile.click());
-    const expAll = el('button', 'mb', 'Exporter toutes mes cartes'); expAll.addEventListener('click', () => { const n = api.saved.exportAll(); notice(n ? n + ' carte(s) exportée(s) dans un seul fichier.' : 'Aucune carte enregistrée à exporter, ou export impossible dans ce navigateur.'); });
-    acts.append(btn('Nouveau niveau dans l\'éditeur', '', () => api.openEditor('blank')), btn('Modifier le niveau choisi', '', () => api.openEditor('copy')), imp, expAll);
-    selSaved.appendChild(acts);
+    // actions sur la carte choisie : une carte enregistrée se modifie sur place, une carte d'origine ou générée s'ouvre en copie
+    selTools.innerHTML = '';
+    const slot = cur.startsWith('slot:') ? list.find((x) => 'slot:' + x.id === cur) : null;
+    selTools.appendChild(btn(slot ? 'Modifier cette carte' : 'Modifier une copie', '', () => api.openEditor('copy')));
+    if (slot) {
+      selTools.appendChild(btn('Exporter', '', () => { if (!api.saved.exportOne(slot.id)) notice('Export impossible dans ce navigateur.'); }));
+      const rm = btn('Supprimer', '', null); let armed = false;
+      rm.addEventListener('click', () => {
+        if (!armed) { armed = true; rm.textContent = 'Confirmer'; rm.classList.add('on'); setTimeout(() => { armed = false; rm.textContent = 'Supprimer'; rm.classList.remove('on'); }, 3000); return; }
+        api.saved.remove(slot.id); game.sel.level = 'recif'; api.saveSel(); api.levelChanged(); renderSelect();
+      });
+      selTools.appendChild(rm);
+    }
+    selSaved.innerHTML = '';
+    const imp = btn('Importer un fichier', '', () => selFile.click());
+    const expAll = btn('Exporter toutes mes cartes', '', () => { const n = api.saved.exportAll(); notice(n ? n + ' carte(s) exportée(s) dans un seul fichier.' : 'Aucune carte enregistrée à exporter, ou export impossible dans ce navigateur.'); });
+    selSaved.append(btn('Nouvelle carte vierge', '', () => api.openEditor('blank')), imp, expAll);
   }
   selFile.addEventListener('change', async () => {
     const f = selFile.files && selFile.files[0]; selFile.value = ''; if (!f) return;
@@ -334,6 +339,37 @@ export function createUI(api) {
       speciesByRole('hero').forEach((h) => { const b = el('button', 'atb' + (h.key === st.prey ? ' on' : ''), h.label); b.dataset.p = h.key; b.addEventListener('click', () => { A.prey(h.key); renderAtelier(); }); pr.appendChild(b); });
       p.appendChild(pr);
     }
+    // caractéristiques modifiables : couleur, vitesse, taille, vision, altitude maximale ; enregistrées dans le navigateur
+    p.appendChild(el('h3', '', 'Caractéristiques'));
+    const form = el('div', 'atform'); form.id = 'atTraits'; const stat = el('div', 'atstat'); stat.id = 'atStat';
+    const bSave = el('button', 'atb', 'Enregistrer'), bRev = el('button', 'atb', 'Annuler'), bRes = el('button', 'atb', 'Valeurs d\'origine');
+    bSave.id = 'atSave'; bRes.id = 'atReset'; bRev.id = 'atRevert';
+    /** Valeur d'une caractéristique avec son unité, virgule décimale. */
+    const fmtT = (/** @type {string} */ t, /** @type {number} */ v) => String(v).replace('.', ',') + TRAITS[t].unit;
+    /** Met à jour l'état (d'origine, personnalisé, modifié) et l'activation des boutons. */
+    const refreshT = () => {
+      const s = A.traits(st.key); stat.textContent = s.dirty ? 'Modifié, pas encore enregistré' : s.saved ? 'Personnalisé, enregistré' : 'Valeurs d\'origine'; stat.className = 'atstat' + (s.dirty ? ' dirty' : '');
+      bSave.disabled = !s.dirty; bRev.disabled = !s.dirty; bRes.disabled = !s.custom;
+    };
+    const tv = A.traits(st.key);
+    tv.list.forEach((t) => {
+      const row = el('div', 'atr'), lab = el('label', '', t === 'color' ? 'Couleur' : TRAITS[t].label), inp = el('input');
+      if (t === 'color') {
+        inp.type = 'color'; inp.value = tv.val.color; inp.id = 'atColor'; inp.addEventListener('input', () => { A.setTrait(st.key, 'color', inp.value); refreshT(); });
+        row.append(lab, inp, el('span', 'gv', ''));
+      } else {
+        const r = TRAITS[t], val = el('span', 'gv', fmtT(t, tv.val[t]));
+        inp.type = 'range'; inp.min = String(r.min); inp.max = String(r.max); inp.step = String(r.step); inp.value = String(tv.val[t]); inp.dataset.t = t;
+        inp.addEventListener('input', () => { val.textContent = fmtT(t, +inp.value); A.setTrait(st.key, t, +inp.value); refreshT(); });
+        row.append(lab, inp, val);
+      }
+      form.appendChild(row);
+    });
+    bSave.addEventListener('click', () => { A.save(st.key); renderAtelier(); });
+    bRev.addEventListener('click', () => { A.revert(st.key); renderAtelier(); });
+    bRes.addEventListener('click', () => { A.reset(st.key); renderAtelier(); });
+    const tb = el('div', 'atrow'); tb.append(bSave, bRev, bRes);
+    p.append(form, stat, tb); refreshT();
     p.appendChild(el('h3', '', 'Qualité du rendu'));
     const qr = el('div', 'atrow');
     QUAL.forEach((qq, i) => { const b = el('button', 'atb' + (A.quality() === i ? ' on' : ''), qq.name); b.dataset.q = String(i); b.title = qq.desc; b.addEventListener('click', () => { A.setQuality(i); renderAtelier(); }); if (i < api.nq()) qr.appendChild(b); });

@@ -35,6 +35,7 @@
  * @property {AnimDef[]} anims animations de l'atelier, la première est celle par défaut
  * @property {number} [fixedLevel] niveau d'altitude imposé (la baleine reste au niveau 4)
  * @property {string} [color] couleur CSS du point sur les cartes, pour les gardes et le sonar
+ * @property {string} base couleur d'origine du corps (hexadécimale), point de départ de la couleur personnalisée de l'atelier
  */
 
 /** @type {AnimDef} */
@@ -51,20 +52,20 @@ const ATTACK = { id: 'attack', label: 'Attaque', mv: 0.5, flag: false, attack: t
  * @type {Record<string, Species>}
  */
 export const SPECIES = {
-  murene: { key: 'murene', label: 'Murène', role: 'hero', size: 6.7, anims: [SWIM, IDLE] },
-  crabe: { key: 'crabe', label: 'Crabe', role: 'hero', size: 3.1, anims: [SWIM, IDLE] },
-  calamar: { key: 'calamar', label: 'Calamar', role: 'hero', size: 6.8, anims: [SWIM, IDLE] },
-  seiche: { key: 'seiche', label: 'Seiche', role: 'hero', size: 3.8, anims: [SWIM, IDLE, { id: 'camo', label: 'Camouflage', mv: 0, flag: true }] },
-  baudroie: { key: 'baudroie', label: 'Baudroie', role: 'guard', size: 4.8, color: '#ffb020', anims: [SWIM, IDLE, ATTACK] },
-  requin: { key: 'requin', label: 'Requin', role: 'guard', size: 9.1, color: '#d6e2ec', anims: [SWIM, IDLE, ATTACK] },
-  homard: { key: 'homard', label: 'Homard', role: 'guard', size: 8.7, color: '#e0603a', anims: [SWIM, IDLE, ATTACK] },
-  globe: { key: 'globe', label: 'Poisson-globe', role: 'guard', size: 2.8, color: '#f0e050', anims: [IDLE, ALERT, ATTACK] },
-  baleine: { key: 'baleine', label: 'Baleine', role: 'guard', size: 34, fixedLevel: 4, color: '#6fa0d0', anims: [SWIM, IDLE, ATTACK] },
-  meduse: { key: 'meduse', label: 'Méduse sonar', role: 'sonar', size: 7.2, color: '#66e6ff', anims: [IDLE] },
-  tortue: { key: 'tortue', label: 'Tortue', role: 'neutral', size: 6.7, anims: [SWIM] },
-  raie: { key: 'raie', label: 'Raie', role: 'neutral', size: 8.1, anims: [SWIM] },
-  hippo: { key: 'hippo', label: 'Hippocampe', role: 'neutral', size: 3.7, anims: [SWIM] },
-  manta: { key: 'manta', label: 'Manta', role: 'ambient', size: 12.3, anims: [SWIM] },
+  murene: { key: 'murene', base: '#5f8f4e', label: 'Murène', role: 'hero', size: 6.7, anims: [SWIM, IDLE] },
+  crabe: { key: 'crabe', base: '#d94a2b', label: 'Crabe', role: 'hero', size: 3.1, anims: [SWIM, IDLE] },
+  calamar: { key: 'calamar', base: '#d0679a', label: 'Calamar', role: 'hero', size: 6.8, anims: [SWIM, IDLE] },
+  seiche: { key: 'seiche', base: '#9b6fd6', label: 'Seiche', role: 'hero', size: 3.8, anims: [SWIM, IDLE, { id: 'camo', label: 'Camouflage', mv: 0, flag: true }] },
+  baudroie: { key: 'baudroie', base: '#2d2540', label: 'Baudroie', role: 'guard', size: 4.8, color: '#ffb020', anims: [SWIM, IDLE, ATTACK] },
+  requin: { key: 'requin', base: '#56707f', label: 'Requin', role: 'guard', size: 9.1, color: '#d6e2ec', anims: [SWIM, IDLE, ATTACK] },
+  homard: { key: 'homard', base: '#3a5ea8', label: 'Homard', role: 'guard', size: 8.7, color: '#e0603a', anims: [SWIM, IDLE, ATTACK] },
+  globe: { key: 'globe', base: '#e0c24e', label: 'Poisson-globe', role: 'guard', size: 2.8, color: '#f0e050', anims: [IDLE, ALERT, ATTACK] },
+  baleine: { key: 'baleine', base: '#33485c', label: 'Baleine', role: 'guard', size: 34, fixedLevel: 4, color: '#6fa0d0', anims: [SWIM, IDLE, ATTACK] },
+  meduse: { key: 'meduse', base: '#8be0ff', label: 'Méduse sonar', role: 'sonar', size: 7.2, color: '#66e6ff', anims: [IDLE] },
+  tortue: { key: 'tortue', base: '#7a8f3c', label: 'Tortue', role: 'neutral', size: 6.7, anims: [SWIM] },
+  raie: { key: 'raie', base: '#a68a62', label: 'Raie', role: 'neutral', size: 8.1, anims: [SWIM] },
+  hippo: { key: 'hippo', base: '#f0b43c', label: 'Hippocampe', role: 'neutral', size: 3.7, anims: [SWIM] },
+  manta: { key: 'manta', base: '#2c4f6b', label: 'Manta', role: 'ambient', size: 12.3, anims: [SWIM] },
 };
 
 /** Taille de référence : au-dessus de la raie, une créature projette une ombre au sol (niveau 0). */

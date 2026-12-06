@@ -9,6 +9,7 @@
  * Manipule : un niveau au format de level.js, une image de relief, le catalogue species.js pour les couleurs des gardes.
  */
 import { colorOf } from './species.js';
+import { faultGeom } from './level.js';
 
 /**
  * Convertit une position de la carte en mètres en position dans l'image.
@@ -28,6 +29,8 @@ export function planCoords(x, z, half, size, ox = 0, oy = 0) {
 /** Couleurs des PNJ neutres et des marques de la légende. */
 const NPC_COLOR = '#b8f0d8';
 /** Marge autour de la carte et hauteur du bandeau de titre, en pixels. */
+/** Couleur des failles sur le plan. */
+const FAULT_COLOR = '#ffa94d';
 const MARGIN = 28, HEAD = 44;
 
 /**
@@ -43,12 +46,13 @@ export function planSize(side) { return { w: side + MARGIN * 2, h: side + MARGIN
  * @param {number} side côté de la carte en pixels
  * @param {any} L niveau normalisé (format de level.js)
  * @param {CanvasImageSource|null} relief image du relief vue du dessus, ou null pour un fond uni
+ * @param {number} [span] demi côté représenté par l'image, en mètres : la carte plus la falaise et les failles (par défaut le demi côté de la carte)
  */
-export function drawPlan(g, side, L, relief) {
+export function drawPlan(g, side, L, relief, span = L.half) {
   const { w, h } = planSize(side), half = L.half, ox = MARGIN, oy = MARGIN + HEAD;
   /** @type {(x:number,z:number)=>[number,number]} */
-  const P = (x, z) => planCoords(x, z, half, side, ox, oy);
-  const k = side / (half * 2);
+  const P = (x, z) => planCoords(x, z, span, side, ox, oy);
+  const k = side / (span * 2);
   g.fillStyle = '#05121c'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#e8f4ff'; g.font = 'bold 22px Arial, sans-serif'; g.textBaseline = 'alphabetic'; g.fillText(String(L.name || 'Carte'), MARGIN, MARGIN + 18);
   g.fillStyle = '#8fb4c8'; g.font = '13px Arial, sans-serif'; g.textAlign = 'right';
@@ -58,8 +62,15 @@ export function drawPlan(g, side, L, relief) {
   if (relief) { try { g.drawImage(relief, ox, oy, side, side); } catch (e) { g.fillStyle = '#0c2433'; g.fillRect(ox, oy, side, side); } } else { g.fillStyle = '#0c2433'; g.fillRect(ox, oy, side, side); }
   // grille de 20 m
   g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 1; g.beginPath();
-  for (let m = -Math.floor(half / 20) * 20; m <= half; m += 20) { const [a, b] = P(m, m); g.moveTo(a, oy); g.lineTo(a, oy + side); g.moveTo(ox, b); g.lineTo(ox + side, b); }
+  for (let m = -Math.floor(span / 20) * 20; m <= span; m += 20) { const [a, b] = P(m, m); g.moveTo(a, oy); g.lineTo(a, oy + side); g.moveTo(ox, b); g.lineTo(ox + side, b); }
   g.stroke();
+  // limite de la zone jouable et failles dans la falaise
+  { const [a0, b0] = P(-half, -half), [a1, b1] = P(half, half); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1.5; g.setLineDash([8, 5]); g.strokeRect(a0, b0, a1 - a0, b1 - b0); g.setLineDash([]); }
+  (L.terrain && L.terrain.faults || []).forEach((/** @type {number[]} */ f) => {
+    const q = faultGeom(f), [ax, ay] = P(q.x, q.z), [bx, by] = P(q.ex, q.ez), [cx, cy] = P(q.ex, q.ez);
+    g.strokeStyle = FAULT_COLOR; g.fillStyle = FAULT_COLOR; g.lineWidth = Math.max(3, q.hw * 2 * k); g.globalAlpha = 0.35; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.lineCap = 'butt';
+    g.beginPath(); g.arc(cx, cy, q.cr * k, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, q.cr * k, 0, Math.PI * 2); g.stroke();
+  });
   // zones de décor
   const ZC = { kelp: '#3fbf6a', reef: '#ff8f6a', vent: '#ffd25a', grass: '#8bd05a', rock: '#9aa4ae' };
   Object.keys(ZC).forEach((kind) => { (L.zones[kind] || []).forEach((/** @type {number[]} */ z) => { const [a, b] = P(z[0], z[1]); g.strokeStyle = ZC[/** @type {keyof typeof ZC} */ (kind)]; g.globalAlpha = 0.55; g.setLineDash([5, 4]); g.beginPath(); g.arc(a, b, z[2] * k, 0, Math.PI * 2); g.stroke(); }); });
@@ -94,7 +105,7 @@ export function drawPlan(g, side, L, relief) {
   // échelle et légende
   const ly = oy + side + 22;
   g.fillStyle = '#e8f4ff'; g.fillRect(ox, ly - 12, 20 * k, 3); g.font = '12px Arial, sans-serif'; g.fillStyle = '#8fb4c8'; g.fillText('20 m', ox + 20 * k + 6, ly - 6);
-  const items = [['#5fe08a', 'Départ'], ['#ffd25a', 'Objectif'], ['#ffb020', 'Garde (chiffre : niveau)'], ['#66e6ff', 'Sonar'], [NPC_COLOR, 'PNJ neutre'], ['#c78bff', 'Déclencheur']];
+  const items = [['#5fe08a', 'Départ'], ['#ffd25a', 'Objectif'], ['#ffb020', 'Garde (chiffre : niveau)'], ['#66e6ff', 'Sonar'], [NPC_COLOR, 'PNJ neutre'], ['#c78bff', 'Déclencheur'], [FAULT_COLOR, 'Faille']];
   let lx = ox + 110;
   items.forEach(([c, t]) => { g.fillStyle = c; g.beginPath(); g.arc(lx, ly - 9, 4, 0, Math.PI * 2); g.fill(); g.fillStyle = '#8fb4c8'; g.fillText(t, lx + 9, ly - 5); lx += 22 + g.measureText(t).width; });
 }

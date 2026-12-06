@@ -9,7 +9,7 @@ test('contours, zones masquées, baleine et ombres au sol', { timeout: 900000 },
   const step = (name, fn) => t.test(name, fn);
   try {
     await step('lancement du Grand récif', async () => {
-      await page.click('.mb:has-text("Sélection de niveau")');
+      await page.click('.mb:has-text("Cartes et éditeur")');
       await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
       await page.waitForFunction('__sea.state === "play"');
       await settle(page, 0.4);

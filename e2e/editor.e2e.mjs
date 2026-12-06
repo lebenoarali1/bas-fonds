@@ -1,4 +1,4 @@
-// Sélection de niveau, carte générée et éditeur de niveaux : parcours à la souris et au clavier.
+// Écran Cartes et éditeur, carte générée et éditeur de niveaux : parcours à la souris et au clavier.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
@@ -18,7 +18,7 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
   const dir = mkdtempSync(join(tmpdir(), 'sls-'));
   try {
     await step('même graine, même carte', async () => {
-      await page.click('.scr.on .mb:has-text("Sélection de niveau")');
+      await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
       await page.click('.scr.on .lc:has-text("Carte générée")'); await wait(1500);
       const sig = () => ev('JSON.stringify([__sea.level.objects.length, __sea.level.start, __sea.level.objective, __sea.level.enemies.length])');
       const seed = async (v) => { await page.fill('.scr.on .genbox input.num', String(v)); await page.press('.scr.on .genbox input.num', 'Enter'); await wait(1500); };
@@ -30,7 +30,7 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
     });
 
     await step('création d\'un niveau vide dans l\'éditeur', async () => {
-      await page.click('.scr.on button:has-text("Nouveau niveau dans l\'éditeur")'); await wait(2500);
+      await page.click('.scr.on button:has-text("Nouvelle carte vierge")'); await wait(2500);
       assert.equal(await ev('__sea.state'), 'edit');
       const c = await counts(); assert.equal(c.o, 0); assert.equal(c.en, 0);
     });
@@ -57,6 +57,22 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       assert.equal((await counts()).bumps, 0);
       await page.keyboard.press('Control+y'); await wait(500);
       assert.equal((await counts()).bumps, before.bumps);
+    });
+
+    await step('percer une faille dans la falaise, régler la profondeur du canyon', async () => {
+      await tool('Relief'); await page.click('#ed-right button:text-is("Faille")');
+      const st = await ev(`${ED}.L.start`); await clickAt(-82, st.z);
+      const f = await ev(`${ED}.L.terrain.faults`); assert.equal(f.length, 1, 'une faille posée');
+      assert.equal(f[0][0], -90, 'la bouche est sur le bord ouest'); assert.equal(f[0][1], st.z); assert.ok(Math.abs(f[0][2] + Math.PI / 2) < 0.01, 'le couloir part vers l\'extérieur');
+      assert.equal(await ev(`${ED}.sel && ${ED}.sel.kind`), 'fault');
+      const panel = await ev("document.querySelector('#ed-right').innerText"); assert.match(panel, /Longueur/); assert.match(panel, /Largeur/); assert.match(panel, /Direction/);
+      await page.click('#ed-right button:text-is("Canyon")');
+      await page.locator('#ed-right .rw:has-text("Profondeur du canyon") input').evaluate((i) => { i.value = '12'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(900);
+      assert.equal(await ev(`${ED}.L.terrain.canyonDepth`), 12);
+      // le monde est reconstruit : le relief suit la profondeur choisie, la falaise reste plus haute que le niveau 4
+      assert.ok(await ev('__sea.H(-110, -20) - __sea.H(0, 0) > 36'), 'falaise de plus de 36 m');
+      assert.equal(await ev(`${ED}.sel && ${ED}.sel.kind`), 'fault'); await page.click('#ed-right button:text-is("Supprimer")');
+      await wait(500); assert.equal(await ev(`${ED}.L.terrain.faults.length`), 0, 'la faille est supprimée');
     });
 
     await step('sélection, déplacement avec aimantation, duplication, suppression', async () => {
@@ -145,8 +161,8 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
     await step('quitter, retrouver le niveau enregistré et le jouer', async () => {
       await page.click('#ed-quit'); await wait(300);
       if (await ev('__sea.state') === 'edit') { await page.click('#ed-quit'); await wait(1500); }
-      assert.equal(await ev('__sea.state'), 'menu');
-      await page.click('.scr.on .mb:has-text("Sélection de niveau")'); await wait(600);
+      assert.equal(await ev('__sea.state'), 'menu'); assert.equal(await ev('__sea.game.screen'), 'select', 'on revient sur l\'écran Cartes et éditeur');
+      await wait(600);
       assert.deepEqual(await ev("[...document.querySelectorAll('.scr.on .sv .svn b')].map((e) => e.textContent)"), ['Essai e2e']);
       await page.click('.scr.on .sv .svn'); await wait(1800);
       assert.equal(await ev('__sea.level.name'), 'Essai e2e');

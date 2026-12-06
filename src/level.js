@@ -28,7 +28,14 @@ export const NPC_KINDS = ['tortue', 'raie', 'hippo'];
 export const HERO_OFFSETS = [[0, 0], [-3, -1.5], [-1.5, -3.5], [2.5, -2.5]];
 export const HERO_R = 0.8;
 export const WIN_R = 7;
-export const LIMITS = { objects: 160, enemies: 40, sonars: 12, bumps: 300, zones: 60, triggers: 20, npcs: 30, pts: 12, vents: 12, reefs: 24, canyon: 12 };
+export const LIMITS = { objects: 160, enemies: 40, sonars: 12, bumps: 300, zones: 60, triggers: 20, npcs: 30, pts: 12, vents: 12, reefs: 24, canyon: 12, faults: 8 };
+/** Hauteur de la falaise de bord au-dessus du fond, en mètres : plus haut que le niveau 4 (32 m), donc infranchissable même à la nage. */
+export const CLIFF_H = 46;
+/** Profondeur du canyon par défaut et bornes réglables dans l'éditeur, en mètres. */
+export const DEF_CANYON_DEPTH = 8;
+export const CANYON_DEPTH_RANGE = [2, 14];
+/** Bornes d'une faille : longueur du couloir et largeur, en mètres. */
+export const FAULT_RANGES = { len: [10, 40], wid: [4, 10] };
 
 /**
  * Arrondit à deux décimales.
@@ -59,7 +66,7 @@ export const cloneLevel = cloneJSON;
 export function emptyLevel(name = 'Nouveau niveau') {
   return {
     format: FORMAT, v: VERSION, name, seed: 1, half: 110,
-    terrain: { ox: 0, oz: 0, reefs: [], canyon: [], bumps: [] },
+    terrain: { ox: 0, oz: 0, reefs: [], canyon: [], canyonDepth: DEF_CANYON_DEPTH, faults: [], bumps: [] },
     zones: { kelp: [], reef: [], vent: [], grass: [], rock: [] },
     decor: { density: 1 },
     start: { x: -84, z: 66 }, objective: { x: 76, z: -74 },
@@ -104,6 +111,8 @@ export function normalizeLevel(src) {
   L.terrain.reefs = listOf(T.reefs, 5, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 6), 1, 60)), r2(clamp(num(p[3], 16), 2, 80)), r2(clamp(num(p[4], 1), -6, 6))], LIMITS.reefs);
   L.terrain.reefs.forEach((r) => { if (r[3] <= r[2]) r[3] = r[2] + 1; });
   L.terrain.canyon = listOf(T.canyon, 2, pt2, LIMITS.canyon);
+  L.terrain.canyonDepth = r2(clamp(num(T.canyonDepth, DEF_CANYON_DEPTH), CANYON_DEPTH_RANGE[0], CANYON_DEPTH_RANGE[1]));
+  L.terrain.faults = listOf(T.faults, 3, (p) => [r2(clamp(num(p[0]), -L.half, L.half)), r2(clamp(num(p[1]), -L.half, L.half)), r2(num(p[2])), r2(clamp(num(p[3], 20), FAULT_RANGES.len[0], FAULT_RANGES.len[1])), r2(clamp(num(p[4], 5), FAULT_RANGES.wid[0], FAULT_RANGES.wid[1]))], LIMITS.faults);
   L.terrain.bumps = listOf(T.bumps, 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 6), 1.5, 40)), r2(clamp(num(p[3], 1), -8, 8))], LIMITS.bumps);
   const Z = src.zones || {};
   ZONE_KINDS.forEach((k) => { L.zones[k] = listOf(Z[k], 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 10), 3, 60)), r2(clamp(num(p[3], 1), 0.05, 1))], LIMITS.zones); });
@@ -202,13 +211,80 @@ export function parseLevels(text) {
 function nz(x, z) { return Math.sin(x * 0.21 + Math.sin(z * 0.17) * 1.7) * Math.cos(z * 0.19 + Math.sin(x * 0.13) * 1.3); }
 
 /**
+ * Géométrie d'une faille [x, z, direction, longueur, largeur] : bouche au bord de la carte, couloir droit vers l'extérieur, salle ronde au fond.
+ * @param {number[]} f faille
+ * @returns {{x:number,z:number,dx:number,dz:number,len:number,hw:number,ex:number,ez:number,cr:number}} bouche, direction unitaire, demi largeur, centre et rayon de la salle
+ */
+export function faultGeom(f) {
+  const dx = Math.sin(f[2]), dz = Math.cos(f[2]);
+  return { x: f[0], z: f[1], dx, dz, len: f[3], hw: f[4] / 2, ex: f[0] + dx * f[3], ez: f[1] + dz * f[3], cr: f[4] / 2 + 3 };
+}
+/**
+ * Distance d'un point à l'axe d'une faille (segment de la bouche au fond).
+ * @param {ReturnType<typeof faultGeom>} g faille
+ * @param {number} x position
+ * @param {number} z position
+ * @returns {number} distance en mètres
+ */
+function distAxis(g, x, z) { const t = clamp((x - g.x) * g.dx + (z - g.z) * g.dz, 0, g.len); return Math.hypot(x - g.x - g.dx * t, z - g.z - g.dz * t); }
+/**
+ * Distance maximale à laquelle les failles d'un niveau s'enfoncent au delà du bord de la carte.
+ * @param {any} L niveau normalisé
+ * @returns {number} mètres, 0 s'il n'y a pas de faille
+ */
+export function faultReach(L) {
+  let r = 0;
+  (L.terrain.faults || []).forEach((f) => { const g = faultGeom(f); r = Math.max(r, Math.abs(g.ex) + g.cr - L.half, Math.abs(g.ez) + g.cr - L.half); });
+  return Math.max(0, r);
+}
+/**
+ * Zone marchable d'un niveau : le carré de la carte plus les failles. Tout le reste est falaise, infranchissable (y compris à la nage).
+ * @param {any} L niveau normalisé
+ * @returns {{walk:(x:number,z:number,pad?:number)=>boolean, clampTo:(x:number,z:number,pad?:number)=>number[], route:(fx:number,fz:number,tx:number,tz:number)=>number[][], regionOf:(x:number,z:number)=>number}}
+ *   walk : vrai si un disque de rayon pad tient dans la zone ; clampTo : point marchable le plus proche ; route : points de passage de A à B (par la bouche des failles) ; regionOf : -1 dans le carré, numéro de faille sinon
+ */
+export function makeWalk(L) {
+  const half = L.half, FG = (L.terrain.faults || []).map(faultGeom);
+  /** Vrai si le disque de rayon pad centré en (x, z) tient dans le carré ou dans une faille. */
+  const walk = (x, z, pad = 0) => {
+    if (Math.abs(x) <= half - pad && Math.abs(z) <= half - pad) return true;
+    for (let i = 0; i < FG.length; i++) { const g = FG[i]; if (distAxis(g, x, z) <= g.hw - pad || Math.hypot(x - g.ex, z - g.ez) <= g.cr - pad) return true; }
+    return false;
+  };
+  /** Point marchable le plus proche de (x, z) : le point lui même s'il est marchable. */
+  const clampTo = (x, z, pad = 0) => {
+    if (walk(x, z, pad)) return [x, z];
+    const lim = half - pad; let bx = clamp(x, -lim, lim), bz = clamp(z, -lim, lim), bd = Math.hypot(x - bx, z - bz);
+    /** Essaie le bord d'un disque de centre (cx, cz) et de rayon r. */
+    const tryDisc = (cx, cz, r) => { const d = Math.hypot(x - cx, z - cz) || 1, rr = Math.max(0.01, r - pad) - 1e-6, px = cx + (x - cx) / d * rr, pz = cz + (z - cz) / d * rr, dd = Math.hypot(x - px, z - pz); if (dd < bd) { bd = dd; bx = px; bz = pz; } };
+    FG.forEach((g) => { const t = clamp((x - g.x) * g.dx + (z - g.z) * g.dz, 0, g.len); tryDisc(g.x + g.dx * t, g.z + g.dz * t, g.hw); tryDisc(g.ex, g.ez, g.cr); });
+    return [bx, bz];
+  };
+  /** -1 dans le carré, numéro de la faille qui contient le point, sinon -1 aussi. */
+  const regionOf = (x, z) => {
+    if (Math.abs(x) <= half && Math.abs(z) <= half) return -1;
+    for (let i = 0; i < FG.length; i++) { const g = FG[i]; if (distAxis(g, x, z) <= g.hw || Math.hypot(x - g.ex, z - g.ez) <= g.cr) return i; }
+    return -1;
+  };
+  /** Points de passage pour aller de A à B : sortie par la bouche de la faille de A, entrée par celle de B. */
+  const route = (fx, fz, tx, tz) => {
+    const a = regionOf(fx, fz), b = regionOf(tx, tz), out = [];
+    if (a === b) return [[tx, tz]];
+    if (a >= 0) { const g = FG[a]; out.push([g.x + g.dx * 1.5, g.z + g.dz * 1.5], [g.x - g.dx * 3, g.z - g.dz * 3]); }
+    if (b >= 0) { const g = FG[b]; out.push([g.x - g.dx * 3, g.z - g.dz * 3], [g.x + g.dx * 1.5, g.z + g.dz * 1.5]); }
+    out.push([tx, tz]); return out;
+  };
+  return { walk, clampTo, route, regionOf };
+}
+
+/**
  * Fabrique la fonction de hauteur du fond pour un niveau : relief de base, bosses, canyon, cheminées et récifs décrits dans les données du niveau.
  * @param {any} L niveau normalisé
  * @returns {(x:number,z:number)=>number} fonction hauteur
  */
 export function makeHeight(L) {
   const T = L.terrain, half = L.half, ox = T.ox || 0, oz = T.oz || 0, reefs = T.reefs, bumps = T.bumps;
-  const seg = [];
+  const seg = [], FG = (T.faults || []).map(faultGeom), depth = num(T.canyonDepth, DEF_CANYON_DEPTH);
   for (let i = 0; i < T.canyon.length - 1; i++) { const [ax, az] = T.canyon[i], [bx, bz] = T.canyon[i + 1], abx = bx - ax, abz = bz - az; seg.push([ax, az, abx, abz, abx * abx + abz * abz || 1]); }
   const b2 = bumps.map((b) => [b[0], b[1], b[2], b[2] * b[2], b[3]]);
   return function H(x, z) {
@@ -219,9 +295,18 @@ export function makeHeight(L) {
     if (seg.length) {
       let d = 1e9;
       for (let i = 0; i < seg.length; i++) { const s = seg[i], t = clamp(((x - s[0]) * s[2] + (z - s[1]) * s[3]) / s[4], 0, 1); d = Math.min(d, Math.hypot(x - s[0] - s[2] * t, z - s[1] - s[3] * t)); }
-      h -= 3.0 * (1 - smooth(2.6, 7.5, d)); h += 1.1 * smooth(5.5, 8.5, d) * (1 - smooth(9, 15, d));
+      // canyon : fond plat puis parois d'autant plus raides que le canyon est profond, légèrement plus creux par endroits
+      const dp = depth * (0.85 + 0.15 * nz(x * 0.09 + 3, z * 0.09 - 1)), fw = 2.8, bw = 1.6 + dp * 0.28;
+      h -= dp * (1 - smooth(fw, fw + bw, d)); h += 1.1 * smooth(fw + bw - 1, fw + bw + 2, d) * (1 - smooth(fw + bw + 3, fw + bw + 9, d));
     }
-    const w = smooth(half - 6, half + 24, m); h += w * w * 26 + w * nz(x * 0.4, z * 0.4) * 6;
+    // falaise de bord : une paroi presque verticale qui commence au bord de la zone jouable, avec un pied irrégulier (jamais en deçà du bord)
+    const e = m - half;
+    if (e > -1) {
+      const wig = Math.max(0, 2.6 + 2.4 * nz(x * 0.33 + 7, z * 0.33 - 2) + 0.5 * Math.sin(x * 0.9 + z * 0.7)), w = smooth(-0.4, 6, e - wig);
+      let carve = 0;
+      for (let i = 0; i < FG.length; i++) { const g = FG[i]; carve = Math.max(carve, 1 - smooth(g.hw - 1.1, g.hw + 1.1, distAxis(g, x, z)), 1 - smooth(g.cr - 1.4, g.cr + 1.4, Math.hypot(x - g.ex, z - g.ez))); }
+      h += (CLIFF_H * w + w * nz(x * 0.4, z * 0.4) * 5 + w * 2.2 * Math.sin(x * 1.1) * Math.cos(z * 0.9)) * (1 - carve);
+    }
     return h;
   };
 }
@@ -367,7 +452,13 @@ export function validateLevel(L) {
   L.sonars.forEach(([x, z], i) => { if (!inb(x, z, 1)) add('warn', 'sonar-out', 'Méduse sonar ' + (i + 1) + ' hors de la zone jouable.', { x, z }); if (Math.hypot(x - L.start.x, z - L.start.z) < 8) add('warn', 'sonar-near-start', 'Méduse sonar ' + (i + 1) + ' trop près du départ.', { x, z }); });
   const real = L.enemies.filter((e) => !e.test);
   if (!real.length && !L.sonars.length) add('warn', 'no-enemy', 'Aucun ennemi : la partie sera sans risque.');
-  if (L.triggers.some((t) => !inb(t.x, t.z, 0))) add('warn', 'trigger-out', 'Une zone de déclenchement est hors de la zone jouable.');
+  const W = makeWalk(L);
+  if (L.triggers.some((t) => !W.walk(t.x, t.z, 0))) add('warn', 'trigger-out', 'Une zone de déclenchement est hors de la zone jouable.');
+  L.terrain.faults.forEach((f, i) => {
+    const g = faultGeom(f), name = 'Faille ' + (i + 1);
+    if (Math.abs(Math.max(Math.abs(g.x), Math.abs(g.z)) - half) > 6) add('warn', 'fault-detached', name + ' : la bouche est loin du bord, elle ne perce pas la falaise.', { x: g.x, z: g.z });
+    else if (Math.max(Math.abs(g.ex), Math.abs(g.ez)) < half + 4) add('warn', 'fault-short', name + ' : le fond est à peine dans la falaise, elle est trop courte ou mal orientée.', { x: g.ex, z: g.ez });
+  });
   if (!L.triggers.length) add('info', 'no-trigger', 'Aucune zone de déclenchement (facultatif).');
   let overl = 0; for (let i = 0; i < L.objects.length && overl < 3; i++) for (let j = i + 1; j < L.objects.length; j++) { const a = L.objects[i], b = L.objects[j]; if (Math.hypot(a.x - b.x, a.z - b.z) < 0.9) { add('warn', 'overlap', 'Deux objets sont superposés.', { x: a.x, z: a.z }); overl++; break; } }
   if (L.objects.length >= LIMITS.objects) add('warn', 'objects-max', 'Nombre maximal d\'objets atteint (' + LIMITS.objects + ').');
@@ -467,6 +558,7 @@ export function defaultLevel() {
   L.zones.rock = [[-34, -14, 30, 0.6], [8, 8, 34, 0.4], [76, -74, 18, 0.8]];
   L.start = { x: -84, z: 66 }; L.objective = { x: 76, z: -74 };
   L.vents = [[50, 64], [60, 72], [42, 74], [-70, -85], [96, 20]];
+  [[110, 38, Math.PI / 2, 26, 6], [-46, 110, 0, 22, 5], [20, -110, Math.PI, 30, 6.5], [-110, -52, -Math.PI / 2, 20, 5]].forEach((f, i) => addFault(L, f, FAULT_TEXTS[i % FAULT_TEXTS.length]));
   /** Fabrique la description d'un garde : espèce k, niveau lv, cap, points de patrouille, options en plus. */
   const E = (k, pts, lv = 0, heading = 0, o = {}) => ({ k, lv, heading, pts, ...o });
   L.enemies = [
@@ -494,7 +586,37 @@ export function defaultLevel() {
 }
 
 /* ------------------------------------------------------------ générateur */
-export const GEN_DEFAULTS = { seed: 1, size: 'M', density: 1, enemies: 10, zones: 1, canyon: true };
+/** Phrases affichées en entrant dans la salle d'une faille (80 caractères au plus). */
+const FAULT_TEXTS = ['Une faille dans la falaise : de l\'eau chaude monte du fond', 'Au bout de la faille, une salle cachée que personne ne garde', 'Des sources chaudes éclairent la roche au fond de la faille'];
+/**
+ * Ajoute une faille à un niveau avec ce qui l'habille : une cheminée chaude au centre de la salle, une zone de décor et un message d'entrée.
+ * @param {any} L niveau en construction
+ * @param {number[]} f faille [x, z, direction, longueur, largeur]
+ * @param {string} [text] message affiché à l'entrée de la salle
+ */
+export function addFault(L, f, text) {
+  if (L.terrain.faults.length >= LIMITS.faults) return;
+  L.terrain.faults.push(f.map(r2)); const g = faultGeom(f);
+  if (L.vents.length < LIMITS.vents) L.vents.push([r2(g.ex), r2(g.ez)]);
+  if (L.zones.vent.length < LIMITS.zones) L.zones.vent.push([r2(g.ex), r2(g.ez), r2(g.cr + 3), 0.8]);
+  if (text && L.triggers.length < LIMITS.triggers) L.triggers.push({ t: 'msg', x: r2(g.ex), z: r2(g.ez), r: r2(g.cr + 2), text: text.slice(0, 80) });
+}
+/**
+ * Perce des failles dans les côtés de la falaise d'une carte générée, loin du départ, de l'objectif et les unes des autres.
+ * @param {any} L niveau en construction
+ * @param {()=>number} rng générateur à graine
+ * @param {number} count nombre de failles voulu
+ */
+function placeFaults(L, rng, count) {
+  const half = L.half, rr = (a, b) => rangeOf(rng, a, b), used = [], sides = [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]];
+  for (let t = 0; t < 60 && used.length < count; t++) {
+    const s = sides[Math.floor(rng() * 4)], along = rr(-half + 24, half - 24), x = s[0] ? s[0] * half : along, z = s[1] ? s[1] * half : along;
+    if (Math.hypot(x - L.start.x, z - L.start.z) < 30 || Math.hypot(x - L.objective.x, z - L.objective.z) < 24 || !used.every((u) => Math.hypot(x - u[0], z - u[1]) > 50)) continue;
+    used.push([x, z]); addFault(L, [x, z, s[2], rr(14, 28), rr(4.6, 7.5)], FAULT_TEXTS[used.length % FAULT_TEXTS.length]);
+  }
+}
+
+export const GEN_DEFAULTS = { seed: 1, size: 'M', density: 1, enemies: 10, zones: 1, canyon: true, faults: true };
 export const GEN_RANGES = { density: [0.3, 1.6], enemies: [0, 24], zones: [0.5, 1.6] };
 
 /**
@@ -508,7 +630,7 @@ export function genParams(p) {
   d.density = clamp(num(d.density, 1), GEN_RANGES.density[0], GEN_RANGES.density[1]);
   d.enemies = clamp(Math.round(num(d.enemies, 10)), GEN_RANGES.enemies[0], GEN_RANGES.enemies[1]);
   d.zones = clamp(num(d.zones, 1), GEN_RANGES.zones[0], GEN_RANGES.zones[1]);
-  d.canyon = !!d.canyon;
+  d.canyon = !!d.canyon; d.faults = !!d.faults;
   d.seed = Math.floor(num(d.seed, 1)) >>> 0;
   return d;
 }
@@ -556,6 +678,10 @@ function buildOnce(seed, P, attempt) {
   const ns = clamp(Math.round(rr(1, 3) * Math.max(0.7, area * 1.4)), 0, 4);
   for (let i = 0; i < ns; i++) { const x = inside(12), z = inside(12); if (Math.hypot(x - L.start.x, z - L.start.z) > 24) L.sonars.push([r2(x), r2(z)]); }
   placeNpcs(L, rng, kc);
+  // canyon plus ou moins profond et failles de falaise : flux de hasard à part pour ne pas changer le reste de la carte
+  const rng2 = mulberry32((seed >>> 0) + attempt * 104729 + 31337);
+  L.terrain.canyonDepth = r2(rangeOf(rng2, 6.5, 11));
+  if (P.faults) placeFaults(L, rng2, P.size === 'S' ? 2 : P.size === 'M' ? 3 : 4);
   L.gen = { ...P, attempt };
   return normalizeLevel(L);
 }

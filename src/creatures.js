@@ -57,6 +57,8 @@ const mWhite = std(0xf4f8fb, { roughness: 0.4 }), mDark = std(0x10151c, { roughn
 function eye(p, x, y, z, r = 0.1) { p.add(mesh(G.sph, mWhite, r * 2, r * 2, r * 2, x, y, z)); p.add(mesh(G.sph, mDark, r * 1.1, r * 1.1, r * 1.1, x * 1.07, y, z + r * 0.8)); }
 /** Matériau métallique de l'aiguillon de la raie. */
 const barbM = std(0xdfe6ee, { roughness: 0.25, metalness: 0.6 });
+/** Matériaux partagés entre toutes les créatures (yeux, dents, aiguillon) : la couleur personnalisée ne les touche jamais. */
+[mWhite, mDark, barbM].forEach((m) => { m.userData.noTint = true; });
 
 /**
  * Héros Murène : corps en segments qui ondulent, tête à mâchoire mobile, nageoire. L'ondulation suit l'allure mv.
@@ -129,10 +131,11 @@ export function makeSeiche() {
   [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const f = mesh(G.box, sk, 0.5, 0.04, 0.38, s * 0.65, 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
   for (let i = 0; i < 8; i++) { const a = -0.56 + i * 0.16, c = mesh(G.cone, sk, 0.09, 0.95, 0.09, Math.sin(a) * 0.45, -0.1 + (i % 2) * 0.16, 1.55); c.rotation.x = Math.PI / 2; c.rotation.y = a * 0.5; g.add(c); }
   [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
-  return { g, skin: sk, update(t, mv, camo) {
+  const camoOff = CAMO_OFF.clone();
+  return { g, skin: sk, camoOff, update(t, mv, camo) {
     fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 7 - j * 0.9) * 0.35 * (0.4 + mv); });
     const tgt = camo ? 0.3 : 1; sk.opacity = lerp(sk.opacity, tgt, 0.12);
-    sk.color.lerp(camo ? CAMO_ON : CAMO_OFF, 0.1);
+    sk.color.lerp(camo ? CAMO_ON : camoOff, 0.1);
     sk.emissiveIntensity = camo ? 0.05 : 0.25 + 0.2 * Math.sin(t * 3);
   } };
 }
@@ -179,7 +182,7 @@ export function makeMeduse(c1 = 0x8be0ff, c2 = 0x2aa0d8) {
   const g = new THREE.Group();
   const bellM = new THREE.MeshStandardMaterial({ color: c1, emissive: c2, emissiveIntensity: 0.9, transparent: true, opacity: 0.7, roughness: 0.3, side: THREE.DoubleSide });
   const bell = new THREE.Mesh(new THREE.SphereGeometry(1.4, 18, 10, 0, TAU, 0, Math.PI * 0.55), bellM); g.add(bell);
-  const core = new THREE.Mesh(G.sph, new THREE.MeshBasicMaterial({ color: c1 })); core.scale.set(0.9, 0.5, 0.9); core.position.y = 0.4; g.add(core);
+  const core = new THREE.Mesh(G.sph, new THREE.MeshBasicMaterial({ color: c1 })); core.material.userData.tint = true; core.scale.set(0.9, 0.5, 0.9); core.position.y = 0.4; g.add(core);
   const hl = halo(c2, 6, 0.8); hl.position.y = 0.2; g.add(hl);
   const tents = [], tm = new THREE.MeshStandardMaterial({ color: c1, emissive: c2, emissiveIntensity: 0.7, transparent: true, opacity: 0.7, flatShading: true });
   for (let i = 0; i < 12; i++) { const a = i * TAU / 12, t = new THREE.Mesh(G.tent, tm); t.scale.set(0.07, 2.4 + (i % 3) * 0.6, 0.07); t.position.set(Math.sin(a) * 1.0, -0.1, Math.cos(a) * 1.0); g.add(t); tents.push([t, i]); }
@@ -446,6 +449,7 @@ export function makeBaleine() {
  * @property {{ mats: THREE.Material[], lods: any[] }} [own] ressources enregistrées par buildCreature
  * @property {THREE.Object3D} [orb] leurre lumineux de la baudroie
  * @property {THREE.Material} [skin] peau de la seiche, dont le camouflage change le rendu
+ * @property {THREE.Color} [camoOff] couleur de la seiche hors camouflage (suit la couleur personnalisée)
  * @property {number} [minExtra] niveau d'extras de qualité minimal pour apparaître (faune d'ambiance)
  * @property {THREE.Mesh} [shadow] ombre au sol associée (grandes créatures d'ambiance)
  * @property {number} [bx] position de base en x (petites méduses d'ambiance)
@@ -484,6 +488,40 @@ export function dropCreature(c) {
   c.own.lods.forEach((x) => { const i = lodMeshes.indexOf(x); if (i >= 0) lodMeshes.splice(i, 1); });
   c.own.mats.forEach((m) => { const i = smoothMats.indexOf(m); if (i >= 0) smoothMats.splice(i, 1); m.dispose(); });
   c.own = null;
+}
+
+const HSL_REF = { h: 0, s: 0, l: 0 }, HSL_TGT = { h: 0, s: 0, l: 0 }, HSL_SRC = { h: 0, s: 0, l: 0 };
+/**
+ * Applique à une créature sa couleur et sa taille personnalisées (atelier des personnages). Sans réglage, elle retrouve ses valeurs d'origine.
+ * La couleur choisie remplace la couleur de base du corps ; les autres matériaux suivent par le même décalage de teinte, de saturation et de clarté, sauf les presque blancs et presque noirs (dents, ventres clairs, yeux).
+ * Peut être rappelée à volonté : chaque matériau garde sa couleur d'origine (userData.c0) et le calcul repart toujours de là.
+ * @param {any} c créature `{ g, ... }` (fabrique de creatures.js)
+ * @param {string} base couleur d'origine du corps, hexadécimale (SPECIES[clé].base)
+ * @param {{color?: string|null, size?: number|null}|null} [o] couleur '#rrggbb' et facteur de taille, ou rien pour revenir à l'origine
+ */
+export function styleCreature(c, base, o) {
+  if (!c || !c.g) return;
+  const ud = c.g.userData; if (ud.s0 == null) ud.s0 = c.g.scale.x;
+  c.g.scale.setScalar(ud.s0 * (o && o.size ? o.size : 1));
+  const tgt = o && o.color ? new THREE.Color(o.color) : null;
+  let dh = 0, ds = 1, dl = 0;
+  if (tgt) { const r = new THREE.Color(base).getHSL(HSL_REF, THREE.SRGBColorSpace), t = tgt.getHSL(HSL_TGT, THREE.SRGBColorSpace); dh = t.h - r.h; ds = t.s / Math.max(r.s, 0.05); dl = t.l - r.l; }
+  /** Recalcule une couleur à partir de sa couleur d'origine src. */
+  const shift = (dst, src) => {
+    if (!tgt) { dst.copy(src); return; }
+    const h = src.getHSL(HSL_SRC, THREE.SRGBColorSpace);
+    if (h.l > 0.9 || h.l < 0.08) { dst.copy(src); return; }
+    dst.setHSL((h.h + dh + 1) % 1, Math.min(1, Math.max(0, h.s * ds)), Math.min(0.96, Math.max(0.04, h.l + dl)), THREE.SRGBColorSpace);
+  };
+  const seen = new Set();
+  c.g.traverse((x) => {
+    const m = /** @type {any} */ (/** @type {THREE.Mesh} */ (x).material);
+    if (!m || Array.isArray(m) || seen.has(m) || m.userData.noTint) return; seen.add(m);
+    if (!(m.isMeshStandardMaterial || (m.isMeshBasicMaterial && m.userData.tint)) || m.blending === THREE.AdditiveBlending) return;
+    if (!m.userData.c0) { m.userData.c0 = m.color.clone(); if (m.emissive) m.userData.e0 = m.emissive.clone(); }
+    shift(m.color, m.userData.c0); if (m.userData.e0) shift(m.emissive, m.userData.e0);
+  });
+  if (c.camoOff && c.skin) c.camoOff.copy(c.skin.color);
 }
 
 /**

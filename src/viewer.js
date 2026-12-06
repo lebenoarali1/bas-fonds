@@ -18,7 +18,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { clamp } from './math.js';
 import { SPECIES } from './species.js';
-import { MAKERS, buildCreature, dropCreature } from './creatures.js';
+import { MAKERS, buildCreature, dropCreature, styleCreature } from './creatures.js';
 import { GrainShader } from './postfx.js';
 import { ATTACK_PERIOD, attackPose, placePrey, preyScale, stageDistance } from './attack.js';
 
@@ -27,6 +27,7 @@ import { ATTACK_PERIOD, attackPose, placePrey, preyScale, stageDistance } from '
  * @typedef {object} ViewerCtx
  * @property {THREE.WebGLRenderer} renderer rendu partagé avec le jeu
  * @property {() => void} refreshLod rappelle le niveau de détail des formes sur les créatures nouvellement construites
+ * @property {(key: string) => {color?: string, size?: number}|null} [styleOf] couleur et taille personnalisées d'une espèce (réglages de l'atelier, brouillon compris)
  */
 
 /**
@@ -46,6 +47,7 @@ import { ATTACK_PERIOD, attackPose, placePrey, preyScale, stageDistance } from '
  * @property {(key: string) => void} setPrey choisit le héros que le garde dévore pendant l'attaque
  * @property {(on: boolean) => void} setSpin active ou coupe la rotation automatique
  * @property {(on: boolean) => void} setPaused fige l'animation sur une pose pour l'examiner
+ * @property {() => void} restyle réapplique la couleur et la taille personnalisées à la créature affichée, sans la recadrer
  * @property {(p: number) => void} seek place l'attaque à la progression p de 0 à 1 (l'horloge de l'animation saute à ce point)
  * @property {() => void} close retire la créature et libère ses ressources
  * @property {(type: 'down'|'move'|'up', e: PointerEvent) => void} pointer glisser pour tourner
@@ -117,7 +119,7 @@ export function createViewer(ctx) {
   const syncPrey = () => {
     if (prey) { pivot.remove(prey.g); dropCreature(prey); prey = null; }
     if (!isAttack()) return;
-    prey = buildCreature(MAKERS[preyKey]); castAll(prey.g); pivot.add(prey.g); ctx.refreshLod();
+    prey = buildCreature(MAKERS[preyKey]); styleCreature(prey, SPECIES[preyKey].base, ctx.styleOf && ctx.styleOf(preyKey)); castAll(prey.g); pivot.add(prey.g); ctx.refreshLod();
   };
 
   /**
@@ -157,7 +159,7 @@ export function createViewer(ctx) {
     clear();
     const make = MAKERS[k]; if (!make) return;
     curKey = k; clock = 0;
-    cur = buildCreature(make); castAll(cur.g); pivot.add(cur.g);
+    cur = buildCreature(make); styleCreature(cur, SPECIES[k].base, ctx.styleOf && ctx.styleOf(k)); castAll(cur.g); pivot.add(cur.g);
     const sp = SPECIES[k]; if (!sp.anims.some((a) => a.id === animId)) animId = sp.anims[0].id;
     ctx.refreshLod(); syncPrey(); frameCreature(); if (isAttack()) profileView();
   };
@@ -183,6 +185,11 @@ export function createViewer(ctx) {
     setPrey(k) { if (!MAKERS[k] || k === preyKey) return; preyKey = k; if (isAttack()) { syncPrey(); frameCreature(); } },
     setSpin(on) { spin = on; },
     setPaused(on) { paused = on; },
+    restyle() {
+      if (!cur) return;
+      styleCreature(cur, SPECIES[curKey].base, ctx.styleOf && ctx.styleOf(curKey));
+      cur.update(0.7, 1, false); cur.g.updateMatrixWorld(true); const v = new THREE.Box3().setFromObject(cur.g).getSize(new THREE.Vector3()); size = Math.max(v.x, v.y, v.z);
+    },
     seek(p) { clock = (Math.floor(clock / ATTACK_PERIOD) + clamp(p, 0, 0.9999)) * ATTACK_PERIOD; },
     close() { clear(); },
     pointer(type, e) {

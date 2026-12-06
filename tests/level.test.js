@@ -144,3 +144,83 @@ test('sameLevel reconnaît une carte identique et distingue une carte modifiée'
   b.start.x += 1; assert.equal(L.sameLevel(a, b), false);
   assert.equal(L.sameLevel(a, L.generateLevel(6, { size: 'S' })), false);
 });
+
+test('falaise de bord : rien à l\'intérieur, un mur de plus de 40 m juste après le bord', () => {
+  const d = L.defaultLevel(), big = L.cloneLevel(d); big.half = 110; const H = L.makeHeight(d);
+  const wide = L.cloneLevel(d); wide.terrain.faults = []; const Hn = L.makeHeight(wide);
+  // même relief dedans avec ou sans failles : la falaise n'ajoute rien à l'intérieur du carré
+  for (let x = -108; x <= 108; x += 12) for (let z = -108; z <= 108; z += 12) assert.ok(Math.abs(H(x, z) - Hn(x, z)) < 1e-9, 'relief intérieur inchangé en ' + x + ',' + z);
+  // les côtés sans faille : mur haut, plus haut que le niveau 4 (32 m) et que tout le relief du fond
+  const base = H(0, 0);
+  for (const [x, z] of [[125, -30], [-125, 30], [30, 125 - 0.0], [-30, -125]]) assert.ok(H(x, z) - base > 36, 'mur de plus de 36 m en ' + x + ',' + z + ' : ' + (H(x, z) - base).toFixed(1));
+  assert.ok(L.CLIFF_H > 32, 'la falaise dépasse le niveau 4');
+  // la paroi est raide : quelques mètres suffisent pour monter de 30 m
+  let steep = 0; for (let x = 108; x < 125; x += 0.5) steep = Math.max(steep, Math.abs(H(x + 0.5, -60) - H(x, -60)) / 0.5); assert.ok(steep > 3, 'pente max ' + steep.toFixed(1));
+});
+
+test('canyon : la profondeur est réglable, enregistrée, bornée, et les parois sont raides', () => {
+  const d = L.defaultLevel(); assert.equal(d.terrain.canyonDepth, L.DEF_CANYON_DEPTH);
+  const depth = (dd) => { const H = L.makeHeight(dd); return H(40, -10) - H(40, -22); }; // bord éloigné moins centre
+  const dd = L.cloneLevel(d); dd.terrain.canyonDepth = 4; const shallow = depth(dd); dd.terrain.canyonDepth = 12; const deep = depth(dd);
+  assert.ok(deep > shallow + 5, 'plus profond : ' + shallow.toFixed(1) + ' puis ' + deep.toFixed(1));
+  const H = L.makeHeight(d); assert.ok(H(40, -10) - H(40, -22) > 5, 'le canyon par défaut fait plus de 5 m de profondeur');
+  const n = L.normalizeLevel({ ...d, terrain: { ...d.terrain, canyonDepth: 99 } }); assert.equal(n.terrain.canyonDepth, L.CANYON_DEPTH_RANGE[1]);
+  const o = L.normalizeLevel({ ...d, terrain: { ...d.terrain, canyonDepth: undefined } }); assert.equal(o.terrain.canyonDepth, L.DEF_CANYON_DEPTH);
+});
+
+test('failles : zone marchable, trajet par la bouche, relief bas dans le couloir', () => {
+  const d = L.emptyLevel(); d.half = 90; d.terrain.faults = [[90, 20, Math.PI / 2, 24, 6]]; const n = L.normalizeLevel(d), W = L.makeWalk(n), H = L.makeHeight(n);
+  assert.ok(W.walk(0, 0) && W.walk(88, 20, 0.9), 'le carré est marchable');
+  assert.ok(!W.walk(95, 50) && !W.walk(95, 0), 'la falaise ne l\'est pas');
+  assert.ok(W.walk(100, 20, 0.9) && W.walk(110, 20, 0.9), 'le couloir est marchable');
+  assert.ok(!W.walk(100, 25), 'les parois du couloir ne le sont pas');
+  assert.ok(W.walk(114, 20, 0.9) && W.walk(114, 25, 0.9), 'la salle du fond est plus large que le couloir');
+  assert.ok(!W.walk(125, 20), 'au delà du fond, c\'est la roche');
+  const [cx, cz] = W.clampTo(140, 80, 0.9); assert.ok(W.walk(cx, cz, 0.9 - 1e-6), 'un point hors zone est ramené dans la zone : ' + cx + ',' + cz);
+  assert.deepEqual(W.clampTo(10, 10, 0.9), [10, 10]);
+  assert.equal(W.regionOf(0, 0), -1); assert.equal(W.regionOf(105, 20), 0);
+  assert.equal(W.route(0, 0, 40, 40).length, 1, 'même région : tout droit');
+  const r = W.route(0, 0, 112, 20); assert.equal(r.length, 3); assert.deepEqual(r[2], [112, 20]); assert.ok(r[0][0] < 90 && r[1][0] > 90, 'on passe par la bouche');
+  const back = W.route(112, 20, 0, 0); assert.ok(back[0][0] > 90 && back[1][0] < 90 && back.length === 3);
+  const mid = H(100, 20), wall = H(100, 30), top = H(0, 0);
+  assert.ok(wall - mid > 30 && mid - top < 6, 'couloir bas entre deux parois hautes : ' + [mid, wall, top].map((v) => v.toFixed(1)));
+  assert.ok(L.faultReach(n) > 20, 'portée de la faille');
+  assert.equal(L.faultReach(L.emptyLevel()), 0);
+});
+
+test('failles : fichier réparé, bornes, anciennes cartes sans faille, aller retour', () => {
+  const old = L.normalizeLevel({ format: L.FORMAT, v: 1, name: 'ancienne', half: 80, terrain: { canyon: [[0, 0], [10, 10]] } });
+  assert.deepEqual(old.terrain.faults, []); assert.equal(old.terrain.canyonDepth, L.DEF_CANYON_DEPTH);
+  const bad = L.normalizeLevel({ half: 80, terrain: { faults: [[500, -500, 'x', 1, 99], 'z', [1, 2], ...Array.from({ length: 20 }, () => [80, 0, 0, 20, 5])] } });
+  assert.equal(bad.terrain.faults.length, 6, 'les entrées invalides sont écartées avant la limite'); assert.ok(bad.terrain.faults.length <= L.LIMITS.faults); assert.deepEqual(bad.terrain.faults[0], [80, -80, 0, L.FAULT_RANGES.len[0], L.FAULT_RANGES.wid[1]]);
+  const g = L.generateLevel(11, { size: 'M' }), back = L.parseLevel(L.serializeLevel(g)).level; assert.ok(L.sameLevel(g, back)); assert.deepEqual(back.terrain.faults, g.terrain.faults);
+});
+
+test('failles générées : 2, 3 ou 4 selon la taille, au bord, loin du départ, cartes toujours valides', () => {
+  const want = { S: 2, M: 3, L: 4 };
+  for (let seed = 1; seed <= 60; seed++) for (const size of ['S', 'M', 'L']) {
+    const g = L.generateLevel(seed, { size }), half = g.half;
+    assert.ok(g.terrain.faults.length >= 1 && g.terrain.faults.length <= want[size], 'nombre de failles ' + g.terrain.faults.length + ' (graine ' + seed + ', ' + size + ')');
+    g.terrain.faults.forEach((f) => {
+      const x = Math.abs(f[0]), z = Math.abs(f[1]); assert.ok(Math.abs(Math.max(x, z) - half) < 0.01, 'bouche sur le bord');
+      assert.ok(Math.hypot(f[0] - g.start.x, f[1] - g.start.z) >= 30 && Math.hypot(f[0] - g.objective.x, f[1] - g.objective.z) >= 24, 'loin du départ et de l\'objectif');
+      const e = L.faultGeom(f); assert.ok(Math.max(Math.abs(e.ex), Math.abs(e.ez)) > half + 8, 'le fond est dans la falaise');
+    });
+    const v = L.validateLevel(g); assert.equal(v.errors, 0, 'graine ' + seed + ' ' + size + ' : ' + JSON.stringify(v.issues.filter((i) => i.sev === 'error')));
+    assert.ok(g.terrain.canyonDepth >= 6.5 && g.terrain.canyonDepth <= 11, 'profondeur de canyon générée');
+  }
+  assert.equal(L.generateLevel(5, { faults: false }).terrain.faults.length, 0);
+  assert.deepEqual(L.generateLevel(5).terrain.faults, L.generateLevel(5).terrain.faults, 'même graine, mêmes failles');
+  assert.equal(L.genParams({}).faults, true); assert.equal(L.genParams({ faults: 0 }).faults, false);
+});
+
+test('validation des failles : bouche loin du bord, faille trop courte, message dans une salle', () => {
+  const d = L.defaultLevel(); assert.equal(d.terrain.faults.length, 4); assert.equal(L.validateLevel(d).warns, 0, 'le grand récif reste sans avertissement');
+  const a = L.cloneLevel(d); a.terrain.faults.push([40, 40, 0, 20, 5]);
+  assert.ok(L.validateLevel(a).issues.some((i) => i.code === 'fault-detached'), 'bouche loin du bord');
+  const b = L.cloneLevel(d); b.terrain.faults.push([110, 0, -Math.PI / 2, 12, 5]);
+  assert.ok(L.validateLevel(b).issues.some((i) => i.code === 'fault-short'), 'faille dirigée vers l\'intérieur');
+  const c = L.cloneLevel(d); c.triggers.push({ t: 'msg', x: 136, z: 38, r: 6, text: 'ok' }); const rc = L.validateLevel(c); assert.ok(!rc.issues.some((i) => i.code === 'trigger-out'), 'un message dans une salle est valide');
+  const e = L.cloneLevel(d); e.triggers.push({ t: 'msg', x: 150, z: -90, r: 6, text: 'hors' }); assert.ok(L.validateLevel(e).issues.some((i) => i.code === 'trigger-out'));
+  d.terrain.faults.forEach((f) => { const g = L.faultGeom(f); assert.ok(d.triggers.some((t) => Math.hypot(t.x - g.ex, t.z - g.ez) < 1 && t.text.length <= 80), 'chaque salle a son message'); });
+});

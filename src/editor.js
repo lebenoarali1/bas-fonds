@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
-import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS } from './level.js';
+import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, faultGeom, makeWalk } from './level.js';
 import { fixedLevelOf } from './species.js';
 
 const TAU = Math.PI * 2;
@@ -39,7 +39,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 
 export const TOOLS = [
   { id: 'select', name: 'Sélection', key: '1', hint: 'Clic : choisir. Glisser : déplacer. R : tourner. + et - : taille. Suppr : supprimer. Majuscule et glisser un point : déplacer toute la patrouille.' },
-  { id: 'relief', name: 'Relief', key: '2', hint: 'Clic ou glisser : monter, creuser ou effacer le relief. Mode Canyon : ajoute un point au canyon.' },
+  { id: 'relief', name: 'Relief', key: '2', hint: 'Clic ou glisser : monter, creuser ou effacer le relief. Mode Canyon : ajoute un point au canyon. Mode Faille : perce un couloir dans la falaise, au bord le plus proche.' },
   { id: 'object', name: 'Objets', key: '3', hint: 'Clic : poser un obstacle ou une cheminée. Alt : sans aimantation.' },
   { id: 'zone', name: 'Zones de décor', key: '4', hint: 'Clic : poser une zone où le décor (algues, coraux, herbiers, roches) sera plus dense.' },
   { id: 'enemy', name: 'Ennemis', key: '5', hint: 'Clic : poser un ennemi au niveau choisi. Son cône ou sa sphère s\'affiche aussitôt.' },
@@ -97,6 +97,13 @@ export function createEditor(api) {
    */
   const inb = (v) => clamp(v, -half() + 1, half() - 1);
   /**
+   * Borne un point à la zone jouable : le carré de la carte, ou l'intérieur d'une faille (où l'on peut poser messages, cheminées et zones).
+   * @param {number} x position
+   * @param {number} z position
+   * @returns {number[]} point borné
+   */
+  const bound = (x, z) => (makeWalk(ed.L).walk(x, z, 1) ? [x, z] : [inb(x), inb(z)]);
+  /**
    * Élément du niveau désigné par une sélection (départ, objectif, objet, garde, sonar, zone, bosse, cheminée, déclencheur, PNJ).
    * @param {any} s sélection { kind, i, wp, zk }
    * @returns {any} élément du niveau, ou null
@@ -106,7 +113,7 @@ export function createEditor(api) {
     switch (s.kind) {
       case 'start': return L.start; case 'objective': return L.objective;
       case 'enemy': return L.enemies[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': return L.objects[s.i]; case 'vent': return L.vents[s.i];
-      case 'canyon': return L.terrain.canyon[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
+      case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
       default: return null;
     }
   }
@@ -128,7 +135,9 @@ export function createEditor(api) {
    * @param {number} z nouvelle position
    */
   function setPos(s, x, z) {
-    const it = itemOf(s); if (!it) return; x = r2(inb(x)); z = r2(inb(z));
+    const it = itemOf(s); if (!it) return;
+    if (s.kind === 'fault') { it[0] = r2(clamp(x, -half(), half())); it[1] = r2(clamp(z, -half(), half())); return; }
+    [x, z] = bound(x, z); x = r2(x); z = r2(z);
     if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') { it.x = x; it.z = z; }
     else if (s.kind === 'enemy') { const p = it.pts[s.wp || 0] || it.pts[0]; p[0] = x; p[1] = z; } else { it[0] = x; it[1] = z; }
   }
@@ -205,6 +214,7 @@ export function createEditor(api) {
     L.objects.forEach((o, i) => c.push({ kind: 'object', i, x: o.x, z: o.z, r: o.t === 'pillar' ? o.r : o.t === 'bommie' ? o.s * 1.1 : 3.6 * o.s, p: 1 }));
     L.vents.forEach((p, i) => c.push({ kind: 'vent', i, x: p[0], z: p[1], r: 1.8, p: 1 }));
     L.terrain.canyon.forEach((p, i) => c.push({ kind: 'canyon', i, x: p[0], z: p[1], r: 2.6, p: 1 }));
+    L.terrain.faults.forEach((f, i) => c.push({ kind: 'fault', i, x: f[0], z: f[1], r: 3.2, p: 1 }));
     if (on('triggers')) L.triggers.forEach((t, i) => c.push({ kind: 'trigger', i, x: t.x, z: t.z, r: t.r, p: 2 }));
     if (on('zones')) ZONE_KINDS.forEach((k) => L.zones[k].forEach((z, i) => c.push({ kind: 'zone', zk: k, i, x: z[0], z: z[1], r: z[2] * 0.6, p: 3 })));
     if (on('relief')) { L.terrain.reefs.forEach((r, i) => c.push({ kind: 'reef', i, x: r[0], z: r[1], r: r[2], p: 3 })); L.terrain.bumps.forEach((b, i) => c.push({ kind: 'bump', i, x: b[0], z: b[1], r: b[2] * 0.6, p: 3 })); }
@@ -242,7 +252,7 @@ export function createEditor(api) {
     if (s.kind === 'start' || s.kind === 'objective') { api.toast('Le départ et l\'objectif ne se suppriment pas : déplacez-les', true); return false; }
     const label = 'Supprimer';
     if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
-    else if (s.kind === 'canyon') L.terrain.canyon.splice(s.i, 1); else if (s.kind === 'trigger') L.triggers.splice(s.i, 1); else if (s.kind === 'zone') L.zones[s.zk].splice(s.i, 1);
+    else if (s.kind === 'canyon') L.terrain.canyon.splice(s.i, 1); else if (s.kind === 'fault') L.terrain.faults.splice(s.i, 1); else if (s.kind === 'trigger') L.triggers.splice(s.i, 1); else if (s.kind === 'zone') L.zones[s.zk].splice(s.i, 1);
     else if (s.kind === 'reef') L.terrain.reefs.splice(s.i, 1); else if (s.kind === 'bump') L.terrain.bumps.splice(s.i, 1);
     ed.sel = null; commit(label); return true;
   }
@@ -334,6 +344,13 @@ export function createEditor(api) {
     if (o.mode === 'erase') {
       const before = L.terrain.bumps.length; L.terrain.bumps = L.terrain.bumps.filter((b) => Math.hypot(b[0] - x, b[1] - z) > o.r * 0.7); return before !== L.terrain.bumps.length;
     }
+    if (o.mode === 'fault') {
+      if (L.terrain.faults.length >= LIMITS.faults) { api.toast(LIMITS.faults + ' failles au maximum', false); return false; }
+      // la bouche se place sur le bord le plus proche du clic, le couloir part vers l'extérieur
+      const hf = L.half, ax = Math.abs(x) >= Math.abs(z), sx = x >= 0 ? 1 : -1, sz = z >= 0 ? 1 : -1;
+      L.terrain.faults.push(ax ? [sx * hf, r2(clamp(z, -hf + 8, hf - 8)), sx > 0 ? r2(Math.PI / 2) : r2(-Math.PI / 2), 20, 5] : [r2(clamp(x, -hf + 8, hf - 8)), sz * hf, sz > 0 ? 0 : r2(Math.PI), 20, 5]);
+      ed.sel = { kind: 'fault', i: L.terrain.faults.length - 1 }; return true;
+    }
     if (o.mode === 'canyon') { if (L.terrain.canyon.length >= LIMITS.canyon) { api.toast('12 points de canyon au maximum', false); return false; } L.terrain.canyon.push([x, z]); return true; }
     if (L.terrain.bumps.length >= LIMITS.bumps) { api.toast('Nombre maximal de coups de pinceau atteint (' + LIMITS.bumps + ')', false); return false; }
     const b = [x, z, o.r, o.mode === 'down' ? -o.h : o.h]; L.terrain.bumps.push(b); if (stamps) stamps.push(b); return true;
@@ -351,7 +368,7 @@ export function createEditor(api) {
     if (type === 'hover') return;
     if (type === 'cancel') { if (ed.drag) { ed.drag = null; ed.L = JSON.parse(ed.hist[ed.hi].s); refreshOverlay(); } return; }
     if (!g) return;
-    const x = inb(snapV(g.x, e)), z = inb(snapV(g.z, e));
+    const [x, z] = bound(snapV(g.x, e), snapV(g.z, e));
     if (type === 'down') {
       if (ed.tool === 'select') {
         const c = pick(g.x, g.z);
@@ -378,7 +395,7 @@ export function createEditor(api) {
     } else if (type === 'up' && ed.drag) {
       const d = ed.drag; ed.drag = null;
       if (ed.tool === 'select') { if (d.moved) commit(d.whole ? 'Déplacer la patrouille' : 'Déplacer'); else refreshPanel(); }
-      else if (ed.tool === 'relief' && d.changed) commit(ed.o.relief.mode === 'erase' ? 'Effacer le relief' : ed.o.relief.mode === 'canyon' ? 'Point de canyon' : ed.o.relief.mode === 'down' ? 'Creuser' : 'Monter le relief');
+      else if (ed.tool === 'relief' && d.changed) commit(ed.o.relief.mode === 'erase' ? 'Effacer le relief' : ed.o.relief.mode === 'fault' ? 'Faille' : ed.o.relief.mode === 'canyon' ? 'Point de canyon' : ed.o.relief.mode === 'down' ? 'Creuser' : 'Monter le relief');
     }
   }
 
@@ -571,6 +588,7 @@ export function createEditor(api) {
       if (L.terrain.canyon.length) addLine(L.terrain.canyon.map((p) => new THREE.Vector3(p[0], H(p[0], p[1]) + 0.8, p[1])), 0x6fe3ff, 0.9, false, 24);
       L.terrain.canyon.forEach((p) => dot(p[0], p[1], 1.0, 0x6fe3ff));
     }
+    L.terrain.faults.forEach((f) => { const g = faultGeom(f); addLine([new THREE.Vector3(g.x, H(g.x, g.z) + 0.8, g.z), new THREE.Vector3(g.ex, H(g.ex, g.ez) + 0.8, g.ez)], 0xffa94d, 0.95, false, 8); circle(g.ex, g.ez, g.cr, 0xffa94d, 0.85); dot(g.x, g.z, 1.2, 0xffa94d); });
     if (ed.drag && ed.drag.stamps) ed.drag.stamps.forEach((b) => circle(b[0], b[1], b[2], 0xffffff, 0.9));
     // zone d'effet de l'objet sélectionné
     const s = ed.sel;
@@ -602,7 +620,7 @@ export function createEditor(api) {
   function updateGhost() {
     const h = ed.hover; if (!h || !ed.on || ed.paused) { ghost.visible = false; updateGrid(); return; }
     const t = ed.tool, o = ed.o[t]; let r = 0, col = 0xffffff;
-    if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : 0x7dffb0; }
+    if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : 0x7dffb0; if (o.mode === 'fault') r = 3; }
     else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'arch' ? 4.3 : 1.2; col = 0xcfe8ff; }
     else if (t === 'zone') { r = o.r; col = ZONE_COL[o.kind]; }
     else if (t === 'enemy') { const inf = o.kind === 'sonar' ? { range: 5 } : api.enemyInfo(o.kind); r = o.kind === 'sonar' ? 5 : ((fixedLevelOf(o.kind) ?? o.lv) >= 2 ? inf.sph : inf.range); col = ENEMY_COL[o.kind]; }
@@ -691,10 +709,11 @@ export function createEditor(api) {
   function buildToolOpts(box) {
     const t = ed.tool, o = ed.o[t], re = () => { refreshPanel(); updateGhost(); };
     if (t === 'relief') {
-      box.append(seg([['up', 'Monter'], ['down', 'Creuser'], ['erase', 'Effacer'], ['canyon', 'Canyon']], o.mode, (v) => { o.mode = v; re(); }));
-      if (o.mode !== 'canyon') box.append(range('Rayon', o.r, 3, 24, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
+      box.append(seg([['up', 'Monter'], ['down', 'Creuser'], ['erase', 'Effacer'], ['canyon', 'Canyon'], ['fault', 'Faille']], o.mode, (v) => { o.mode = v; re(); }));
+      if (o.mode === 'canyon') box.append(range('Profondeur du canyon', ed.L.terrain.canyonDepth, CANYON_DEPTH_RANGE[0], CANYON_DEPTH_RANGE[1], 1, (v) => v + ' m', (v) => { ed.L.terrain.canyonDepth = r2(v); commit('Profondeur du canyon'); }));
+      if (o.mode !== 'canyon' && o.mode !== 'fault') box.append(range('Rayon', o.r, 3, 24, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
       if (o.mode === 'up' || o.mode === 'down') box.append(range('Force', o.h, 0.3, 4, 0.1, (v) => v.toFixed(1) + ' m', (v) => { o.h = v; re(); }));
-      box.append(el('p', 'tip', o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
+      box.append(el('p', 'tip', o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
     } else if (t === 'object') {
       box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
       box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
@@ -781,8 +800,16 @@ export function createEditor(api) {
     else if (s.kind === 'bump') { title(it[3] >= 0 ? 'Bosse' : 'Creux'); posF(); field(box, 'Rayon', () => it[2], (v) => { it[2] = r2(v); }, { min: 1.5, max: 40, step: 0.5 }); field(box, 'Hauteur', () => it[3], (v) => { it[3] = r2(v); }, { min: -8, max: 8, step: 0.2 }); }
     else if (s.kind === 'reef') { title('Récif de base'); posF(); field(box, 'Rayon plein', () => it[2], (v) => { it[2] = r2(v); it[3] = Math.max(it[3], it[2] + 1); }, { min: 1, max: 60, step: 1 }); field(box, 'Rayon total', () => it[3], (v) => { it[3] = r2(Math.max(v, it[2] + 1)); }, { min: 2, max: 80, step: 1 }); field(box, 'Hauteur', () => it[4], (v) => { it[4] = r2(v); }, { min: -6, max: 6, step: 0.1 }); }
     else if (s.kind === 'canyon') { title('Point de canyon ' + (s.i + 1)); posF(); }
+    else if (s.kind === 'fault') {
+      title('Faille ' + (s.i + 1)); posF();
+      field(box, 'Longueur', () => it[3], (v) => { it[3] = r2(v); }, { min: FAULT_RANGES.len[0], max: FAULT_RANGES.len[1], step: 1 });
+      field(box, 'Largeur', () => it[4], (v) => { it[4] = r2(v); }, { min: FAULT_RANGES.wid[0], max: FAULT_RANGES.wid[1], step: 0.5 });
+      field(box, 'Direction (degrés)', () => deg(it[2]), (v) => { it[2] = r2(rad(+v)); }, { min: 0, max: 359, step: 5 });
+      box.appendChild(el('p', 'tip', 'Direction : 0 vers le haut de la carte, 90 vers la droite. La bouche doit toucher un bord. Posez un message ou une cheminée dans la salle avec les autres outils.'));
+    }
     const act = el('div', 'acts2');
-    if (s.kind !== 'start' && s.kind !== 'objective') act.append(btn('Dupliquer', 'sb', dupSel, 'Ctrl + D'), btn('Supprimer', 'sb', removeSel, 'Suppr'));
+    if (s.kind === 'fault') act.append(btn('Supprimer', 'sb', removeSel, 'Suppr'));
+    else if (s.kind !== 'start' && s.kind !== 'objective') act.append(btn('Dupliquer', 'sb', dupSel, 'Ctrl + D'), btn('Supprimer', 'sb', removeSel, 'Suppr'));
     box.appendChild(act);
   }
   /**

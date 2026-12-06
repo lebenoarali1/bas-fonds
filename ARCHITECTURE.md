@@ -73,7 +73,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 | Zone | Fichiers | Contenu |
 | --- | --- | --- |
 | Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js` | Pur (sauf placePrey). Altitude, détection, temps, catalogue des espèces, touches, chronologie d'attaque |
-| Données | `level.js`, `levels-store.js`, `store.js` | Format et validation des niveaux, générateur à graine, enregistrement local |
+| Données | `level.js`, `levels-store.js`, `store.js`, `chars.js` | Format et validation des niveaux, falaises, failles et zone praticable, générateur à graine, enregistrement local, caractéristiques des personnages |
 | Monde 3D | `main.js`, `creatures.js`, `materials.js`, `textures.js`, `geom.js` | Scène, terrain, décor, créatures, shaders |
 | Rendu | `main.js`, `postfx.js`, `highlight.js` | Qualité, post-traitement, contours des PNJ |
 | Interface | `ui.js`, `editor.js`, `debug.js`, `viewer.js`, `plan.js`, `dom.js` | Écrans, éditeur, debug, atelier des personnages, plan de carte en image |
@@ -96,6 +96,12 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 1. Écrire `makeXxx()` dans `creatures.js`, qui renvoie `{ g, update(t, mv, flag) }` (type `Creature`), puis l'ajouter à `MAKERS`.
 2. L'ajouter à `SPECIES` avec sa taille (mesurable avec `__sea.measureSpecies('xxx')` dans la console, vérifiée par `e2e/viewer.e2e.mjs`).
 3. S'il s'agit d'un garde : ajouter son type dans `ENEMY_KINDS` de `level.js` et sa définition (portée, angle, vitesse, hauteur, ombre) dans `ENEMY_DEF` de `main.js`. S'il s'agit d'un PNJ neutre : l'ajouter dans `NPC_KINDS` de `level.js` et dans `spawnNPCs` de `main.js`.
+
+Les caractéristiques réglables (couleur, vitesse, taille, vision, altitude maximale) sont dans `chars.js` : bornes (`TRAITS`), nettoyage (`cleanTraits`, `cleanChars`) et enregistrement (`loadChars`, `saveChars`, clé `sls.chars`). `main.js` les applique (`applyChars`) : `styleCreature` de `creatures.js` recolore et redimensionne un modèle à partir de la couleur d'origine `base` de `species.js`, sans toucher aux blancs, noirs et matériaux lumineux. Un brouillon (`DRAFT`) montre les changements dans la visionneuse sans les enregistrer. Une espèce ajoutée a besoin d'une couleur `base` valide (testé).
+
+## Falaises, failles et zone praticable
+
+`level.js` décrit le relief (`makeHeight`) : mur de falaise au bord de la carte, canyon dont la profondeur varie, failles qui creusent la falaise (`terrain.faults`, chaque faille `[x, z, lacet, longueur, largeur]`). `makeWalk(L)` renvoie la zone praticable (`walk`, `clampTo`, `route`, `regionOf`) : le carré de la carte plus les couloirs et chambres des failles. `main.js` s'en sert pour borner les héros (glissement le long des murs, ordre abandonné après 0,5 s de blocage) et pour router les ordres par la bouche des failles ; l'éditeur et la validation utilisent la même fonction.
 
 La règle des ombres s'en déduit seule : toute espèce plus grande que la raie projette une grande ombre au sol (`castsGroundShadow`).
 
