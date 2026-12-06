@@ -1,0 +1,2081 @@
+/**
+ * @file Point d'entrée et moteur du jeu : scène 3D, monde, héros, gardes, PNJ, caméra, rendu et boucle principale.
+ *
+ * Rôle : assembler tous les modules. C'est le seul fichier qui possède la scène three.js, l'état du jeu (`game`) et la boucle d'animation.
+ * Utilisé par : src/shell.html (bundle esbuild inséré dans dist/index.html), tests de bout en bout via window.__sea.
+ * Comment : les niveaux sont des données (level.js) ; loadLevel reconstruit le monde à partir d'un niveau. Chaque image, frame()
+ * lit les entrées, avance la simulation (rules.js), met à jour la caméra puis dessine, avec post-traitement selon la qualité (QUAL).
+ * Sections du fichier : qualité, rendu, relief et zones, décor instancié, récifs, épave, cônes de vision, zones sphériques, héros,
+ * ennemis et PNJ, caméra et entrées, post-traitement, choix du niveau et éditeur, interface, état du jeu et mission,
+ * chargement d'un niveau, boucle.
+ * Manipule : THREE.Scene, caméras, matériaux et créatures (creatures.js, materials.js), l'éditeur, l'interface, le son, la visionneuse de l'atelier.
+ */
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { LV_H, HOVER_T, RUN, SPEEDS, DIFFICULTY, angDiff, levelOfAlt, sphereRadius, groundReach, enemySees, timeScale, climb as climbRule, tickDescent } from './rules.js';
+import { mergeMap, matchAction } from './keymap.js';
+import { store, loadOpts, loadSel } from './store.js';
+import { createAudio } from './audio.js';
+import { createUI } from './ui.js';
+import { createDebug } from './debug.js';
+import { defaultLevel, generateLevel, makeHeight, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
+import { createEditor } from './editor.js';
+import { TAU, lerp, smooth, clamp, mulberry32, hash2 } from './math.js';
+import { el, $ } from './dom.js';
+import { TX } from './textures.js';
+import { uTime, uCaus, uTQ, surf, smoothMats, track, std, skin, env, sway, GLOW, halo } from './materials.js';
+import { jitterGeo, ni } from './geom.js';
+import { createHighlight } from './highlight.js';
+import { GrainShader } from './postfx.js';
+import { createViewer } from './viewer.js';
+import { drawPlan, planSize } from './plan.js';
+import { ATTACK_PERIOD, attackPose, placePrey, stageDistance } from './attack.js';
+import { SPECIES, castsGroundShadow, fixedLevelOf, colorOf } from './species.js';
+import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, MAKERS } from './creatures.js';
+
+let R = mulberry32(20261205);
+/**
+ * Tirage aléatoire uniforme entre deux bornes, avec le générateur à graine courant R (rebranché à chaque niveau chargé).
+ * @param {number} a borne basse
+ * @param {number} b borne haute
+ * @returns {number} valeur dans [a, b[
+ */
+const rr = (a, b) => a + (b - a) * R();
+const dpr = Math.min(window.devicePixelRatio || 1, 3);
+const coarse = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
+const WORLD = 110;
+let HALF = 110;
+const opts = loadOpts();
+let keymap = mergeMap(store.get('keys', null));
+const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: false };
+const audio = createAudio({ volume: opts.volume, muted: opts.muted });
+
+/* ------------------------------------------------------------ niveaux de qualité */
+const QUAL = [
+  { name: 'Bas', desc: 'sans textures, sans reflets de surface, décor réduit', pr: () => 1, lod: 0, post: 0, shadow: 0, tex: 0, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.35, snow: 150, plank: 40, fish: 0.4, caus: 0, terr: 0, lights: 0, extra: 0 },
+  { name: 'Moyen', desc: 'textures de base, reflets de surface', pr: () => Math.min(dpr, 1.5), lod: 0, post: 0, shadow: 0, tex: 1, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.65, snow: 450, plank: 110, fish: 0.7, caus: 1, terr: 0, lights: 0, extra: 0 },
+  { name: 'Haut', desc: 'textures avec relief, décor complet, résolution native', pr: () => Math.min(dpr, 2.5), lod: 0, post: 0, shadow: 0, tex: 2, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.9, snow: 800, plank: 200, fish: 1, caus: 1, terr: 0, lights: 0, extra: 0 },
+  { name: 'Très haut', desc: 'ombres portées 2048, bloom, anticrénelage 4x, suréchantillonnage, formes lissées, sable en relief, herbiers, raie manta', pr: () => Math.max(Math.min(dpr, 3), 1.5), lod: 1, post: 1, bloom: 0.3, shadow: 2048, tex: 2, fog: 0.0125, sunI: 2.0, hemiI: 1.0, inst: 1.1, snow: 1500, plank: 320, fish: 1.3, caus: 1, terr: 1, lights: 0, extra: 1 },
+  { name: 'Ultra', desc: 'textures à deux échelles, ombres 4096, lumières des lanternes, résolution doublée, méduses, relief fin', pr: () => Math.max(Math.min(dpr, 2.5), 2), lod: 1, post: 1, bloom: 0.38, shadow: 4096, tex: 3, fog: 0.011, sunI: 2.2, hemiI: 0.9, inst: 1.4, snow: 2200, plank: 480, fish: 1.7, caus: 1, terr: 2, lights: 1, extra: 2 },
+  { name: 'Cinéma', desc: 'tout Ultra plus occlusion ambiante, profondeur de champ, grain et aberration, géométrie au maximum, 2 mantas', pr: () => 2, lod: 2, post: 2, bloom: 0.45, shadow: 4096, tex: 3, fog: 0.0095, sunI: 2.3, hemiI: 0.85, inst: 1.7, snow: 3000, plank: 600, fish: 2, caus: 1, terr: 2, lights: 1, extra: 3 },
+];
+let NQ = QUAL.length, qi = coarse ? 1 : 3, curPR = 1, curLod = -1, curTerr = -1, curShadow = -1;
+
+/* ------------------------------------------------------------ rendu */
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: devicePixelRatio < 2, powerPreference: 'high-performance' });
+} catch (e) { $('#nogl').style.display = 'flex'; throw e; }
+const hdrOK = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+if (!hdrOK) { NQ = 3; qi = Math.min(qi, 2); }
+{ const sq = opts.quality === 'auto' ? opts.autoQ : opts.quality; if (Number.isInteger(sq)) qi = clamp(sq, 0, NQ - 1); }
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.info.autoReset = false;
+const FOG = 0x0b5a74;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(FOG);
+scene.fog = new THREE.FogExp2(FOG, 0.0165);
+const cam = new THREE.PerspectiveCamera(30, 1, 5, 900);
+
+const hemi = new THREE.HemisphereLight(0xa6ecff, 0x1a4458, 1.25);
+scene.add(hemi);
+const SUN_OFF = new THREE.Vector3(-44, 84, 32);
+const sun = new THREE.DirectionalLight(0xeafcff, 1.6);
+sun.position.copy(SUN_OFF);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 340 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.intensity = 0.9;
+scene.add(sun); scene.add(sun.target);
+
+/* ------------------------------------------------------------ relief et zones : pilotés par le niveau chargé (voir level.js) */
+/**
+ * Bruit lent et régulier du fond marin, sans hasard : sert à nuancer la couleur du sable et de la mousse.
+ * @param {number} x position en mètres
+ * @param {number} z position en mètres
+ * @returns {number} valeur entre -1 et 1
+ */
+function nz(x, z) { return Math.sin(x * 0.21 + Math.sin(z * 0.17) * 1.7) * Math.cos(z * 0.19 + Math.sin(x * 0.13) * 1.3); }
+let LV = defaultLevel();
+let H = makeHeight(LV);
+const micro = microNoise;
+let KELPZ = [], REEFZ = [], VENTZ = [], CANYZ = [], GRASSZ = [], ROCKZ = [], vents = [];
+let PAN = WORLD + 6, MW = WORLD + 4;
+const zw = zoneWeight;
+const SPAWN = { x: 0, z: 0 }, wreckPos = { x: 0, z: 0 };
+/**
+ * Adopte un niveau comme niveau courant : fonction de relief H, dimensions du monde, zones d'algues, de récifs, de cheminées, de canyon, d'herbiers et de roche. Appelée par loadLevel avant de construire le décor.
+ * @param {any} L niveau normalisé (level.js)
+ */
+function applyLevelParams(L) {
+  LV = L; H = makeHeight(L); HALF = L.half; PAN = HALF + 6; MW = HALF + 4;
+  KELPZ = L.zones.kelp; REEFZ = L.zones.reef; VENTZ = L.zones.vent; GRASSZ = L.zones.grass; CANYZ = canyonZones(L); ROCKZ = rockZones(L); vents = L.vents;
+  SPAWN.x = L.start.x; SPAWN.z = L.start.z; wreckPos.x = L.objective.x; wreckPos.z = L.objective.z;
+}
+applyLevelParams(LV);
+/**
+ * Tire une position au hasard en favorisant les zones d'une liste, à bonne distance du départ des héros. Sert au décor instancié.
+ * @param {any[]} list zones [x, z, rayon, poids]
+ * @param {number} [floor] probabilité minimale en dehors des zones
+ * @param {number} [clear] distance minimale au départ
+ * @returns {number[]} position [x, z]
+ */
+function sampleZ(list, floor = 0.02, clear = 9) {
+  for (let t = 0; t < 120; t++) {
+    const x = rr(-HALF + 3, HALF - 3), z = rr(-HALF + 3, HALF - 3);
+    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < clear) continue;
+    if (R() < Math.max(floor, zw(list, x, z))) return [x, z];
+  }
+  return [rr(-HALF, HALF), rr(-HALF, HALF)];
+}
+const aoSpots = [];
+
+const cSA = new THREE.Color(0xe6d7a6), cSB = new THREE.Color(0xc4ae78), cMoss = new THREE.Color(0x5f9a74), cRock = new THREE.Color(0x4d5a66);
+const tKelp = new THREE.Color(0x4f8a62), tReef = new THREE.Color(0xd9a98a), tAsh = new THREE.Color(0x4a4a50), tCany = new THREE.Color(0x8a8272);
+/**
+ * Calcule la couleur du fond marin en un point : sable, mousse, roche, cendre, teinte des zones, selon l'altitude et la pente. Écrit le résultat dans c, sans rien renvoyer.
+ * @param {number} x position
+ * @param {number} z position
+ * @param {number} h hauteur du relief
+ * @param {number} sl pente locale
+ * @param {THREE.Color} c couleur de sortie, modifiée sur place
+ */
+function groundColor(x, z, h, sl, c) {
+  c.copy(cSB).lerp(cSA, 0.5 + 0.5 * nz(x * 0.4, z * 0.4));
+  c.lerp(cMoss, smooth(0.35, 0.8, nz(x * 0.15 + 9, z * 0.15)) * 0.35);
+  c.lerp(tKelp, zw(KELPZ, x, z) * 0.45).lerp(tReef, zw(REEFZ, x, z) * 0.42).lerp(tAsh, zw(VENTZ, x, z) * 0.7).lerp(tCany, zw(CANYZ, x, z) * 0.5);
+  c.lerp(cRock, clamp(smooth(0.3, 0.95, sl) + smooth(7, 15, h), 0, 1));
+}
+
+/* terrain en tuiles : chaque tuile est culling par la caméra et par la lumière, donc le monde peut être immense */
+const terrainMat = surf(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }), { a: TX.sand, b: TX.rock, mixB: true, space: 'world', scale: 0.19, amt: 0.95, bump: 0.075, caus: 1 });
+const TH = WORLD + 46, NCH = 8, CHS = (2 * TH) / NCH, TSEG = [30, 54, 76];
+const terrainRoot = new THREE.Group(); scene.add(terrainRoot);
+const terrainCache = {};
+/**
+ * Hauteur du fond avec ou sans micro-relief fin, estompé près du bord de la carte.
+ * @param {number} x position
+ * @param {number} z position
+ * @param {boolean} hi vrai pour ajouter le micro-relief
+ * @returns {number} hauteur
+ */
+const hgt = (x, z, hi) => H(x, z) + (hi ? micro(x, z) * (1 - smooth(HALF, HALF + 10, Math.max(Math.abs(x), Math.abs(z)))) : 0);
+/**
+ * Construit la forme (géométrie) d'une tuile du terrain, une case de la grille, avec le nombre de segments et le détail demandés.
+ * @param {number} ci colonne de la tuile
+ * @param {number} cj ligne de la tuile
+ * @param {number} seg segments par côté
+ * @param {boolean} hi vrai pour le relief fin
+ * @param {any[]} spots zones d'occlusion ambiante à peindre dans les sommets
+ * @returns {THREE.BufferGeometry} la forme de la tuile
+ */
+function buildTile(ci, cj, seg, hi, spots) {
+  const x0 = -TH + ci * CHS, z0 = -TH + cj * CHS, cell = CHS / seg, S1 = seg + 1, B = seg + 3;
+  const hs = new Float32Array(B * B);
+  for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) hs[j * B + i] = hgt(x0 + (i - 1) * cell, z0 + (j - 1) * cell, hi);
+  const n = S1 * S1, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
+  const near = spots.filter((s) => { const rm = s.r * 2.6; return s.x + rm > x0 && s.x - rm < x0 + CHS && s.z + rm > z0 && s.z - rm < z0 + CHS; });
+  for (let j = 0; j < S1; j++) for (let i = 0; i < S1; i++) {
+    const k = j * S1 + i, x = x0 + i * cell, z = z0 + j * cell, h = hs[(j + 1) * B + i + 1];
+    const hx = hs[(j + 1) * B + i + 2] - hs[(j + 1) * B + i], hz = hs[(j + 2) * B + i + 1] - hs[j * B + i + 1];
+    const gx = -hx / (2 * cell), gz = -hz / (2 * cell), il = 1 / Math.hypot(gx, 1, gz);
+    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; nor[k * 3] = gx * il; nor[k * 3 + 1] = il; nor[k * 3 + 2] = gz * il;
+    groundColor(x, z, h, Math.hypot(hx, hz) / (2 * cell), c);
+    let ao = 1;
+    for (let q = 0; q < near.length; q++) { const s = near[q], dx = x - s.x, dz = z - s.z, rm = s.r * 2.6; if (dx > rm || dx < -rm || dz > rm || dz < -rm) continue; ao *= 1 - 0.34 * (1 - smooth(s.r * 0.7, rm, Math.hypot(dx, dz))); }
+    c.multiplyScalar(Math.max(ao, 0.5)); col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+  }
+  const idx = new Uint16Array(seg * seg * 6); let o = 0;
+  for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) { const a = j * S1 + i, b = a + 1, cc = a + S1, d = cc + 1; idx[o++] = a; idx[o++] = cc; idx[o++] = b; idx[o++] = b; idx[o++] = cc; idx[o++] = d; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere(); return g;
+}
+/**
+ * Choisit le niveau de détail du terrain (0 simple à 2 fin) et reconstruit les tuiles si besoin. Appelée par setQ.
+ * @param {number} level niveau de détail du terrain
+ */
+function setTerrain(level) {
+  if (level === curTerr) return; curTerr = level;
+  if (!terrainCache[level]) {
+    const grp = new THREE.Group(), hi = level > 0, seg = TSEG[level], spots = hi ? aoSpots : aoSpots.filter((s) => s.core);
+    for (let cj = 0; cj < NCH; cj++) for (let ci = 0; ci < NCH; ci++) { const m = new THREE.Mesh(buildTile(ci, cj, seg, hi, spots), terrainMat); m.receiveShadow = true; grp.add(m); }
+    terrainCache[level] = grp; terrainRoot.add(grp);
+  }
+  Object.keys(terrainCache).forEach((k) => { terrainCache[k].visible = +k === level; });
+  terrainMat.flatShading = level === 0; terrainMat.needsUpdate = true;
+}
+/**
+ * Retire toutes les tuiles du terrain et leurs ressources. Appelée par clearWorld avant de charger un niveau.
+ */
+function resetTerrain() {
+  Object.keys(terrainCache).forEach((k) => { terrainCache[k].children.forEach((m) => m.geometry.dispose()); terrainRoot.remove(terrainCache[k]); delete terrainCache[k]; });
+  curTerr = -1;
+}
+
+/* ------------------------------------------------------------ décor instancié */
+const qualityMeshes = [], lodDecor = [], worldObjs = [];
+const CELL = 55;
+const ONCE = {};
+/**
+ * Mémorise le résultat d'une fabrique sous une clé, pour ne créer qu'une fois un matériau ou une géométrie partagés.
+ * @param {string} k clé de mémorisation
+ * @param {() => any} f fabrique appelée à la première demande
+ * @returns {any} valeur mémorisée
+ */
+const once = (k, f) => (k in ONCE ? ONCE[k] : (ONCE[k] = f()));
+/**
+ * Variation stable d'un objet à l'autre, déduite de sa position : le même objet garde la même teinte d'un chargement à l'autre.
+ * @param {number} x position
+ * @param {number} z position
+ * @param {number} s graine de la variation
+ * @returns {number} valeur dans [0, 1[
+ */
+const hv = (x, z, s) => hash2(Math.round(x * 10), Math.round(z * 10), s); // variation stable d'un objet à l'autre
+/**
+ * Crée un maillage instancié (milliers de copies d'une forme) posé sur le fond marin selon une fonction de placement, avec un nombre de copies proportionnel à la densité du niveau et de la qualité.
+ * @param {THREE.BufferGeometry} geo forme
+ * @param {THREE.Material} mat matériau
+ * @param {number} base nombre de copies visé à qualité moyenne
+ * @param {Function} fn place la copie i : (i, dummy, couleur) => void
+ * @param {any} [o] options : minQ, fish, couleurs...
+ * @returns {THREE.InstancedMesh[]} un maillage instancié par groupe de variantes
+ */
+function inst(geo, mat, base, fn, o = {}) {
+  base *= LV.decor.density;
+  const N = Math.ceil(base * 2), g0 = o.lod ? o.lod[0] : geo, d = new THREE.Object3D(), c = new THREE.Color(), cells = new Map(), out = [];
+  if (!N) return out;
+  for (let i = 0; i < N; i++) {
+    d.position.set(0, 0, 0); d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); c.set(0xffffff); fn(i, d, c); d.updateMatrix();
+    const k = Math.floor((d.position.x + WORLD) / CELL) * 16 + Math.floor((d.position.z + WORLD) / CELL); let a = cells.get(k); if (!a) cells.set(k, a = []);
+    a.push([d.matrix.clone(), c.clone()]);
+  }
+  cells.forEach((a) => {
+    const m = new THREE.InstancedMesh(g0, mat, a.length);
+    a.forEach(([mx, col], i) => { m.setMatrixAt(i, mx); m.setColorAt(i, col); });
+    m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+    m.castShadow = !!o.cast; m.receiveShadow = true; m.computeBoundingSphere();
+    m.userData = { base: a.length / 2, N: a.length, minQ: o.minQ || 0 }; scene.add(m); qualityMeshes.push(m); worldObjs.push(m);
+    if (o.lod) lodDecor.push([m, o.lod]); out.push(m);
+  });
+  return out;
+}
+const obstacles = [];
+
+// géométries communes à tous les niveaux (créées une seule fois)
+const rockLod = [2, 3, 5].map((d, i) => jitterGeo(new THREE.IcosahedronGeometry(1, d), [0.42, 0.4, 0.38][i]));
+const pilLod = [[10, 5, 0.34], [20, 10, 0.3], [32, 18, 0.26]].map(([r, h, a]) => jitterGeo(new THREE.CylinderGeometry(0.7, 1.05, 1, r, h), a));
+const kelpLod = [[5, 12], [7, 18], [9, 28]].map(([r, h]) => { const g = new THREE.ConeGeometry(0.2, 4, r, h, true); g.translate(0, 2, 0); return g; });
+const kelpMat = std(0x3c9a58, { emissive: 0x08301a, side: THREE.DoubleSide });
+sway(kelpMat, 'kelp', 0.13);
+
+/* ---- récifs coralliens : six espèces + formations fixes (têtes de corail et arches) */
+const lod3 = (fn) => [0, 1, 2].map(fn);
+/**
+ * Forme d'un corail branchu à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+function branchCoralGeo(l) {
+  const rad = [5, 7, 10][l], nb = [5, 6, 8][l], parts = [];
+  const trunk = new THREE.ConeGeometry(0.3, 1.7, rad, l + 1); trunk.translate(0, 0.85, 0); parts.push(ni(trunk));
+  for (let i = 0; i < nb; i++) {
+    const a = i * TAU / nb + 0.3, t = 0.55 + (i % 2) * 0.28, y0 = 0.6 + 0.12 * i;
+    const b = new THREE.ConeGeometry(0.17, 1.15, rad, l + 1); b.translate(0, 0.575, 0); b.rotateZ(t); b.rotateY(a); b.translate(0, y0, 0); parts.push(ni(b));
+    const tip = new THREE.IcosahedronGeometry(0.17, l); tip.translate(-Math.sin(t) * 1.15, Math.cos(t) * 1.15, 0); tip.rotateY(a); tip.translate(0, y0, 0); parts.push(ni(tip));
+    if (l > 0) for (let s = -1; s <= 1; s += 2) {
+      const sb = new THREE.ConeGeometry(0.1, 0.7, rad, 1); sb.translate(0, 0.35, 0); sb.rotateZ(t + 0.75 * s); sb.translate(-Math.sin(t) * 0.62, Math.cos(t) * 0.62, 0); sb.rotateY(a); sb.translate(0, y0, 0); parts.push(ni(sb));
+      if (l > 1) { const st = new THREE.IcosahedronGeometry(0.1, 1); st.translate(-Math.sin(t + 0.75 * s) * 0.7, Math.cos(t + 0.75 * s) * 0.7, 0); st.translate(-Math.sin(t) * 0.62, Math.cos(t) * 0.62, 0); st.rotateY(a); st.translate(0, y0, 0); parts.push(ni(st)); }
+    }
+  }
+  return mergeGeometries(parts);
+}
+/**
+ * Forme d'un corail en table (plateau sur pied) à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+function tableCoralGeo(l) {
+  const rs = [12, 20, 34][l], parts = [];
+  const stem = new THREE.CylinderGeometry(0.28, 0.42, 1.0, 7 + l * 3, 1 + l); stem.translate(0, 0.5, 0); parts.push(ni(stem));
+  [[1.8, 1.25, 1.05, 0.17], [1.15, 0.8, 1.25, 0.14]].forEach(([r1, r2, y, hh]) => {
+    const disc = new THREE.CylinderGeometry(r1, r2, hh, rs, 1 + l); const p = disc.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z); p.setY(i, p.getY(i) + Math.sin(Math.atan2(z, x) * 4 + r) * 0.08 * (r / r1)); }
+    disc.translate(0, y, 0); parts.push(ni(jitterGeo(disc, 0.12)));
+  });
+  return mergeGeometries(parts);
+}
+/**
+ * Forme d'une gorgone en éventail à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+function fanCoralGeo(l) {
+  const g = new THREE.PlaneGeometry(2.1, 1.9, [2, 4, 8][l], [4, 8, 14][l]); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, x * x * 0.2 + Math.sin(p.getY(i) * 2.2) * 0.08); p.setY(i, p.getY(i) + 1.0); }
+  g.computeVertexNormals(); return g;
+}
+/**
+ * Forme d'une anémone à tentacules à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+function anemoneGeo(l) {
+  const n = [14, 22, 34][l], parts = [], core = new THREE.CylinderGeometry(0.34, 0.3, 0.4, 8 + l * 4, 1); core.translate(0, 0.2, 0); parts.push(ni(core));
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.399963, rr1 = 0.12 + 0.2 * ((i * 0.618) % 1), c = new THREE.ConeGeometry(0.05, 0.95, 4 + l, 4, true);
+    c.translate(0, 0.475, 0); c.rotateZ(0.25 + 0.5 * ((i * 0.37) % 1)); c.translate(rr1, 0.35, 0); c.rotateY(a); parts.push(ni(c));
+  }
+  return mergeGeometries(parts);
+}
+/**
+ * Forme d'un groupe de tubes de corail à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+const tubeGeo = (l) => { const parts = []; [[0, 0, 1.4], [0.35, 0.1, 1.0], [-0.3, 0.2, 1.2], [0.1, -0.35, 0.8], [-0.15, 0.4, 0.7]].forEach(([x, z, h]) => { const g = new THREE.CylinderGeometry(0.14, 0.2, h, 6 + l * 4, 1 + l, true); g.translate(x, h / 2, z); parts.push(ni(g)); }); return mergeGeometries(parts); };
+/**
+ * Forme d'un rocher de corail rond (bommie) à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+const bommieGeo = (l) => { const parts = []; [[0, 0, 0, 1.0], [0.9, -0.1, 0.4, 0.7], [-0.8, -0.1, 0.5, 0.75], [0.2, 0.1, -0.9, 0.65], [-0.2, 0.55, 0.1, 0.6]].forEach(([x, y, z, s]) => { const g = new THREE.IcosahedronGeometry(s, [2, 3, 4][l]); g.translate(x, y, z); parts.push(ni(jitterGeo(g, 0.2, 0.1))); }); return mergeGeometries(parts); };
+/**
+ * Forme d'une arche de roche à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+const archGeoF = (l) => jitterGeo(new THREE.TorusGeometry(3.6, 1.05, [10, 16, 26][l], [18, 30, 52][l], Math.PI), 0.16);
+/**
+ * Forme d'une étoile de mer à cinq bras à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+const starGeo = (l) => { const arms = []; for (let k = 0; k < 5; k++) { const a = new THREE.ConeGeometry(0.14, 0.8, 4 + l * 2, 1 + l); a.rotateZ(-Math.PI / 2); a.translate(0.4, 0, 0); a.scale(1, 0.4, 1); a.rotateY(k * TAU / 5); arms.push(ni(a)); } return mergeGeometries(arms); };
+/**
+ * Forme d'un oursin hérissé d'épines à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+const urchinGeo = (l) => {
+  const sp = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), n = [26, 40, 64][l];
+  sp.push(ni(new THREE.IcosahedronGeometry(0.2, 1 + l)));
+  for (let k = 0; k < n; k++) {
+    const y = 1 - (k / (n - 1)) * 2, rad = Math.sqrt(1 - y * y), th = k * 2.399963, dir = new THREE.Vector3(Math.cos(th) * rad, y, Math.sin(th) * rad);
+    const s = new THREE.ConeGeometry(0.025, 0.5, 4, 1); s.translate(0, 0.38, 0); q.setFromUnitVectors(up, dir); s.applyQuaternion(q); sp.push(ni(s));
+  }
+  return mergeGeometries(sp);
+};
+/**
+ * Forme d'une algue à bulbe sur tige à un niveau de détail donné.
+ * @param {number} l niveau de détail de 0 à 2
+ * @returns {THREE.BufferGeometry}
+ */
+const bulbGeo = (l) => { const stalk = new THREE.CylinderGeometry(0.02, 0.03, 0.6, 4 + l * 2, 1); stalk.translate(0, 0.3, 0); const orb = new THREE.IcosahedronGeometry(0.11, l); orb.translate(0, 0.65, 0); return mergeGeometries([ni(stalk), ni(orb)]); };
+/**
+ * Fabrique la fonction de couleur d'une instance : une teinte choisie parmi une liste, légèrement variée au hasard.
+ * @param {number[]} hues teintes de 0 à 1
+ * @param {number} sat saturation
+ * @param {number} lo luminosité minimale
+ * @param {number} hi luminosité maximale
+ * @returns {(i: number, c: THREE.Color) => THREE.Color} fonction de coloration
+ */
+const cInst = (hues, sat, lo, hi) => (i, c) => c.setHSL(hues[i % hues.length] + rr(-0.025, 0.025), sat, rr(lo, hi), THREE.SRGBColorSpace);
+const REEFHUE = [0.93, 0.02, 0.07, 0.8, 0.5, 0.12];
+
+/* décor d'ambiance : dépend des zones du niveau et de sa graine, jamais des objets posés à la main */
+/**
+ * Construit le décor d'ambiance (rochers, algues, coraux, herbiers) à partir des zones et de la graine du niveau chargé.
+ * Ne dépend jamais des objets posés à la main : ceux-ci sont dans buildObjects.
+ */
+function buildDecor() {
+  // rochers
+  inst(null, once('mRock', () => env(0xffffff, 'rock', 0.55, 0.95, 0.12)), 190, (i, d, c) => {
+    const [x, z] = sampleZ(ROCKZ, 0.06, 9), s = 0.3 + Math.pow(R(), 1.6) * 1.9;
+    d.position.set(x, H(x, z) + s * 0.15, z); d.rotation.set(R() * 3, R() * 3, R() * 3);
+    d.scale.set(s * rr(0.8, 1.4), s * rr(0.5, 0.9), s * rr(0.8, 1.4));
+    c.setHSL(0.55 + rr(-0.03, 0.03), rr(0.05, 0.16), rr(0.3, 0.46), THREE.SRGBColorSpace);
+    if (s > 1.0) aoSpots.push({ x, z, r: s * 1.2, core: i < 140 });
+  }, { cast: true, lod: rockLod });
+  // algues
+  {
+    const centers = Array.from({ length: 24 }, () => sampleZ(KELPZ, 0.03, 9));
+    inst(null, kelpMat, 140, (i, d, c) => {
+      const [cx, cz] = centers[i % 24], x = cx + rr(-2.8, 2.8), z = cz + rr(-2.8, 2.8);
+      d.position.set(x, H(x, z) - 0.1, z); d.scale.set(rr(0.8, 1.4), rr(0.7, 1.7), rr(0.8, 1.4));
+      c.setHSL(rr(0.30, 0.40), rr(0.5, 0.7), rr(0.3, 0.42), THREE.SRGBColorSpace);
+    }, { cast: true, lod: kelpLod });
+  }
+  inst(null, once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x3a1230 })), 90, (i, d, c) => {
+    const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.7, 1.8);
+    d.position.set(x, H(x, z) - 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s, s * rr(0.8, 1.3), s); cInst(REEFHUE, 0.6, 0.44, 0.56)(i, c);
+  }, { cast: true, lod: once('gBranch', () => lod3(branchCoralGeo)) });
+  inst(null, once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x1a2a00 })), 28, (i, d, c) => {
+    const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.7, 1.5);
+    d.position.set(x, H(x, z) - 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s, s * rr(0.8, 1.2), s); cInst([0.52, 0.13, 0.07, 0.9], 0.5, 0.42, 0.54)(i, c);
+  }, { cast: true, lod: once('gTable', () => lod3(tableCoralGeo)) });
+  inst(null, once('mBrain', () => env(0xffffff, 'pore', 0.8, 0.8, 0.18, { emissive: 0x2a2a00 })), 40, (i, d, c) => {
+    const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.5, 1.3);
+    d.position.set(x, H(x, z) + s * 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s * 1.25, s * 0.75, s * 1.25); cInst([0.14, 0.2, 0.04], 0.55, 0.4, 0.52)(i, c);
+  }, { lod: rockLod.map((g) => g) });
+  {
+    const fanMat = once('mFan', () => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: TX.fanA, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x2a0a20 }); smoothMats.push(m); return m; });
+    inst(null, fanMat, 46, (i, d, c) => {
+      const [x, z] = sampleZ(REEFZ, 0.015, 9), s = rr(0.8, 1.7);
+      d.position.set(x, H(x, z) - 0.15, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); cInst([0.78, 0.02, 0.1, 0.92], 0.6, 0.45, 0.58)(i, c);
+    }, { cast: true, lod: once('gFan', () => lod3(fanCoralGeo)) });
+    const anMat = once('mAnem', () => { const m = std(0xffffff, { emissive: 0x401a40, side: THREE.DoubleSide }); sway(m, 'anemone', 0.22, 1.4); return m; });
+    inst(null, anMat, 36, (i, d, c) => {
+      const [x, z] = sampleZ([...REEFZ, ...GRASSZ], 0.015, 9), s = rr(0.8, 1.6);
+      d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); cInst([0.88, 0.05, 0.75, 0.55], 0.7, 0.5, 0.62)(i, c);
+    }, { minQ: 2, lod: once('gAnem', () => lod3(anemoneGeo)) });
+  }
+  inst(null, once('mTube', () => env(0xffffff, 'spot', 1.6, 0.7, 0.04, { emissive: 0x143a7a, side: THREE.DoubleSide })), 36, (i, d, c) => {
+    const [x, z] = sampleZ(REEFZ, 0.015, 9), s = rr(0.8, 1.8);
+    d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); c.setHSL(rr(0.52, 0.72), 0.8, rr(0.5, 0.62), THREE.SRGBColorSpace);
+  }, { lod: once('gTube', () => lod3(tubeGeo)) });
+  // herbiers, étoiles de mer, oursins (niveaux élevés)
+  {
+    const grassMat = once('mGrass', () => { const m = std(0xffffff, { side: THREE.DoubleSide, emissive: 0x06240f }); sway(m, 'grass', 0.2, 1.2); return m; });
+    const gl = once('gGrass', () => [[1, 4], [2, 6], [2, 10]].map(([w, h]) => { const g = new THREE.PlaneGeometry(0.16, 1.3, w, h); g.translate(0, 0.65, 0); return g; }));
+    const gc = Array.from({ length: 30 }, () => sampleZ(GRASSZ, 0.01, 5));
+    inst(null, grassMat, 520, (i, d, c) => {
+      const [cx, cz] = gc[i % 30], x = cx + rr(-2.4, 2.4), z = cz + rr(-2.4, 2.4), s = rr(0.6, 1.5);
+      d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s);
+      c.setHSL(rr(0.22, 0.36), 0.6, rr(0.34, 0.5), THREE.SRGBColorSpace);
+    }, { minQ: 3, lod: gl });
+    inst(null, once('mStar', () => env(0xffffff, 'spot', 1.8, 0.7, 0.04, { emissive: 0x401400 })), 40, (i, d, c) => {
+      const [x, z] = sampleZ([...GRASSZ, ...REEFZ], 0.02, 6), s = rr(0.7, 1.3);
+      d.position.set(x, H(x, z) + 0.06, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s);
+      c.setHSL(rr(0.02, 0.08), 0.85, rr(0.45, 0.58), THREE.SRGBColorSpace);
+    }, { minQ: 3, lod: once('gStar', () => lod3(starGeo)) });
+    inst(null, once('mUrchin', () => std(0xffffff, { emissive: 0x180830 })), 34, (i, d, c) => {
+      const [x, z] = sampleZ(ROCKZ, 0.02, 7), s = rr(0.8, 1.5);
+      d.position.set(x, H(x, z) + 0.2 * s, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s);
+      c.setHSL(rr(0.72, 0.8), 0.55, rr(0.22, 0.34), THREE.SRGBColorSpace);
+    }, { minQ: 3, lod: once('gUrchin', () => lod3(urchinGeo)) });
+  }
+  // bulbes lumineux près des cheminées
+  {
+    const vz = [...VENTZ, ...(LV.zones.reef.length ? [LV.zones.reef[0].slice(0, 2).concat([34, 0.35])] : [])];
+    inst(null, once('mBulb', () => new THREE.MeshBasicMaterial({ color: 0xffffff })), 80, (i, d, c) => {
+      const [x, z] = sampleZ(vz, 0.01, 9), s = rr(0.7, 1.6);
+      d.position.set(x, H(x, z), z); d.scale.set(s, s, s); c.setHSL([0.5, 0.45, 0.9, 0.58][i % 4], 0.9, 0.62, THREE.SRGBColorSpace);
+    }, { lod: once('gBulb', () => lod3(bulbGeo)) });
+  }
+}
+
+/* objets posés (piliers, têtes de corail, arches) : ce sont eux que l'éditeur déplace et que la validation vérifie */
+/**
+ * Construit les objets posés du niveau (piliers, têtes de corail, arches) et remplit la liste des obstacles utilisée par les règles.
+ * @param {any} L niveau au format de level.js
+ */
+function buildObjects(L) {
+  obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o));
+  const d = new THREE.Object3D(), c = new THREE.Color();
+  const P = L.objects.filter((b) => b.t === 'pillar');
+  if (P.length) {
+    const m = new THREE.InstancedMesh(pilLod[0], once('mPil', () => env(0xffffff, 'rock', 0.4, 0.95, 0.14)), P.length);
+    P.forEach(({ x, z, r, h, yaw }, i) => {
+      d.position.set(x, H(x, z) + h / 2 - 0.4, z); d.scale.set(r, h, r); d.rotation.set(0, yaw, 0); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      c.setHSL(0.56 + (hv(x, z, 1) - 0.5) * 0.04, 0.1, 0.38 + hv(x, z, 2) * 0.12); m.setColorAt(i, c); aoSpots.push({ x, z, r: r * 1.1, core: true });
+    });
+    m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, pilLod]); worldObjs.push(m);
+  }
+  const B = L.objects.filter((b) => b.t === 'bommie');
+  if (B.length) {
+    const bg = once('gBommie', () => lod3(bommieGeo)), m = new THREE.InstancedMesh(bg[0], once('mBommie', () => env(0xffffff, 'pore', 0.5, 0.85, 0.2, { emissive: 0x2a1020 })), B.length);
+    B.forEach(({ x, z, s, sy, yaw }, i) => {
+      d.position.set(x, H(x, z) + s * 0.35, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s * sy, s); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.06, 0.5, 0.4 + hv(x, z, 4) * 0.14, THREE.SRGBColorSpace); m.setColorAt(i, c); aoSpots.push({ x, z, r: s * 1.4, core: true });
+    });
+    m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, bg]); worldObjs.push(m);
+  }
+  const A = L.objects.filter((b) => b.t === 'arch');
+  if (A.length) {
+    const ag = once('gArch', () => lod3(archGeoF)), m = new THREE.InstancedMesh(ag[0], once('mArch', () => env(0xffffff, 'pore', 0.45, 0.85, 0.2, { emissive: 0x2a1020 })), A.length);
+    A.forEach(({ x, z, s, yaw }, i) => {
+      d.position.set(x, H(x, z) - 0.4, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s, s); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      c.setHSL(REEFHUE[(i + 2) % 6], 0.42, 0.5, THREE.SRGBColorSpace); m.setColorAt(i, c);
+      [-1, 1].forEach((k) => aoSpots.push({ x: x + k * 3.6 * s * Math.cos(yaw), z: z - k * 3.6 * s * Math.sin(yaw), r: 1.8 * s, core: true }));
+    });
+    m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, ag]); worldObjs.push(m);
+  }
+}
+
+/**
+ * Crée un nuage de points (neige marine ou plancton) réparti au hasard dans un volume autour de la caméra.
+ * @param {number} n nombre de points
+ * @param {number} size taille d'un point
+ * @param {number} color couleur
+ * @param {number} op opacité
+ * @param {number} spread demi largeur du volume
+ * @param {number} yMax hauteur maximale
+ * @returns {THREE.Points}
+ */
+function points(n, size, color, op, spread, yMax) {
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[i * 3] = rr(-spread, spread); pos[i * 3 + 1] = rr(0.3, yMax); pos[i * 3 + 2] = rr(-spread, spread); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ map: GLOW, size, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+  p.frustumCulled = false; p.userData = { n, spread, yMax }; scene.add(p); return p;
+}
+const snow = points(3000, 0.22, 0xcdeeff, 0.55, 50, 24);
+const plankton = points(600, 0.32, 0x66f0ff, 0.8, 44, 14);
+/**
+ * Fait dériver un nuage de points : chute lente, balancement latéral, rebouclage en haut quand un point touche le fond.
+ * @param {THREE.Points} p nuage créé par points
+ * @param {number} dt temps écoulé
+ * @param {number} t temps de jeu
+ * @param {number} fall vitesse de chute
+ * @param {number} sway2 amplitude du balancement
+ */
+function driftPoints(p, dt, t, fall, sway2) {
+  const a = p.geometry.attributes.position, { n, yMax } = p.userData, n2 = p.geometry.drawRange.count === Infinity ? n : Math.min(n, p.geometry.drawRange.count);
+  for (let i = 0; i < n2; i++) {
+    let y = a.getY(i) - fall * dt * (0.6 + (i % 5) * 0.2);
+    if (y < 0.2) y = yMax;
+    a.setY(i, y);
+    a.setX(i, a.getX(i) + Math.sin(t * 0.5 + i) * sway2 * dt);
+    a.setZ(i, a.getZ(i) + Math.cos(t * 0.4 + i * 1.3) * sway2 * dt);
+  }
+  a.needsUpdate = true;
+}
+let bubbles = null;
+/**
+ * Construit les cheminées hydrothermales du niveau (cône, lueur, fumée) à partir de LV.vents.
+ */
+function buildVents() {
+  if (!vents.length) { bubbles = null; return; }
+  const per = 28, n = vents.length * per, pos = new Float32Array(n * 3);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, once('mBubbles', () => new THREE.PointsMaterial({ map: GLOW, size: 0.35, color: 0xdffbff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending })));
+  p.frustumCulled = false; p.userData = { per, n }; scene.add(p); worldObjs.push(p);
+  const cg = once('gVent', () => jitterGeo(new THREE.CylinderGeometry(0.35, 0.9, 1, 7, 2), 0.3)), cm = once('mVent', () => env(0xffffff, 'rock', 0.8, 0.95, 0.1));
+  vents.forEach(([x, z]) => {
+    const m = new THREE.Mesh(cg, cm); const h = 1.8; m.scale.set(1, h, 1); m.position.set(x, H(x, z) + h / 2 - 0.2, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); worldObjs.push(m);
+    const hl = halo(0xff8a3a, 3.2, 0.8); hl.position.set(x, H(x, z) + h, z); scene.add(hl); worldObjs.push(hl);
+    aoSpots.push({ x, z, r: 1.0, core: true });
+  });
+  bubbles = p;
+}
+/**
+ * Anime les bulles qui montent des cheminées.
+ * @param {number} t temps de jeu
+ */
+function updateBubbles(t) {
+  if (!bubbles) return;
+  const { per, n } = bubbles.userData, a = bubbles.geometry.attributes.position;
+  for (let i = 0; i < n; i++) {
+    const v = Math.floor(i / per), k = (t * 0.35 + (i % per) / per) % 1, [vx, vz] = vents[v];
+    a.setXYZ(i, vx + Math.sin(i * 12.9 + t) * 0.35 * k, H(vx, vz) + 1.8 + k * 13, vz + Math.cos(i * 7.7 + t) * 0.35 * k);
+  }
+  a.needsUpdate = true;
+}
+const shafts = [];
+for (let i = 0; i < 36; i++) {
+  const m = new THREE.Mesh(new THREE.ConeGeometry(rr(3, 5.5), 70, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xa8f0ff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  m.position.set(rr(-WORLD, WORLD), 30, rr(-WORLD, WORLD)); m.rotation.z = 0.28; m.rotation.x = -0.1; m.userData = { ph: R() * 6, minQ: i < 16 ? 0 : 3 }; scene.add(m); shafts.push(m);
+}
+
+/* ------------------------------------------------------------ épave */
+let objective = null;
+/**
+ * Construit l'épave objectif : coque, coffre lumineux, faisceau et halo. Fixe la position wreckPos que les héros doivent atteindre.
+ */
+function buildObjective() {
+  const g = new THREE.Group(), wx = wreckPos.x, wz = wreckPos.z;
+  g.position.set(wx, H(wx, wz) + 1.2, wz); g.rotation.set(0.05, 0.6, 0.15); g.scale.setScalar(1.7);
+  const woodA = once('wA', () => env(0x4e3a2a, 'wood', 1.2, 0.95, 0.05, {}, { space: 'local', mode: 1 })), woodB = once('wB', () => env(0x7a5636, 'wood', 1.2, 0.95, 0.05, {}, { space: 'local', mode: 1 })), woodM = once('wM', () => env(0x7a5636, 'wood', 1.4, 0.95, 0.05, {}, { space: 'local', mode: 2 }));
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 21), woodA); keel.position.y = -0.1; g.add(keel);
+  const ribPos = [];
+  for (let k = 0; k <= 12; k++) {
+    const z = -9 + k * 1.5, f = 1 - Math.pow(Math.abs(z) / 10.5, 2) * 0.6, rad = 4.3 * f;
+    if (R() < 0.18) continue;
+    const arc = Math.PI * (0.75 + R() * 0.25);
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.2, 5, 14, arc), woodA);
+    rib.rotation.z = -Math.PI / 2 - arc / 2; rib.position.set(0, rad - 0.2, z); g.add(rib); ribPos.push([rad, z]);
+  }
+  for (let i = 0; i < 16; i++) {
+    const [rad, z] = ribPos[i % ribPos.length], a = -Math.PI + 0.35 + R() * (Math.PI - 0.7);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 1.4), i % 3 ? woodB : woodA);
+    b.position.set(rad * Math.cos(a), rad * Math.sin(a) + rad - 0.2, z + 0.75); b.rotation.z = a; g.add(b);
+  }
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 11, 6), woodM); mast.position.set(0.5, 3.6, -1.5); mast.rotation.z = 1.05; g.add(mast);
+  const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 6, 5), woodM); spar.position.set(4.0, 5.6, -1.5); spar.rotation.z = 0.35; spar.rotation.x = 0.2; g.add(spar);
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.75, 0.85), woodB); chest.position.set(0, 0.45, 1.2); g.add(chest);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 1.2, 8, 1, false, 0, Math.PI), once('mGold', () => std(0xc9a13c, { emissive: 0x6a4a00 }))); lid.rotation.z = Math.PI / 2; lid.rotation.y = Math.PI / 2; lid.position.set(0, 0.83, 1.2); g.add(lid);
+  const hl = halo(0xffd25a, 7, 0.9); hl.position.set(0, 1.4, 1.2); g.add(hl);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 1.3, 20, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.set(0, 10.5, 1.2); g.add(beam);
+  g.userData.beam = beam; g.userData.hl = hl;
+  g.traverse((o) => { const m = /** @type {THREE.Mesh} */ (o); if (m.isMesh && o !== beam) { m.castShadow = true; m.receiveShadow = true; } });
+  scene.add(g); g.updateMatrixWorld(true); objective = g; worldObjs.push(g);
+  [[0, 0, 9], [-6, 6, 6], [6, -6, 6]].forEach(([dx, dz, r]) => aoSpots.push({ x: wx + dx, z: wz + dz, r, core: true }));
+  chestLight.position.copy(g.localToWorld(new THREE.Vector3(0, 1.6, 1.2)));
+}
+
+/* ------------------------------------------------------------ cônes de vision */
+/**
+ * Crée un éventail de vision posé au sol : maillage translucide dont la transparence s'estompe vers les bords et le fond.
+ * @param {number} range portée en mètres
+ * @param {number} fov angle d'ouverture total en radians
+ * @param {number} [yo] hauteur au dessus du sol en mètres
+ * @returns {{m: THREE.Mesh, range: number, fov: number, N: number, Mr: number, alpha: Float32Array, yo: number, rgb: number[]}} l'éventail, déjà ajouté à la scène
+ */
+function makeFan(range, fov, yo = 0.14) {
+  const N = 24, Mr = 8, nv = 1 + Mr * (N + 1), pos = new Float32Array(nv * 3), col = new Float32Array(nv * 4), idx = [];
+  const alpha = new Float32Array(nv); alpha[0] = 0.62;
+  for (let r = 0; r < Mr; r++) for (let k = 0; k <= N; k++) { const u = (k / N) * 2 - 1; alpha[1 + r * (N + 1) + k] = 0.55 * (1 - Math.pow(Math.abs(u), 5)) * Math.pow(1 - r / Mr, 0.7) + 0.08; }
+  for (let k = 0; k < N; k++) idx.push(0, 1 + k, 2 + k);
+  for (let r = 0; r < Mr - 1; r++) for (let k = 0; k < N; k++) { const a = 1 + r * (N + 1) + k, b = a + 1, c = a + N + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+  m.frustumCulled = false; m.renderOrder = 5; scene.add(m);
+  const fan = { m, range, fov, N, Mr, alpha, yo, rgb: [1, 0.62, 0.08] };
+  setFanColor(fan, fan.rgb); return fan;
+}
+/** Colore un éventail ou un disque de vision d'une couleur [r, g, b], en gardant la transparence propre à chaque sommet. */
+/**
+ * Colore un éventail de vision d'une couleur [r, g, b] de 0 à 1, en gardant la transparence propre à chaque sommet.
+ * @param {{m: THREE.Mesh, alpha: Float32Array}} f éventail créé par makeFan
+ * @param {number[]} rgb composantes rouge, vert, bleu
+ */
+function setFanColor(f, rgb) { const c = f.m.geometry.attributes.color; for (let i = 0; i < c.count; i++) c.setXYZW(i, rgb[0], rgb[1], rgb[2], f.alpha[i]); c.needsUpdate = true; }
+/** Pose un éventail de vision au sol en (x, z) avec le cap yaw, en suivant le relief sommet par sommet. */
+/**
+ * Pose un éventail de vision au sol en (x, z) avec le cap yaw, en suivant le relief sommet par sommet.
+ * @param {{m: THREE.Mesh, range: number, fov: number, N: number, Mr: number, yo: number}} f éventail créé par makeFan
+ * @param {number} x position en mètres
+ * @param {number} z position en mètres
+ * @param {number} yaw cap en radians
+ */
+function updateFan(f, x, z, yaw) {
+  const p = f.m.geometry.attributes.position, { N, Mr, range, fov } = f;
+  p.setXYZ(0, x, H(x, z) + f.yo, z);
+  for (let r = 0; r < Mr; r++) { const dist = range * (r + 1) / Mr; for (let k = 0; k <= N; k++) { const ang = yaw + ((k / N) * 2 - 1) * fov / 2, px = x + Math.sin(ang) * dist, pz = z + Math.cos(ang) * dist; p.setXYZ(1 + r * (N + 1) + k, px, H(px, pz) + f.yo, pz); } }
+  p.needsUpdate = true;
+}
+
+/* ------------------------------------------------------------ niveaux d'altitude, zones sphériques */
+/**
+ * Crée la zone de détection sphérique d'un garde de niveau 2 à 4 : coque, fil de fer et anneau d'atteinte au sol.
+ * Elle est cachée au départ ; le jeu l'affiche au clic sur le garde, à la touche V ou dans l'éditeur.
+ * @param {number} rad rayon de la sphère en mètres
+ * @param {number} rg rayon du cercle d'atteinte au sol en mètres
+ * @returns {{shell: THREE.Mesh, wire: THREE.Mesh, ring: THREE.Mesh, rad: number, rg: number, show: (v: boolean) => void, color: (rgb: number[]) => void, setRad: (r: number, g: number) => void}} la zone, déjà ajoutée à la scène
+ */
+function makeSphereZone(rad, rg) {
+  /** Fabrique un matériau transparent sans profondeur, sans brouillard ni correction de ton, pour les zones sphériques. */
+  const mk = (o) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, fog: false, ...o });
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), mk({ color: 0xffa010, opacity: 0.075, side: THREE.DoubleSide }));
+  const wire = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 14), mk({ color: 0xffb040, opacity: 0.15, wireframe: true }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.965, 1, 72).rotateX(-Math.PI / 2), mk({ color: 0xffa010, opacity: 0.6, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  shell.scale.setScalar(rad); wire.scale.setScalar(rad); ring.scale.set(Math.max(rg, 0.01), 1, Math.max(rg, 0.01));
+  [shell, wire, ring].forEach((m) => { m.renderOrder = 5; m.frustumCulled = false; m.visible = false; scene.add(m); });
+  const z = {
+    shell, wire, ring, rad, rg,
+    show(v) { shell.visible = wire.visible = v; ring.visible = v && z.rg > 0.5; },
+    color(rgb) { const c = new THREE.Color(rgb[0], rgb[1], rgb[2]); shell.material.color.copy(c); wire.material.color.copy(c); ring.material.color.copy(c); },
+    setRad(r, g) { z.rad = r; z.rg = g; shell.scale.setScalar(r); wire.scale.setScalar(r); ring.scale.set(Math.max(g, 0.01), 1, Math.max(g, 0.01)); },
+  };
+  return z;
+}
+const badgeTex = [0, 1, 2, 3, 4].map((n) => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = 'rgba(6,30,44,0.85)'; x.strokeStyle = 'rgba(160,230,255,0.75)'; x.lineWidth = 3; x.beginPath();
+  if (x.roundRect) x.roundRect(4, 8, 120, 48, 16); else x.rect(4, 8, 120, 48);
+  x.fill(); x.stroke(); x.fillStyle = '#e9f8ff'; x.font = 'bold 30px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Niv ' + n, 64, 33);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+});
+/**
+ * Crée l'étiquette « Niv n » qui flotte au dessus d'un garde, à partir de la texture badgeTex du niveau.
+ * @param {number} n niveau d'altitude de 0 à 4
+ * @returns {THREE.Sprite}
+ */
+function badge(n) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex[n], depthTest: false, transparent: true, fog: false })); s.scale.set(2.6, 1.3, 1); s.renderOrder = 8; scene.add(s); return s; }
+/**
+ * Crée la ligne verticale qui relie une créature en altitude à sa position au sol.
+ * @param {THREE.ColorRepresentation} color couleur de la ligne
+ * @returns {THREE.Line}
+ */
+function makeDrop(color) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, fog: false }));
+  l.frustumCulled = false; l.visible = false; l.renderOrder = 5; scene.add(l); return l;
+}
+/**
+ * Déplace la ligne verticale créée par makeDrop entre deux hauteurs.
+ * @param {THREE.Line} l ligne à déplacer
+ * @param {number} x position au sol
+ * @param {number} y0 hauteur du bas
+ * @param {number} y1 hauteur du haut
+ * @param {number} z position au sol
+ */
+function setDrop(l, x, y0, y1, z) { const p = l.geometry.attributes.position; p.setXYZ(0, x, y0, z); p.setXYZ(1, x, y1, z); p.needsUpdate = true; }
+
+/* ------------------------------------------------------------ héros */
+const blobs = [];
+const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,18,30,0.75)'); g.addColorStop(0.55, 'rgba(0,18,30,0.38)'); g.addColorStop(1, 'rgba(0,18,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+const blobGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+/**
+ * Crée une petite tache ronde d'ombre posée au sol, partagée par les héros et les petites créatures.
+ * @param {number} r rayon de la tache
+ * @returns {THREE.Mesh}
+ */
+function blob(r) { const b = new THREE.Mesh(blobGeo, blobMat); b.scale.set(r, 1, r); scene.add(b); blobs.push(b); return b; }
+/** Matériau des grandes ombres au sol : plus doux que blobMat, car l'ombre est vue de loin et très étalée. */
+const bigShadowMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, opacity: 0.55 });
+/**
+ * Ombre étendue d'une grande créature (niveau 0), plus longue que large et orientée comme elle.
+ * @param {number} size taille de l'espèce (species.js)
+ * @returns {THREE.Mesh}
+ */
+function bigShadow(size) {
+  const b = new THREE.Mesh(blobGeo, bigShadowMat); b.userData.big = { w: size * 0.34, l: size * 0.52 };
+  b.scale.set(b.userData.big.w, 1, b.userData.big.l); scene.add(b); blobs.push(b); return b;
+}
+/**
+ * Ombre au sol d'une espèce : étendue si elle est plus grande que la raie, petite tache ronde sinon.
+ * @param {string} key clé d'espèce
+ * @param {number} r rayon de la tache ronde
+ * @returns {THREE.Mesh}
+ */
+function shadowFor(key, r) { return castsGroundShadow(key) ? bigShadow(SPECIES[key].size) : blob(r); }
+/**
+ * Pose une ombre sous une créature ; une grande ombre suit le cap et s'élargit avec l'altitude.
+ * @param {THREE.Mesh} sh ombre créée par blob ou bigShadow
+ * @param {number} x position au sol
+ * @param {number} gy hauteur du fond marin à cet endroit
+ * @param {number} z position au sol
+ * @param {number} yaw cap de la créature en radians
+ * @param {number} alt hauteur de la créature au dessus du fond
+ */
+function placeShadow(sh, x, gy, z, yaw, alt) {
+  sh.position.set(x, gy + 0.08, z);
+  const b = sh.userData.big; if (!b) return;
+  const k = 1 + Math.min(alt, 40) * 0.008; sh.rotation.y = yaw; sh.scale.set(b.w * k, 1, b.l * k);
+}
+
+const HEROES = [
+  { id: 'murene', name: 'Murène', role: 'Fine lame', css: '#6fcf7a', make: makeMurene, speed: 4.0, hover: 0, lvMax: 4, fish: true, r: 1.3, x: SPAWN.x, z: SPAWN.z },
+  { id: 'crabe', name: 'Crabe', role: 'Gros bras', css: '#f0693a', make: makeCrabe, speed: 2.6, hover: 0, lvMax: 1, r: 1.3, x: SPAWN.x - 3, z: SPAWN.z - 1.5 },
+  { id: 'calamar', name: 'Calamar', role: 'Dix bras', css: '#e06fb0', make: makeCalamar, speed: 3.6, hover: 0.3, lvMax: 3, r: 1.3, x: SPAWN.x - 1.5, z: SPAWN.z - 3.5 },
+  { id: 'seiche', name: 'Seiche', role: 'Caméléon', css: '#e9c46a', make: makeSeiche, speed: 3.4, hover: 0.45, lvMax: 2, r: 1.3, x: SPAWN.x + 2.5, z: SPAWN.z - 2.5 },
+];
+HEROES.forEach((h) => {
+  const c = h.make(); h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false;
+  h.lvl = 0; h.alt = 0; h.lvT = 0; h.run = false; h.rs = 0; h.active = true; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
+  h.drop = makeDrop(h.css);
+  h.mkM = new THREE.MeshBasicMaterial({ color: h.css, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  h.mk = new THREE.Group(); h.mk.add(new THREE.Mesh(new THREE.RingGeometry(0.42, 0.58, 32).rotateX(-Math.PI / 2), h.mkM));
+  h.mk2 = new THREE.Mesh(new THREE.RingGeometry(0.82, 0.94, 32).rotateX(-Math.PI / 2), h.mkM); h.mk.add(h.mk2); h.mk2.visible = false;
+  h.mk.traverse((o) => { o.renderOrder = 6; }); h.mk.visible = false; scene.add(h.mk);
+  scene.add(h.g);
+});
+let selected = 0;
+const selRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+selRing.renderOrder = 6; scene.add(selRing);
+const ripple = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+ripple.renderOrder = 6; scene.add(ripple); let rippleT = 9;
+
+/* ------------------------------------------------------------ ennemis */
+class Patrol {
+  constructor(pts, speed, o = {}) { this.pts = pts; this.speed = speed; this.i = 0; this.wait = 0; this.t = 0; this.amp = o.amp ?? 0.7; this.sp = o.sp ?? 1.6; this.still = !!o.still; this.w = o.wait ?? 1.6; }
+  step(e, dt) {
+    this.t += dt;
+    if (this.still) { e.scan = Math.sin(this.t * this.sp) * this.amp; e.mv = 0; return; }
+    if (this.wait > 0) { this.wait -= dt; e.scan = Math.sin(this.t * this.sp) * this.amp; e.mv = 0; return; }
+    e.scan = lerp(e.scan, 0, 0.1);
+    const [tx, tz] = this.pts[this.i], dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
+    if (d < 0.3) { this.i = (this.i + 1) % this.pts.length; this.wait = this.w; return; }
+    e.heading = Math.atan2(dx, dz); const st = Math.min(d, this.speed * dt); e.x += dx / d * st; e.z += dz / d * st; e.mv = 1;
+  }
+}
+const ENEMIES = [];
+const ENEMY_DEF = {
+  baudroie: { label: 'Baudroie', make: makeBaudroie, range: 10, fov: 1.15, ahead: 1.8, speed: 1.6, hover: 0.9, bob: 0.12, blob: 2.2, turn: 5, cast: true, sph: 10 },
+  requin: { label: 'Requin', make: makeRequin, range: 26, fov: 0.55, ahead: 3.2, speed: 3.6, hover: 4.4, bob: 0.3, blob: 3.2, turn: 2.6, cast: true, wait: 0.25, sph: 14 },
+  homard: { label: 'Homard', make: makeHomard, range: 8, fov: 1.5, ahead: 1.7, speed: 1.1, hover: 0, bob: 0, blob: 1.9, turn: 4, cast: true, sph: 8 },
+  globe: { label: 'Poisson-globe', make: makeGlobe, range: 9.5, fov: 1.3, ahead: 1.0, speed: 0, hover: 1.7, bob: 0.2, blob: 1.5, turn: 6, cast: true, still: true, sph: 9 },
+  baleine: { label: 'Baleine', make: makeBaleine, range: 30, fov: 0.7, ahead: 9, speed: 1.5, hover: 12, bob: 0.35, blob: 9, turn: 0.9, cast: true, wait: 0.4, sph: 22 },
+};
+/**
+ * Crée un garde : modèle 3D, patrouille, zone de vision (cône aux niveaux 0 et 1, sphère aux niveaux 2 à 4), pastille de niveau et ombre. La baleine reste au niveau 4 quelle que soit la demande. La zone est masquée par défaut.
+ * @param {string} kind espèce : baudroie, requin, homard, globe ou baleine
+ * @param {number[][]} pts points de passage de la patrouille
+ * @param {number} [heading] cap initial en radians
+ * @param {any} [o] options : level, amp, test, spawned, rad
+ * @returns {any} le garde, ajouté à ENEMIES
+ */
+function addEnemy(kind, pts, heading = 0, o = {}) {
+  const d = ENEMY_DEF[kind], c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, alt = lv ? lv * LV_H : d.hover;
+  const e = { kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, base: o.rad ?? d.sph };
+  const vs = game.vision;
+  if (lv <= 1) { e.fan = makeFan(d.range * vs, d.fov); if (lv === 1) e.fan2 = makeFan(d.range * vs, d.fov, LV_H + 0.14); }
+  else { const rad = sphereRadius(e.base, lv, vs); e.zone = makeSphereZone(rad, groundReach(rad, lv)); }
+  e.badge = badge(lv); e.drop = lv ? makeDrop(0xffc060) : null;
+  scene.add(c.g); ENEMIES.push(e); castTree(c.g, !!d.cast); return e;
+}
+/**
+ * Crée une méduse sonar : détection circulaire fixe au sol, avec anneau et onde pulsée. Zone masquée par défaut.
+ * @param {number} x position
+ * @param {number} z position
+ * @returns {any} le sonar, ajouté à ENEMIES
+ */
+function addSonar(x, z) {
+  const c = buildCreature(makeMeduse);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.0, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x66e6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const pulse = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x66e6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.renderOrder = pulse.renderOrder = 5; ring.position.set(x, H(x, z) + 0.15, z); pulse.position.copy(ring.position); scene.add(ring, pulse); scene.add(c.g);
+  const e = { kind: 'meduse', d: { label: 'Méduse sonar' }, c, g: c.g, x, z, ring, pulse, alert: 0, zoneOn: false, lv: null, shadow: blob(1.8), baseY: H(x, z) + 3.6 };
+  ENEMIES.push(e); castTree(c.g, false); return e;
+}
+/**
+ * Crée tous les gardes et sonars d'un niveau.
+ * @param {any} L niveau normalisé
+ */
+function spawnEnemies(L) {
+  L.enemies.forEach((e) => addEnemy(e.k, e.pts.map((p) => [p[0], p[1]]), e.heading, { level: e.lv, amp: e.amp, test: e.test }));
+  L.sonars.forEach(([x, z]) => addSonar(x, z));
+}
+
+/* PNJ neutres : ils vivent dans le décor, sans cône de vision */
+const NPCS = [];
+/**
+ * Crée un PNJ neutre (tortue, raie, hippocampe) avec son modèle, son parcours, son ombre et un cône de vision purement visuel, masqué par défaut.
+ * @param {string} kind espèce
+ * @param {(...a: any[]) => any} make fabrique de la créature
+ * @param {number[][]} pts points de passage
+ * @param {any} o réglages : vitesse, altitude, qualité minimale, ombre, cône
+ */
+function addNPC(kind, make, pts, o) {
+  const c = buildCreature(make), fan = makeFan(o.view?.[0] ?? 8, o.view?.[1] ?? 1.3); setFanColor(fan, [0.35, 0.95, 0.8]); fan.m.visible = false;
+  const n = { fan, zoneOn: false, ahead: o.view?.[2] ?? 1.5, kind, c, g: c.g, pts, i: 0, x: pts[0][0], z: pts[0][1], yaw: o.yaw ?? 0, heading: 0, speed: o.speed || 0, hover: o.hover, bob: o.bob ?? 0.25, turn: o.turn || 1.2, minQ: o.minQ, ph: R() * 6, shadow: o.blob ? shadowFor(kind, o.blob) : null, cast: !!o.cast, bank: o.bank ?? 0.5 };
+  scene.add(c.g); NPCS.push(n); castTree(c.g, n.cast);
+}
+/**
+ * Retire un PNJ de la scène et libère son modèle, son cône et son ombre.
+ * @param {any} n PNJ à retirer
+ */
+function removeNPC(n) {
+  const i = NPCS.indexOf(n); if (i >= 0) NPCS.splice(i, 1);
+  scene.remove(n.g); if (n.fan) { scene.remove(n.fan.m); n.fan.m.geometry.dispose(); n.fan.m.material.dispose(); }
+  if (n.shadow) { scene.remove(n.shadow); const b = blobs.indexOf(n.shadow); if (b >= 0) blobs.splice(b, 1); }
+  dropCreature(n.c);
+}
+/**
+ * Crée tous les PNJ neutres d'un niveau avec des réglages variés selon leur rang.
+ * @param {any} L niveau normalisé
+ */
+function spawnNPCs(L) {
+  const cnt = { tortue: 0, raie: 0, hippo: 0 };
+  L.npcs.forEach((n) => {
+    const i = cnt[n.k]++;
+    if (n.k === 'tortue') addNPC('tortue', makeTortue, n.pts, { speed: 1.4 + i * 0.1, hover: 3.2 + i * 0.3, minQ: 1, blob: 2.6, cast: true, view: [9, 1.4, 2.2] });
+    else if (n.k === 'raie') addNPC('raie', makeRaie, n.pts, { speed: 1.9 + i * 0.1, hover: 0.55, bob: 0.08, minQ: 2, blob: 2.4, cast: true, turn: 1.6, bank: 0.3, view: [10, 1.2, 3] });
+    else addNPC('hippo', makeHippocampe, n.pts, { hover: 1.3 + (i % 3) * 0.5, minQ: 3, bob: 0.4, view: [4.5, 1.6, 0.6] });
+  });
+}
+
+// faune d'ambiance des niveaux élevés
+const mantas = [0, 1].map((i) => { const c = makeManta(); c.minExtra = i ? 3 : 1; c.g.visible = false; scene.add(c.g); c.shadow = bigShadow(SPECIES.manta.size); c.shadow.visible = false; return c; });
+const minis = Array.from({ length: 18 }, (_, i) => {
+  const c = makeMeduse(i % 2 ? 0xffa6e8 : 0x8be0ff, i % 2 ? 0xc03a9a : 0x2aa0d8);
+  Object.assign(c, { minExtra: i < 8 ? 2 : 3, bx: rr(-100, 100), bz: rr(-100, 100), by: rr(3.5, 9), ph: R() * 6 });
+  c.g.scale.setScalar(rr(0.28, 0.5)); c.g.visible = false; scene.add(c.g); return c;
+});
+track.on = false;
+
+/**
+ * Active ou coupe la projection d'ombres sur tous les maillages d'un groupe, hors halos additifs.
+ * @param {THREE.Object3D} g groupe à régler
+ * @param {boolean} cast vrai pour projeter des ombres
+ */
+function castTree(g, cast) { g.traverse((o) => { const m = /** @type {THREE.Mesh} */ (o); if (m.isMesh) { m.castShadow = cast && /** @type {THREE.Material} */ (m.material).blending !== THREE.AdditiveBlending; m.receiveShadow = true; } }); }
+HEROES.forEach((h) => castTree(h.g, true));
+mantas.forEach((m) => castTree(m.g, true));
+minis.forEach((m) => castTree(m.g, false));
+
+const lureLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffd37a, 45, 17, 2); l.visible = false; scene.add(l); return l; });
+const chestLight = new THREE.PointLight(0xffd25a, 70, 24, 2); chestLight.visible = false; scene.add(chestLight);
+
+// bancs de poissons
+const fishGeo = mergeGeometries([ni(new THREE.IcosahedronGeometry(0.5, 1).scale(0.36, 0.4, 1.1)), ni(new THREE.ConeGeometry(0.2, 0.45, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.75))]);
+const schools = [[-30, 26, 5.5, 0], [26, -14, 6, 0], [-60, -50, 7, 0], [70, 46, 5, 0], [0, -70, 6, 3], [10, 60, 6, 3], [-84, 10, 5.5, 3], [94, -30, 6.5, 3]].map(([cx, cz, cy, minQ], s) => {
+  const base = 28, N = base * 2, m = new THREE.InstancedMesh(fishGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, flatShading: true, emissive: 0x1a2a3a }), N);
+  const c = new THREE.Color(); const dat = [];
+  for (let i = 0; i < N; i++) { dat.push({ rad: rr(3, 6), w: rr(0.5, 0.9), ph: R() * TAU, dy: rr(-1.5, 1.5), sc: rr(0.7, 1.2) }); c.setHSL(s % 3 === 1 ? rr(0.08, 0.14) : s % 3 === 2 ? rr(0.9, 0.99) : rr(0.5, 0.58), 0.7, 0.62, THREE.SRGBColorSpace); m.setColorAt(i, c); }
+  m.frustumCulled = false; m.userData = { cx, cz, cy, dat, base, N, minQ, fish: true }; scene.add(m); qualityMeshes.push(m); return m;
+});
+const _d = new THREE.Object3D();
+/**
+ * Anime les bancs de poissons instanciés : déplacement le long de leur trajet et battement de queue.
+ * @param {number} t temps de jeu
+ */
+function updateFish(t) {
+  schools.forEach((m) => {
+    if (!m.visible) return;
+    const { cx, cz, cy, dat } = m.userData;
+    for (let i = 0; i < m.count; i++) {
+      const f = dat[i], a = t * f.w + f.ph, r = f.rad + Math.sin(t * 0.6 + f.ph) * 1.2;
+      _d.position.set(cx + Math.cos(a) * r, cy + f.dy + Math.sin(a * 1.7) * 0.6, cz + Math.sin(a) * r * 0.8);
+      _d.rotation.set(0, -a + 0.1, 0); _d.scale.setScalar(f.sc); _d.updateMatrix(); m.setMatrixAt(i, _d.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  });
+}
+
+/* ------------------------------------------------------------ caméra et entrées */
+const camS = { tx: SPAWN.x + 4, tz: SPAWN.z - 4, yaw: Math.PI / 4, yawT: Math.PI / 4, pitch: 0.95, dist: coarse ? 50 : 42 };
+let camGoto = null;
+/** Hauteur suivie par la caméra : une partie de l'altitude du héros sélectionné, pour que les niveaux hauts restent à l'écran. */
+let camAlt = 0;
+/**
+ * Fait suivre à la caméra la cible, l'angle et la distance demandés, avec lissage, puis met à jour sa matrice. Appelée à chaque image.
+ */
+function updateCam() {
+  camS.yaw = lerp(camS.yaw, camS.yawT, 0.14);
+  if (camGoto) { camS.tx += (camGoto.x - camS.tx) * 0.12; camS.tz += (camGoto.z - camS.tz) * 0.12; if (Math.hypot(camGoto.x - camS.tx, camGoto.z - camS.tz) < 0.3) camGoto = null; }
+  const sh = HEROES[selected], follow = (game.state === 'play' || game.state === 'pause') && sh && sh.active ? sh.alt * 0.7 : 0;
+  camAlt = lerp(camAlt, follow, 0.08);
+  const cp = Math.cos(camS.pitch), ty = H(camS.tx, camS.tz) * 0.5 + camAlt;
+  cam.position.set(camS.tx + Math.sin(camS.yaw) * cp * camS.dist, ty + Math.sin(camS.pitch) * camS.dist, camS.tz + Math.cos(camS.yaw) * cp * camS.dist);
+  cam.lookAt(camS.tx, ty, camS.tz);
+}
+const canvas = /** @type {HTMLCanvasElement} */ ($('#c'));
+let W = 1, Hh = 1;
+const bench = { on: false };
+
+/* ------------------------------------------------------------ post-traitement */
+/** Contours des PNJ (touche H) : créé à la première demande. */
+let hl = null;
+let composer = null, outPass = null, bloomPass = null, bokehPass = null, gtaoPass = null, grainPass = null, noDepth = null;
+/**
+ * Dresse la liste des objets sans profondeur (sprites, points, matériaux transparents ou additifs) à masquer pendant les passes d'occlusion ambiante et de flou.
+ */
+function collectNoDepth() { noDepth = []; scene.traverse((x) => { const o = /** @type {any} */ (x); if (o.isSprite || o.isPoints || (o.isMesh && o.material && !Array.isArray(o.material) && (o.material.transparent || o.material.blending === THREE.AdditiveBlending))) noDepth.push(o); }); }
+/**
+ * Enveloppe une passe de post-traitement pour masquer les objets sans profondeur pendant son rendu.
+ * @param {any} pass passe de EffectComposer à protéger
+ */
+function guard(pass) {
+  const orig = pass.render.bind(pass);
+  pass.render = (...a) => {
+    if (!noDepth) collectNoDepth();
+    const vis = noDepth.map((o) => o.visible); noDepth.forEach((o) => { o.visible = false; });
+    try { orig(...a); } finally { noDepth.forEach((o, i) => { o.visible = vis[i]; }); }
+  };
+}
+/**
+ * Crée à la demande le compositeur de post-traitement : rendu de la scène, bloom, sortie, grain.
+ */
+function ensureComposer() {
+  if (composer) return;
+  const rt = new THREE.WebGLRenderTarget(W, Hh, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(curPR); composer.setSize(W, Hh);
+  composer.addPass(new RenderPass(scene, cam));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(W, Hh), 0.4, 0.6, 1.45); composer.addPass(bloomPass);
+  outPass = new OutputPass(); composer.addPass(outPass);
+  grainPass = new ShaderPass(GrainShader); composer.addPass(grainPass);
+}
+/**
+ * Ajoute au compositeur les passes du niveau Cinéma : occlusion ambiante GTAO et profondeur de champ.
+ */
+function ensureCinema() {
+  if (gtaoPass) return;
+  ensureComposer();
+  gtaoPass = new GTAOPass(scene, cam, Math.floor(W * curPR), Math.floor(Hh * curPR));
+  gtaoPass.updateGtaoMaterial({ radius: 1.7, distanceExponent: 1.3, thickness: 1.2, scale: 1.15, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
+  gtaoPass.blendIntensity = 0.85;
+  guard(gtaoPass); composer.insertPass(gtaoPass, 1);
+  bokehPass = new BokehPass(scene, cam, { focus: camS.dist, aperture: 0.00042, maxblur: 0.0065 });
+  guard(bokehPass); composer.insertPass(bokehPass, 2);
+}
+/**
+ * Applique la densité de pixels de la qualité active au renderer et au compositeur, avec un plafond de 8,5 millions de pixels.
+ */
+function applyRes() {
+  const q = QUAL[qi]; let pr = q.pr(); const px = W * Hh * pr * pr; if (px > 8.5e6) pr *= Math.sqrt(8.5e6 / px);
+  curPR = pr; renderer.setPixelRatio(pr); renderer.setSize(W, Hh, false);
+  if (composer) { composer.setPixelRatio(pr); composer.setSize(W, Hh); }
+  if (bokehPass) bokehPass.uniforms.aspect.value = cam.aspect;
+  if (hl) hl.resize(W, Hh, pr);
+}
+/**
+ * Décale la vue pour laisser de la place au panneau de gauche dans le menu et l'éditeur, ou la remet au centre.
+ */
+function applyViewOffset() { if (game.state === 'menu' && W > 700) cam.setViewOffset(W, Hh, -W * 0.2, 0, W, Hh); else if (game.state === 'edit' && W > 900) cam.setViewOffset(W, Hh, 68, 0, W, Hh); else cam.clearViewOffset(); }
+/**
+ * Adapte le rendu et la caméra à la taille de la zone d'affichage. Appelée à chaque changement de fenêtre.
+ */
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect(); W = Math.max(2, Math.floor(r.width)); Hh = Math.max(2, Math.floor(r.height));
+  cam.aspect = W / Hh; cam.fov = Hh > W ? 34 : 28; applyViewOffset(); cam.updateProjectionMatrix(); applyRes();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+
+const ptrs = new Map(); let tapStart = null, pinch0 = 0, dist0 = 0, moved = false, edDrag = null;
+canvas.addEventListener('contextmenu', (e) => { if (game.state === 'edit') e.preventDefault(); });
+canvas.addEventListener('pointerdown', (e) => {
+  if (game.state === 'atelier') { canvas.setPointerCapture(e.pointerId); viewer.pointer('down', e); return; }
+  if (bench.on) return;
+  if (game.state === 'edit' && e.button === 0 && ptrs.size === 0 && edDrag == null) { edDrag = e.pointerId; canvas.setPointerCapture(e.pointerId); editor.pointer('down', e); return; }
+  canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  hideHint(); camGoto = null;
+  if (ptrs.size === 1) { tapStart = { x: e.clientX, y: e.clientY, t: performance.now() }; moved = false; }
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); dist0 = camS.dist; moved = true; }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (game.state === 'atelier') { viewer.pointer('move', e); return; }
+  if (game.state === 'edit' && edDrag === e.pointerId) { editor.pointer('move', e); return; }
+  if (game.state === 'edit' && edDrag == null && !ptrs.has(e.pointerId)) { editor.pointer('hover', e); return; }
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0 > 0) camS.dist = clamp(dist0 * pinch0 / d, 22, 190); return; }
+  if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 7) moved = true;
+  if (moved && ptrs.size === 1) {
+    const s = 2 * camS.dist * Math.tan(cam.fov * Math.PI / 360) / Hh, sy = s / Math.sin(camS.pitch);
+    const rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw), fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw);
+    camS.tx = clamp(camS.tx - rx * dx * s + fx * dy * sy, -PAN, PAN); camS.tz = clamp(camS.tz - rz * dx * s + fz * dy * sy, -PAN, PAN);
+  }
+});
+/**
+ * Termine un contact de pointeur : fin d'un glisser dans l'éditeur ou de l'atelier, ou tap court qui devient un ordre ou une sélection.
+ * @param {PointerEvent} e évènement de pointeur
+ */
+function endPtr(e) {
+  if (game.state === 'atelier') { viewer.pointer('up', e); return; }
+  if (edDrag === e.pointerId) { edDrag = null; editor.pointer('up', e); return; }
+  const had = ptrs.has(e.pointerId); ptrs.delete(e.pointerId);
+  if (had && ptrs.size === 0 && !moved && tapStart && game.state !== 'edit') onTap(e.clientX, e.clientY);
+  if (ptrs.size === 0) tapStart = null; pinch0 = 0;
+}
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', (e) => { if (edDrag === e.pointerId) { edDrag = null; editor.pointer('cancel', e); return; } ptrs.delete(e.pointerId); moved = true; });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (game.state === 'atelier') { viewer.wheel(e); return; } camS.dist = clamp(camS.dist * (1 + Math.sign(e.deltaY) * 0.08), 22, game.state === 'edit' ? 300 : 190); }, { passive: false });
+const rc = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
+/**
+ * Trouve le point du fond marin visé par un rayon, par pas puis dichotomie.
+ * @param {THREE.Ray} ray rayon issu de la caméra
+ * @returns {THREE.Vector3|null} point au sol, null si le rayon ne touche rien
+ */
+function pickGround(ray) {
+  const o = ray.origin, d = ray.direction; let t0 = 0;
+  for (let t = 1; t < 1000; t += 0.9) {
+    const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+    if (y < H(x, z)) {
+      let a = t0, b = t;
+      for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (o.y + d.y * m < H(o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; }
+      return new THREE.Vector3(o.x + d.x * b, 0, o.z + d.z * b);
+    }
+    t0 = t;
+  }
+  return null;
+}
+let lastTap = null;
+/**
+ * Donne un ordre de marche ou de course à un héros et pose les repères visuels de destination.
+ * @param {number} i index du héros
+ * @param {number} x destination
+ * @param {number} z destination
+ * @param {boolean} run vrai pour courir
+ */
+function orderMove(i, x, z, run) {
+  const h = HEROES[i]; h.target = new THREE.Vector2(x, z); h.run = !!run;
+  h.mkM.color.set(run ? 0xfff2a8 : h.css); h.mk2.visible = !!run;
+  h.mk.position.set(x, H(x, z) + 0.16, z); h.mk.visible = true;
+  ripple.position.set(x, H(x, z) + 0.15, z); rippleT = 0; ripple.material.color.set(run ? 0xfff2a8 : h.css);
+}
+/**
+ * Interprète un clic court : sélection d'un héros, zone d'un garde, téléportation de debug ou ordre de déplacement (double clic pour courir).
+ * @param {number} cx abscisse écran
+ * @param {number} cy ordonnée écran
+ */
+function onTap(cx, cy) {
+  if (game.state !== 'play') return;
+  const r = canvas.getBoundingClientRect(), px = cx - r.left, py = cy - r.top, now = performance.now();
+  let best = -1, bd = 52, eb = null, ebd = 46;
+  HEROES.forEach((h, i) => { if (!h.active) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
+  ENEMIES.forEach((e) => { v3.set(e.g.position.x, e.g.position.y + 0.9, e.g.position.z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < ebd) { ebd = d; eb = e; } });
+  if (best >= 0 && (!eb || bd <= ebd)) { select(best); lastTap = null; return; }
+  if (eb) { toggleZone(eb); lastTap = null; return; }
+  v2.set((px / W) * 2 - 1, -(py / Hh) * 2 + 1); rc.setFromCamera(v2, cam);
+  const hit = pickGround(rc.ray);
+  if (hit) {
+    if (game.tp) { teleport(selected, clamp(hit.x, -HALF, HALF), clamp(hit.z, -HALF, HALF)); return; }
+    if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
+    const x = clamp(hit.x, -HALF, HALF), z = clamp(hit.z, -HALF, HALF), dbl = !!lastTap && now - lastTap.t < 360 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 30;
+    orderMove(selected, x, z, dbl); lastTap = { t: now, x: cx, y: cy };
+  }
+}
+/**
+ * Une zone de vision se dessine si l'utilisateur l'a demandée (clic, touche V) ou si l'éditeur est ouvert.
+ * @param {{ zoneOn: boolean }} e garde ou PNJ neutre
+ * @returns {boolean}
+ */
+function zoneShown(e) { return e.zoneOn || game.state === 'edit'; }
+/**
+ * Affiche ou masque la zone de vision d'un seul garde (clic sur le garde).
+ * @param {any} e garde visé
+ */
+function toggleZone(e) {
+  e.zoneOn = !e.zoneOn; audio.play('zone');
+  toast(e.d.label + (e.lv != null ? ' (niveau ' + e.lv + ')' : '') + ' : zone ' + (e.zoneOn ? 'affichée' : 'masquée'), true);
+}
+/**
+ * Affiche ou masque d'un coup toutes les zones, gardes et PNJ neutres. Utilisée aussi par le debug.
+ * @param {boolean} on état voulu
+ */
+function setAllZones(on) { ENEMIES.forEach((x) => { x.zoneOn = on; }); NPCS.forEach((x) => { x.zoneOn = on; }); }
+/**
+ * Active ou coupe les contours lumineux des PNJ (touche H).
+ * @param {boolean} [on] état voulu ; sans argument, bascule
+ */
+function toggleHighlight(on = !game.hl) {
+  game.hl = on;
+  if (on && !hl) hl = createHighlight({ renderer, scene, cam });
+  audio.play('zone'); toast('Contours des PNJ : ' + (on ? 'affichés' : 'masqués'), true);
+}
+/**
+ * Bascule l'affichage de toutes les zones (touche V) et annonce le nouvel état.
+ */
+function toggleAllZones() { const on = !ENEMIES.some((x) => x.zoneOn) && !NPCS.some((x) => x.zoneOn); setAllZones(on); audio.play('zone'); toast('Zones de détection : ' + (on ? 'toutes affichées' : 'toutes masquées'), true); }
+/**
+ * Fait monter un héros d'un niveau d'altitude, dans la limite de son maximum, et lance le minuteur de redescente.
+ * @param {number} i index du héros
+ */
+function climb(i) {
+  const h = HEROES[i];
+  if (!h.active || game.state !== 'play') return;
+  if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
+  const r = climbRule(h.lvl, h.lvMax); h.lvT = HOVER_T;
+  if (r.atMax) { toast(h.name + ' : niveau maximum (' + h.lvMax + ')', true); audio.play('denied'); return; }
+  h.lvl = r.lvl; audio.play('climb');
+}
+/**
+ * Fait redescendre un héros d'un niveau d'altitude.
+ * @param {number} i index du héros
+ */
+function dive(i) {
+  const h = HEROES[i];
+  if (!h.active || game.state !== 'play') return;
+  if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
+  if (h.lvl > 0) { h.lvl = 0; h.lvT = 0; audio.play('dive'); }
+}
+/**
+ * Place un héros directement à un endroit (outil de debug).
+ * @param {number} i index du héros
+ * @param {number} x destination
+ * @param {number} z destination
+ */
+function teleport(i, x, z) { const h = HEROES[i]; h.pos.set(x, z); h.target = null; h.mk.visible = false; game.tp = false; dbg.disarm(); toast(h.name + ' téléporté', true); }
+let speedIdx = 1;
+/**
+ * Règle la vitesse du jeu : 0 pause, 1 à 3 vitesses normales.
+ * @param {number} i index de vitesse
+ */
+function setSpeed(i) {
+  speedIdx = i;
+  document.querySelectorAll('#speed .tb').forEach((b) => b.classList.toggle('on', +/** @type {HTMLElement} */ (b).dataset.s === i));
+  $('#pauseTag').classList.toggle('on', i === 0 && game.state === 'play');
+}
+/**
+ * Multiplie la distance de la caméra, bornée par le mode courant.
+ * @param {number} f facteur, inférieur à 1 pour zoomer
+ */
+function zoomBy(f) { camS.dist = clamp(camS.dist * f, 22, game.state === 'edit' ? 300 : 190); camGoto = null; hideHint(); }
+/**
+ * Sélectionne un héros et recentre la caméra sur lui.
+ * @param {number} k index du héros
+ */
+function pickHero(k) { if (!HEROES[k] || !HEROES[k].active) return; hideHint(); select(k); camGoto = { x: HEROES[k].pos.x, z: HEROES[k].pos.y }; }
+/**
+ * Sélectionne le héros actif suivant (touche Tab).
+ */
+function nextHero() { for (let k = 1; k <= HEROES.length; k++) { const j = (selected + k) % HEROES.length; if (HEROES[j].active) { pickHero(j); return; } } }
+/**
+ * Coupe ou rétablit le son et enregistre le réglage (touche M).
+ */
+function toggleMute() { const m = audio.toggleMute(); opts.muted = m; store.set('opts', opts); toast(m ? 'Son coupé' : 'Son activé', true); }
+window.addEventListener('keydown', (e) => {
+  if (ui.capturing) return;
+  if (game.state === 'edit' && !bench.on && !$('#rep').classList.contains('on')) { audio.unlock(); if (editor.key(e)) e.preventDefault(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || bench.on || $('#rep').classList.contains('on')) return;
+  audio.unlock();
+  if (e.code === 'Escape') { e.preventDefault(); ui.escape(); return; }
+  const act = matchAction(keymap, e); if (!act) return;
+  if (act === 'mute') { e.preventDefault(); if (!e.repeat) toggleMute(); return; }
+  if (game.state !== 'play') return;
+  e.preventDefault(); const rep = e.repeat;
+  switch (act) {
+    case 'climb': if (!rep) climb(selected); hideHint(); break;
+    case 'dive': if (!rep) dive(selected); hideHint(); break;
+    case 'pause': setSpeed(0); break;
+    case 'speed1': setSpeed(1); break;
+    case 'speed2': setSpeed(2); break;
+    case 'speed3': setSpeed(3); break;
+    case 'zoomOut': zoomBy(1.1); break;
+    case 'zoomIn': zoomBy(1 / 1.1); break;
+    case 'zones': if (!rep) toggleAllZones(); break;
+    case 'highlight': if (!rep) toggleHighlight(); break;
+    case 'nextHero': if (!rep) nextHero(); break;
+    case 'hero1': case 'hero2': case 'hero3': case 'hero4': if (!rep) pickHero(+act.slice(4) - 1); break;
+    case 'debug': if (!rep) dbg.toggle(); break;
+    default: break;
+  }
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'Space' && game.state === 'play') e.preventDefault(); });
+window.addEventListener('pointerdown', () => audio.unlock(), true);
+document.addEventListener('click', (e) => { const t = /** @type {HTMLElement} */ (e.target), b = /** @type {HTMLButtonElement|null} */ (t.closest && t.closest('button')); if (b) { b.blur(); if (!b.disabled) audio.play('click'); } });
+
+
+/* ---------- choix du niveau, éditeur, fichiers */
+let loadedKey = 'recif';
+/**
+ * Clé qui identifie le niveau choisi (nom ou graine de génération), pour savoir s'il faut le recharger.
+ * @param {any} sel choix courant : { level, gen }
+ * @returns {string}
+ */
+const levelKey = (sel) => (sel.level === 'gen' ? 'gen:' + JSON.stringify(sel.gen) : sel.level);
+/**
+ * Obtient le niveau correspondant au choix : niveau par défaut, niveau généré ou niveau enregistré.
+ * @param {any} sel choix courant
+ * @returns {any} niveau normalisé
+ */
+function levelFor(sel) {
+  if (sel.level === 'gen') return generateLevel(sel.gen.seed, sel.gen);
+  if (sel.level.startsWith('slot:')) { const e = getSavedLevel(sel.level.slice(5)); if (e) return e.data; sel.level = 'recif'; store.set('sel', sel); }
+  return defaultLevel();
+}
+/**
+ * Charge le niveau choisi s'il n'est pas déjà celui de la scène.
+ * @returns {boolean} vrai si un chargement a eu lieu
+ */
+function ensureLevel() { const k = levelKey(game.sel); if (k === loadedKey) return false; loadLevel(levelFor(game.sel)); loadedKey = k; return true; }
+/**
+ * Propose un texte en téléchargement sous un nom de fichier (export de niveau).
+ * @param {string} name nom du fichier
+ * @param {string|Blob} text contenu, texte ou fichier binaire
+ * @param {string} [mime] type du texte, JSON par défaut
+ * @returns {boolean} faux si le navigateur refuse le téléchargement
+ */
+function download(name, text, mime = 'application/json') {
+  try {
+    const url = URL.createObjectURL(text instanceof Blob ? text : new Blob([text], { type: mime })), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); return true;
+  } catch (e) { return false; }
+}
+/**
+ * Transforme un nom en nom de fichier : minuscules, sans accents, tirets.
+ * @param {string} n nom libre
+ * @returns {string}
+ */
+const slug = (n) => String(n || 'niveau').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'niveau';
+/**
+ * Lit un fichier de niveaux (un niveau ou un lot), les enregistre dans les niveaux de l'utilisateur, choisit le premier et le charge.
+ * @param {string} text contenu du fichier
+ * @returns {{ok:boolean,error?:string,id?:string,name?:string,count?:number,dup?:number,skipped?:number,errors?:number}} résultat (niveau choisi, nombre enregistré, déjà présent et ignoré), avec message d'erreur si le fichier est invalide
+ */
+function importLevelText(text) {
+  const r = parseLevels(text); if (r.error) return { ok: false, error: r.error };
+  let first = null, saved = 0, dup = 0, err = '';
+  for (const lv of r.levels) {
+    const twin = listLevels().find((e) => sameLevel(e.data, lv));
+    if (twin) { dup++; if (!first) first = { id: twin.id, level: lv }; continue; }
+    const sv = saveLevel(lv); if (!sv.ok) { err = sv.error || ''; break; } saved++; if (!first) first = { id: sv.id, level: lv };
+  }
+  if (!first) return { ok: false, error: err || 'Aucun niveau enregistré.' };
+  game.sel.level = 'slot:' + first.id; store.set('sel', game.sel); ensureLevel();
+  return { ok: true, id: first.id, name: first.level.name, count: saved, dup, skipped: r.skipped + (r.levels.length - saved - dup), errors: validateLevel(first.level).errors };
+}
+/**
+ * Exporte un niveau enregistré en fichier JSON.
+ * @param {string} id identifiant du niveau enregistré
+ * @returns {boolean} faux si le niveau n'existe pas
+ */
+function exportSaved(id) { const e = getSavedLevel(id); if (!e) return false; return download('niveau-' + slug(e.name) + '.json', JSON.stringify(e.data, null, 1)); }
+/**
+ * Exporte toutes les cartes en un seul fichier : celles enregistrées dans le navigateur, avec l'état en cours d'édition à la place de la version enregistrée.
+ * @param {any} cur niveau ouvert dans l'éditeur (modifications non enregistrées comprises)
+ * @param {string|null} slotId emplacement du niveau ouvert, ou null s'il n'est pas enregistré
+ * @returns {number} nombre de cartes exportées, 0 si le navigateur refuse
+ */
+function exportAll(cur, slotId) {
+  const saved = listLevels().map((e) => (e.id === slotId ? normalizeLevel(cur) : e.data));
+  if (!saved.some((d) => sameLevel(d, cur))) saved.push(normalizeLevel(cur));
+  return download('cartes-bas-fonds.json', serializeBundle(saved)) ? saved.length : 0;
+}
+/**
+ * Exporte toutes les cartes enregistrées dans le navigateur en un seul fichier (depuis l'écran de sélection).
+ * @returns {number} nombre de cartes exportées, 0 s'il n'y en a pas ou si le navigateur refuse
+ */
+function exportSavedAll() {
+  const l = listLevels(); if (!l.length) return 0;
+  return download('cartes-bas-fonds.json', serializeBundle(l.map((e) => e.data))) ? l.length : 0;
+}
+/**
+ * Exporte le plan de la carte ouverte dans l'éditeur en image PNG : relief vu du dessus, parcours des gardes, départ, objectif, légende.
+ * @param {any} L niveau ouvert dans l'éditeur
+ * @returns {Promise<boolean>} faux si l'image ne peut pas être produite ou téléchargée
+ */
+async function exportPlan(L) {
+  try {
+    const side = 1024, { w, h } = planSize(side), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); if (!g) return false;
+    drawPlan(g, side, normalizeLevel(L), miniBase);
+    const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+    return blob ? download('plan-' + slug(L.name) + '.png', blob) : false;
+  } catch (e) { return false; }
+}
+/**
+ * Fabrique un niveau vide prêt à éditer.
+ * @returns {any}
+ */
+function blankLevel() {
+  const L = emptyLevel('Niveau vide'); L.seed = 1 + Math.floor(Math.random() * 99999); L.half = 90;
+  L.start = { x: -64, z: 56 }; L.objective = { x: 60, z: -56 }; L.terrain.ox = Math.round(Math.random() * 400 - 200); L.terrain.oz = Math.round(Math.random() * 400 - 200);
+  return normalizeLevel(L);
+}
+const editor = createEditor({
+  scene, canvas, camS, getH: () => H, getLevel: () => LV, game,
+  ground: (cx, cy) => { const r = canvas.getBoundingClientRect(); v2.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); rc.setFromCamera(v2, cam); const hit = pickGround(rc.ray); return hit ? { x: hit.x, z: hit.z } : null; },
+  rebuild: (L, o = {}) => { loadLevel(L, { keepCam: !!o.keepCam }); loadedKey = 'editor'; if (!o.keepCam && game.state === 'edit') { camS.dist = 88; camS.pitch = 1.05; } },
+  pan: (f, r) => { const k = camS.dist * 0.035, fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw); camS.tx = clamp(camS.tx + (fx * f + rx * r) * k, -PAN, PAN); camS.tz = clamp(camS.tz + (fz * f + rz * r) * k, -PAN, PAN); camGoto = null; },
+  rotate: (d) => { camS.yawT += d * Math.PI / 2; }, zoom: (f) => zoomBy(f), focus: (x, z) => { camGoto = { x, z }; },
+  toast, audio, download, slug, blank: () => blankLevel(), exportAll, exportPlan,
+  test: (L) => testFromEditor(L), exit: () => closeEditor(), validate: validateLevel,
+  save: saveLevel, list: listLevels, remove: deleteLevel, get: getSavedLevel, importText: importLevelText,
+  enemyInfo: (k) => ENEMY_DEF[k] && { range: ENEMY_DEF[k].range, fov: ENEMY_DEF[k].fov, sph: ENEMY_DEF[k].sph, label: ENEMY_DEF[k].label },
+});
+/**
+ * Ouvre l'éditeur sur un niveau vide ou sur une copie du niveau choisi (un niveau enregistré s'édite en place).
+ * @param {string} mode 'blank' pour un niveau vide, toute autre valeur pour copier le niveau choisi
+ */
+function openEditor(mode) {
+  let L, slotId = null;
+  if (mode === 'blank') L = blankLevel();
+  else {
+    L = cloneLevel(levelFor(game.sel));
+    if (game.sel.level.startsWith('slot:')) slotId = game.sel.level.slice(5);
+    else L.name = game.sel.level === 'gen' ? 'Carte ' + (L.gen ? L.gen.seed : '') : 'Copie du Grand récif';
+    delete L.gen;
+  }
+  game.fromEditor = false; HEROES.forEach((h) => { h.active = true; });
+  setState('edit', null); setSpeed(1);
+  editor.open(L, { slotId });
+}
+/**
+ * Referme l'éditeur et revient au menu ; le niveau choisi sera rechargé au prochain besoin.
+ */
+function closeEditor() { loadedKey = 'editor'; toMenu(); }
+/**
+ * Lance une partie d'essai sur le niveau en cours d'édition.
+ * @param {any} L niveau en cours d'édition
+ */
+function testFromEditor(L) {
+  const rep = validateLevel(L);
+  if (!rep.ok) { toast(rep.errors + ' erreur' + (rep.errors > 1 ? 's' : '') + ' à corriger avant le test', false); audio.play('denied'); return false; }
+  game.fromEditor = true; editor.pause();
+  return startMission();
+}
+/**
+ * Revient à l'éditeur depuis une partie d'essai.
+ */
+function backToEditor() {
+  game.fromEditor = false; HEROES.forEach((h) => { h.active = true; });
+  setState('edit', null); setSpeed(1); editor.resume();
+}
+
+/* ------------------------------------------------------------ interface */
+/** Atelier des personnages : visionneuse sur fond noir (viewer.js). */
+const viewer = createViewer({ renderer, refreshLod: () => { curLod = -1; applyLod(QUAL[qi].lod); } });
+let atelierPrevQ = -1;
+/** Actions de l'atelier appelées par l'interface (ui.js). */
+const atelier = {
+  open() { if (game.state !== 'menu') return; atelierPrevQ = qi; viewer.select(viewer.state().key); setState('atelier', 'atelier'); },
+  close() { viewer.close(); if (atelierPrevQ >= 0 && atelierPrevQ !== qi) setQ(atelierPrevQ); atelierPrevQ = -1; setState('menu', 'menu'); },
+  select: (k) => viewer.select(k), anim: (id) => viewer.setAnim(id), prey: (k) => viewer.setPrey(k), spin: (on) => viewer.setSpin(on), pause: (on) => viewer.setPaused(on), seek: (p) => viewer.seek(p),
+  quality: () => qi, setQuality: (i) => { if (i >= 0 && i < NQ) setQ(i); },
+  state: () => viewer.state(), measure: () => viewer.measure(),
+};
+const ui = createUI({
+  game, HEROES, QUAL, opts, audio, atelier,
+  keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
+  nq: () => NQ, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
+  start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
+  saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k),
+  levelChanged: () => { ensureLevel(); }, previewCanvas: () => miniBase, levelGeom: () => levelGeom(),
+  saved: { list: () => listLevels(), remove: (id) => deleteLevel(id), importText: (t) => importLevelText(t), exportOne: (id) => exportSaved(id), exportAll: () => exportSavedAll() },
+  openEditor: (m) => openEditor(m), backToEditor: () => backToEditor(),
+});
+ui.buildHeroBar();
+/**
+ * Sélectionne un héros comme héros actif : anneau, puce de la barre des héros.
+ * @param {number} i index du héros
+ */
+function select(i) { if (!HEROES[i].active) return; selected = i; ui.setSelected(i); selRing.material.color.set(HEROES[i].css); }
+select(0);
+$('#rotL').addEventListener('click', () => { camS.yawT += Math.PI / 2; hideHint(); });
+$('#rotR').addEventListener('click', () => { camS.yawT -= Math.PI / 2; hideHint(); });
+document.querySelectorAll('#speed .tb').forEach((b) => b.addEventListener('click', () => { if (!bench.on && game.state === 'play') setSpeed(+/** @type {HTMLElement} */ (b).dataset.s); }));
+setSpeed(1);
+$('#qBtn').addEventListener('click', () => { if (!bench.on) ui.toggleQuality(); });
+$('#menuBtn').addEventListener('click', () => pause());
+$('#dbgBtn').addEventListener('click', () => dbg.toggle());
+
+// mini-carte
+const mini = /** @type {HTMLCanvasElement} */ ($('#mini')), MS = 160; mini.width = mini.height = MS; const mctx = mini.getContext('2d');
+const miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = MS;
+/**
+ * Dessine le fond de la mini carte : couleurs du relief vu de dessus. Refait à chaque niveau chargé.
+ */
+function buildMiniBase() {
+  const g = miniBase.getContext('2d'), im = g.createImageData(MS, MS), c = new THREE.Color();
+  for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
+    const x = ((i + 0.5) / MS * 2 - 1) * MW, z = ((j + 0.5) / MS * 2 - 1) * MW, h = H(x, z), sl = Math.hypot(H(x + 1, z) - H(x - 1, z), H(x, z + 1) - H(x, z - 1)) / 2;
+    groundColor(x, z, h, sl, c);
+    const wall = smooth(HALF - 3, HALF + 5, Math.max(Math.abs(x), Math.abs(z))), hx = c.getHex(), k = (0.9 - 0.45 * wall) * (0.92 + 0.05 * clamp(h, -2, 3));
+    const o = (j * MS + i) * 4; im.data[o] = ((hx >> 16) & 255) * k; im.data[o + 1] = ((hx >> 8) & 255) * k; im.data[o + 2] = (hx & 255) * k * 1.05; im.data[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+}
+/**
+ * Convertit une position du monde en position sur la mini carte.
+ * @param {number} x position
+ * @param {number} z position
+ * @returns {number[]} pixel [x, y]
+ */
+const P = (x, z) => [(x / MW * 0.5 + 0.5) * MS, (z / MW * 0.5 + 0.5) * MS];
+/**
+ * Redessine la mini carte : fond, héros, gardes, sonars, épave, cadre de la vue. Appelée toutes les quatre images.
+ */
+function drawMini() {
+  mctx.drawImage(miniBase, 0, 0);
+  const tn = Math.tan(cam.fov * Math.PI / 360), hw = camS.dist * tn * cam.aspect, hd = camS.dist * tn / Math.sin(camS.pitch), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw), fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw);
+  mctx.strokeStyle = 'rgba(255,255,255,0.9)'; mctx.lineWidth = 1.5; mctx.beginPath();
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => { const [px, py] = P(camS.tx + rx * hw * a * 0.9 + fx * hd * b * 0.9, camS.tz + rz * hw * a * 0.9 + fz * hd * b * 0.9); if (k) mctx.lineTo(px, py); else mctx.moveTo(px, py); });
+  mctx.closePath(); mctx.stroke();
+  const [ox, oy] = P(wreckPos.x, wreckPos.z); mctx.fillStyle = '#ffd25a'; mctx.beginPath(); mctx.moveTo(ox, oy - 6); mctx.lineTo(ox + 5, oy); mctx.lineTo(ox, oy + 6); mctx.lineTo(ox - 5, oy); mctx.closePath(); mctx.fill(); mctx.strokeStyle = '#4a3200'; mctx.lineWidth = 1; mctx.stroke();
+  ENEMIES.forEach((e) => { const [px, py] = P(e.x, e.z); mctx.fillStyle = e.alert > 0 ? '#ff3a30' : colorOf(e.kind); mctx.beginPath(); mctx.arc(px, py, 3.2, 0, TAU); mctx.fill(); mctx.strokeStyle = 'rgba(0,0,0,0.6)'; mctx.lineWidth = 1; mctx.stroke(); });
+  HEROES.forEach((h, i) => { if (!h.active) return; const [px, py] = P(h.pos.x, h.pos.y); mctx.fillStyle = h.css; mctx.beginPath(); mctx.arc(px, py, i === selected ? 4.6 : 3.4, 0, TAU); mctx.fill(); mctx.strokeStyle = i === selected ? '#fff' : 'rgba(0,0,0,0.7)'; mctx.lineWidth = i === selected ? 2 : 1; mctx.stroke(); });
+}
+let miniDown = false;
+/**
+ * Recentre la caméra sur le point cliqué de la mini carte.
+ * @param {PointerEvent} e évènement de pointeur
+ */
+const miniGo = (e) => { const r = mini.getBoundingClientRect(); camS.tx = clamp(((e.clientX - r.left) / r.width * 2 - 1) * MW, -PAN, PAN); camS.tz = clamp(((e.clientY - r.top) / r.height * 2 - 1) * MW, -PAN, PAN); camGoto = null; };
+mini.addEventListener('pointerdown', (e) => { if (bench.on) return; miniDown = true; mini.setPointerCapture(e.pointerId); hideHint(); miniGo(e); });
+mini.addEventListener('pointermove', (e) => { if (miniDown) miniGo(e); });
+mini.addEventListener('pointerup', () => { miniDown = false; }); mini.addEventListener('pointercancel', () => { miniDown = false; });
+
+const fpsBuf = []; let lastInfo = { calls: 0, triangles: 0 };
+/**
+ * Change le niveau de détail des formes : créatures, décor, matériaux lisses ou facettés. Sans effet si le niveau est déjà appliqué.
+ * @param {number} l niveau de détail de 0 à 2
+ */
+function applyLod(l) {
+  if (l === curLod) return; curLod = l;
+  applyCreatureLod(l);
+  smoothMats.forEach((m) => { m.flatShading = l === 0; m.needsUpdate = true; });
+  lodDecor.forEach(([m, gs]) => { m.geometry = gs[l]; });
+}
+/**
+ * Applique un niveau de qualité : résolution, détail, textures, ombres, brouillard, instances, lumières, post-traitement. Appelée par le menu, le banc d'essai et l'atelier.
+ * @param {number} i index dans le tableau QUAL
+ */
+function setQ(i) {
+  qi = clamp(i, 0, NQ - 1); const q = QUAL[qi];
+  try { if (q.post) ensureComposer(); if (q.post > 1) ensureCinema(); } catch (e) { NQ = qi; return setQ(Math.max(0, qi - 1)); }
+  applyRes();
+  uCaus.value = q.caus; uTQ.value = q.tex;
+  snow.geometry.setDrawRange(0, q.snow); plankton.geometry.setDrawRange(0, q.plank);
+  qualityMeshes.forEach((m) => { const u = m.userData, on = qi >= u.minQ; m.count = on ? Math.min(u.N, Math.max(u.fish ? 1 : 0, Math.round(u.base * (u.fish ? q.fish : q.inst)))) : 0; m.visible = on; });
+  shafts.forEach((m) => { m.visible = qi >= m.userData.minQ; });
+  applyLod(q.lod); setTerrain(q.terr);
+  if (q.shadow !== curShadow) {
+    curShadow = q.shadow; sun.castShadow = q.shadow > 0;
+    if (q.shadow > 0) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  }
+  blobMat.opacity = q.shadow ? 0.4 : 1; bigShadowMat.opacity = q.shadow ? 0.32 : 0.55;
+  sun.intensity = q.sunI; hemi.intensity = q.hemiI;
+  lureLights.forEach((l) => { l.visible = !!q.lights; }); chestLight.visible = !!q.lights;
+  mantas.forEach((m) => { m.g.visible = q.extra >= m.minExtra; m.shadow.visible = m.g.visible; }); minis.forEach((m) => { m.g.visible = q.extra >= m.minExtra; });
+  NPCS.forEach((n) => { const on = qi >= n.minQ; n.g.visible = on; if (n.shadow) n.shadow.visible = on; });
+  if (bloomPass) { bloomPass.enabled = !!q.post; bloomPass.strength = q.bloom || 0; }
+  if (gtaoPass) gtaoPass.enabled = q.post > 1; if (bokehPass) bokehPass.enabled = q.post > 1;
+  if (grainPass) grainPass.enabled = q.post > 1;
+  ui.updateQualityLabel();
+  fpsBuf.length = 0;
+}
+let hintShown = true;
+/**
+ * Masque l'aide de départ.
+ */
+function hideHint() { if (hintShown) { hintShown = false; $('#hint').classList.add('off'); } }
+let hintTimer = setTimeout(hideHint, 16000);
+let toastT = 0;
+/**
+ * Affiche un message bref en bas de l'écran.
+ * @param {string} msg texte
+ * @param {boolean} [info] vrai pour un style d'information
+ */
+function toast(msg, info) { const t = $('#toast'); t.textContent = msg; t.classList.toggle('info', !!info); t.classList.add('on'); toastT = info ? 1.8 : 2.2; }
+/**
+ * Affiche l'aide de départ avec les touches actuelles.
+ */
+function showHint() { hintShown = !!opts.hint; $('#hint').classList.toggle('off', !opts.hint); ui.refreshHint(); clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 16000); }
+
+/* ------------------------------------------------------------ état du jeu, mission, difficulté */
+const isLive = () => game.state === 'play' && !bench.on;
+/**
+ * Change l'état du jeu (menu, play, paused, end, edit, atelier), le décalage de vue et l'écran affiché.
+ * @param {string} st nouvel état
+ * @param {string|null} screen écran d'interface à afficher
+ */
+function setState(st, screen) {
+  const prev = game.state; game.state = st; game.screen = screen ?? null;
+  document.body.dataset.state = st; editor.active(st === 'edit');
+  if (st === 'menu' && prev !== 'menu') enterMenuCam();
+  applyViewOffset(); cam.updateProjectionMatrix();
+  if (st !== 'play') { ptrs.clear(); tapStart = null; game.tp = false; dbg.disarm(); }
+  $('#pauseTag').classList.toggle('on', st === 'play' && speedIdx === 0);
+  ui.show(game.screen);
+}
+/**
+ * Place la caméra pour le décor du menu.
+ */
+function enterMenuCam() { camS.tx = SPAWN.x + 6; camS.tz = SPAWN.z - 6; camS.dist = 38; camS.pitch = 0.5; camGoto = null; }
+/**
+ * Applique une difficulté : multiplie la portée de vision des gardes et recalcule leurs sphères.
+ * @param {string} name 'facile', 'normal' ou 'difficile' (clé de DIFFICULTY)
+ */
+function applyDifficulty(name) {
+  const v = (DIFFICULTY[name] || DIFFICULTY.normal).vision; game.vision = v;
+  ENEMIES.forEach((e) => {
+    if (e.kind === 'meduse') return;
+    if (e.fan) { e.fan.range = e.d.range * v; if (e.fan2) e.fan2.range = e.fan.range; }
+    if (e.zone) { const rad = sphereRadius(e.base, e.lv, v); e.zone.setRad(rad, groundReach(rad, e.lv)); }
+  });
+}
+/**
+ * Remet la mission à zéro : héros au départ, minuteurs, compteurs, alertes, caméra.
+ * @param {boolean} [keepCam] vrai pour ne pas toucher à la caméra
+ */
+function resetMission(keepCam) {
+  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; });
+  removeSpawned();
+  ENEMIES.forEach((e) => {
+    e.alert = 0; e.fs = undefined; if (e.kind === 'meduse') return;
+    const p = e.patrol; p.i = 0; p.wait = 0; p.t = 0; e.x = p.pts[0][0]; e.z = p.pts[0][1]; e.heading = e.h0; e.yaw = e.h0; e.scan = 0; e.mv = 0;
+  });
+  game.time = 0; game.alerts = 0; game.maxLvl = 0; game.ended = false; game.god = false; game.tp = false;
+  const f = HEROES.findIndex((h) => h.active); select(f < 0 ? 0 : f);
+  if (!keepCam) { camS.tx = SPAWN.x + 4; camS.tz = SPAWN.z - 4; camS.yaw = camS.yawT = Math.PI / 4; camS.pitch = 0.95; camS.dist = coarse ? 50 : 42; camGoto = null; }
+  ui.clearLog(); ui.refreshHeroBar();
+}
+/**
+ * Lance une partie sur le niveau choisi et passe à l'état play.
+ * @returns {boolean}
+ */
+function startMission() {
+  if (!game.fromEditor) ensureLevel();
+  const rep = validateLevel(LV);
+  if (!rep.ok) { ui.notice('Ce niveau a ' + rep.errors + ' erreur' + (rep.errors > 1 ? 's' : '') + ' : ' + rep.issues.find((i) => i.sev === 'error').msg + (game.fromEditor ? '' : ' Ouvrez-le dans l\'éditeur pour le corriger.')); audio.play('denied'); return false; }
+  const sel = game.sel; game.diff = sel.diff; applyDifficulty(sel.diff);
+  HEROES.forEach((h, i) => { h.active = !!sel.heroes[i]; });
+  if (!HEROES.some((h) => h.active)) HEROES[0].active = true;
+  resetMission(); setSpeed(1); setState('play', null); showHint(); audio.unlock(); return true;
+}
+/**
+ * Met la partie en pause et affiche le menu de pause.
+ */
+function pause() { if (game.state === 'play') setState('paused', 'pause'); }
+/**
+ * Reprend la partie depuis la pause.
+ */
+function resume() { if (game.state === 'paused') setState('play', null); }
+/**
+ * Reprend la partie après la fin de mission.
+ */
+function continuePlay() { setState('play', null); }
+/**
+ * Revient au menu titre, en réinitialisant la mission.
+ */
+function toMenu() { game.fromEditor = false; HEROES.forEach((h) => { h.active = true; }); ensureLevel(); resetMission(); applyDifficulty('normal'); setSpeed(1); setState('menu', 'menu'); }
+/**
+ * Termine la mission quand un héros atteint l'épave : son, écran de fin avec les statistiques.
+ * @param {any} h héros arrivé
+ */
+function endMission(h) {
+  game.ended = true; audio.play('win');
+  ui.renderEnd({ time: game.time, alerts: game.alerts, heroes: HEROES.filter((x) => x.active).length, maxLvl: game.maxLvl, diff: game.diff, by: h.name });
+  setState('end', 'end');
+}
+/**
+ * Enregistre une détection : compteur d'alertes, journal, son.
+ * @param {string} msg texte du journal
+ */
+function detected(msg) { game.alerts++; ui.log(msg, 'alert'); audio.play('alert'); }
+/**
+ * Résumé du niveau courant pour l'écran de sélection : nombre de gardes, zones, objets, erreurs et avertissements de validation.
+ * @returns {any}
+ */
+function levelInfo() {
+  const l = ENEMIES.filter((e) => !e.spawned), v = validateLevel(LV);
+  return { name: LV.name, half: LV.half, guards: l.length, cones: l.filter((e) => e.fan).length, spheres: l.filter((e) => e.zone).length, sonars: l.filter((e) => e.kind === 'meduse').length, objects: LV.objects.length, errors: v.errors, warns: v.warns, issues: v.issues, distance: v.stats.distance, gen: LV.gen || null };
+}
+/**
+ * Positions utiles du niveau courant pour l'aperçu de l'écran de sélection : départ, objectif, gardes.
+ * @returns {any}
+ */
+function levelGeom() { return { mw: MW, start: { x: SPAWN.x, z: SPAWN.z }, goal: { x: wreckPos.x, z: wreckPos.z }, enemies: ENEMIES.map((e) => ({ x: e.x, z: e.z, kind: e.kind })) }; }
+/**
+ * Passe en plein écran ou en sort, avec un message si le navigateur refuse.
+ */
+function toggleFullscreen() {
+  try {
+    const d = document;
+    if (d.fullscreenElement) { d.exitFullscreen(); return; }
+    const r = d.documentElement.requestFullscreen ? d.documentElement.requestFullscreen() : null;
+    if (r && r.catch) r.catch(() => ui.menuNote('Plein écran refusé par le navigateur.'));
+    else if (!r) ui.menuNote('Plein écran indisponible ici.');
+  } catch (e) { ui.menuNote('Plein écran indisponible ici.'); }
+}
+/* vérification d'un garde sur un héros : même règle pour le jeu et pour les tests (rules.js) */
+/**
+ * Dit si un garde voit un héros, avec la même règle que les tests (rules.js) : cône aux niveaux 0 et 1, sphère aux niveaux 2 à 4.
+ * Renvoie faux si le héros est inactif ou si le mode dieu est actif.
+ * @param {any} e garde (position, cap, niveau, éventail ou zone)
+ * @param {any} h héros
+ * @param {number} wy altitude du garde dans le monde, en mètres
+ * @returns {boolean}
+ */
+function seesHero(e, h, wy) {
+  if (!h.active || game.god) return false;
+  const hero = { camo: h.camo, alt: h.alt, x: h.pos.x, y: h.g.position.y, z: h.pos.y };
+  if (e.lv <= 1) return enemySees({ lv: e.lv, ax: e.x + Math.sin(e.yaw) * e.d.ahead, az: e.z + Math.cos(e.yaw) * e.d.ahead, yaw: e.yaw, range: e.fan.range, fov: e.fan.fov }, hero);
+  return enemySees({ lv: e.lv, cx: e.x, cy: wy, cz: e.z, rad: e.zone.rad }, hero);
+}
+/**
+ * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle).
+ * @param {any} e garde à retirer
+ */
+function removeEnemy(e) {
+  const i = ENEMIES.indexOf(e); if (i >= 0) ENEMIES.splice(i, 1);
+  const bi = blobs.indexOf(e.shadow); if (bi >= 0) blobs.splice(bi, 1);
+  [e.g, e.shadow, e.badge, e.drop, e.ring, e.pulse, e.fan && e.fan.m, e.fan2 && e.fan2.m, e.zone && e.zone.shell, e.zone && e.zone.wire, e.zone && e.zone.ring].forEach((o) => {
+    if (!o) return; scene.remove(o);
+    if (o !== e.g && o !== e.shadow) { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map && o === e.badge) { /* texture partagée */ } o.material.dispose(); } }
+  });
+  dropCreature(e.c); noDepth = null;
+}
+/**
+ * Crée un garde à la volée, sans passer par le niveau (outil de debug et scénarios de test).
+ * @param {string} kind espèce
+ * @param {number} level niveau d'altitude
+ * @param {number} x position
+ * @param {number} z position
+ * @param {number} heading cap
+ * @param {any} [o] options
+ * @returns {any} le garde créé
+ */
+function spawnGuard(kind, level, x, z, heading, o = {}) { const e = addEnemy(kind, [[x, z]], heading, { level, spawned: true, amp: o.amp ?? 0.05 }); e.yaw = heading; noDepth = null; return e; }
+
+/**
+ * Attaque en cours (outil de debug) : un garde posé devant un héros le dévore pour la vue, sans effet sur la partie.
+ * @type {null | { e: any, h: any, t: number, stage: THREE.Vector3, scale0: number }}
+ */
+let eat = null;
+/**
+ * Lance une attaque de démonstration : pose un garde de l'espèce demandée face au héros sélectionné, qui se tourne vers lui, puis le garde le dévore.
+ * Le garde posé ne détecte personne et disparaît à la fin ; le héros réapparaît à sa place. Aucun effet sur les alertes ni sur la mission.
+ * @param {string} kind espèce du garde (baudroie, requin, homard, globe, baleine)
+ * @param {number} level niveau d'altitude du garde (la baleine reste au niveau 4)
+ * @returns {boolean} faux si aucun héros actif ou si une attaque est déjà en cours
+ */
+function startEat(kind, level) {
+  const h = HEROES[selected];
+  if (eat || !h || !h.active || !ENEMY_DEF[kind]) return false;
+  const size = SPECIES[kind].size, dist = stageDistance(size);
+  const probe = buildCreature(ENEMY_DEF[kind].make), off = probe.mouth ? probe.mouth.position.z * probe.g.scale.x : 1; dropCreature(probe);
+  const hy = h.yaw, e = spawnGuard(kind, level, h.pos.x + Math.sin(hy) * (dist + off), h.pos.y + Math.cos(hy) * (dist + off), hy + Math.PI, { amp: 0 });
+  e.demo = true; h.target = null;
+  eat = { e, h, t: 0, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x };
+  return true;
+}
+/**
+ * Fait avancer l'attaque de démonstration : place le héros-proie d'après la gueule du garde, et la termine au bout de ATTACK_PERIOD.
+ * @param {number} dt temps de jeu écoulé, en secondes
+ */
+function stepEat(dt) {
+  if (!eat) return;
+  const { e, h } = eat; eat.t += dt; h.target = null;
+  const p = eat.t / ATTACK_PERIOD;
+  if (p >= 1 || !h.active || !ENEMIES.includes(e)) { h.g.scale.setScalar(eat.scale0); h.g.visible = h.active; h.shadow.visible = h.active; removeEnemy(e); eat = null; return; }
+  e.g.updateMatrixWorld(true); e.c.mouth.getWorldPosition(tmpV);
+  placePrey(h.g, eat.stage, tmpV, p, T, h.yaw, eat.scale0);
+  h.shadow.visible = h.g.visible && p < 0.5; h.drop.visible = false;
+}
+/**
+ * Retire tous les gardes créés à la volée par spawnGuard.
+ * @returns {number} nombre de gardes retirés
+ */
+function removeSpawned() { const l = ENEMIES.filter((e) => e.spawned); l.forEach(removeEnemy); return l.length; }
+
+/* ------------------------------------------------------------ chargement d'un niveau */
+/**
+ * Libère la mémoire des géométries d'un groupe d'objets et de ses maillages instanciés.
+ * @param {THREE.Object3D} o racine à parcourir
+ */
+function disposeTree(o) {
+  o.traverse((n) => { const x = /** @type {any} */ (n); if (x.isInstancedMesh) { x.dispose(); } else if (x.geometry) x.geometry.dispose(); });
+}
+/**
+ * Retire tout le contenu d'un niveau (objets, gardes, PNJ, terrain) avant d'en charger un autre.
+ */
+function clearWorld() {
+  worldObjs.forEach((o) => { scene.remove(o); disposeTree(o); }); worldObjs.length = 0;
+  for (let i = qualityMeshes.length - 1; i >= 0; i--) if (!qualityMeshes[i].userData.fish) qualityMeshes.splice(i, 1);
+  lodDecor.length = 0; obstacles.length = 0; aoSpots.length = 0; bubbles = null; objective = null;
+  ENEMIES.slice().forEach(removeEnemy); NPCS.slice().forEach(removeNPC);
+  resetTerrain();
+}
+let trigState = [], alarmT = 0;
+/**
+ * Réarme toutes les zones de déclenchement du niveau et coupe l'alarme.
+ */
+function resetTriggers() { trigState = LV.triggers.map(() => false); alarmT = 0; }
+/**
+ * Fait vivre les zones de déclenchement : message, alarme ou victoire quand un héros y entre, et effet de l'alarme sur les gardes.
+ * @param {number} dt temps écoulé
+ */
+function updateTriggers(dt) {
+  if (alarmT > 0) { alarmT -= dt; ENEMIES.forEach((e) => { if (e.kind !== 'meduse') e.alert = Math.max(e.alert, 0.5); }); }
+  LV.triggers.forEach((t, i) => {
+    if (trigState[i]) return;
+    const h = HEROES.find((x) => x.active && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r); if (!h) return;
+    trigState[i] = true;
+    if (t.t === 'msg') { ui.log(t.text || 'Zone franchie', 'info'); toast(t.text || 'Zone franchie', true); audio.play('zone'); }
+    else if (t.t === 'alarm') { detected('Alarme déclenchée par ' + h.name); alarmT = 8; }
+    else if (t.t === 'win' && !game.ended) endMission(h);
+  });
+}
+/* reconstruit tout le monde à partir d'un niveau : relief, décor, objets, épave, ennemis, PNJ, départ */
+/**
+ * Reconstruit tout le monde à partir d'un niveau : relief, décor, objets, épave, gardes, PNJ, départ des héros, mission.
+ * @param {any} L niveau au format de level.js
+ * @param {{keepHeroes?: boolean, keepCam?: boolean, noQ?: boolean}} [o] garder les héros en place, garder la caméra, ne pas réappliquer la qualité
+ */
+function loadLevel(L, o = {}) {
+  const ts = track.on; track.on = true;
+  clearWorld(); applyLevelParams(L);
+  R = mulberry32(L.seed);
+  buildDecor(); buildObjects(L); buildVents(); buildObjective();
+  HEROES.forEach((h, i) => { const p = heroStart(L, i); h.x = p.x; h.z = p.z; });
+  spawnEnemies(L); spawnNPCs(L);
+  track.on = ts; curLod = -1; noDepth = null; curTerr = -1;
+  buildMiniBase(); resetTriggers();
+  if (!o.keepHeroes) resetMission(o.keepCam);
+  applyDifficulty(game.diff);
+  if (!o.noQ) setQ(qi);
+}
+
+/* portraits des héros : photo prise avec la vraie scène, puis recadrée */
+/**
+ * Prend en photo chaque héros avec la vraie scène, puis recadre en 96 par 96 pour la barre des héros.
+ * Appelée une fois au démarrage ; masque le temps de la prise tout ce qui ne doit pas apparaître.
+ */
+function capturePortraits() {
+  const pc = new THREE.PerspectiveCamera(24, canvas.width / canvas.height, 0.5, 220), cv = document.createElement('canvas'); cv.width = cv.height = 96; const cx = cv.getContext('2d');
+  const keep = HEROES.map((h) => [h.g.visible, h.shadow.visible, h.drop.visible, h.mk.visible]), sv = [selRing.visible, ripple.visible];
+  HEROES.forEach((h) => { h.g.visible = h.shadow.visible = h.drop.visible = h.mk.visible = false; }); selRing.visible = ripple.visible = false;
+  HEROES.forEach((h) => {
+    const gy = H(h.pos.x, h.pos.y), wy = gy + h.hover;
+    h.g.visible = true; h.g.position.set(h.pos.x, wy, h.pos.y); h.g.rotation.set(0, h.yaw, 0); h.c.update(0.5, 0, false);
+    const a = h.yaw + 0.55, D = 17; pc.position.set(h.pos.x + Math.sin(a) * D, wy + 5, h.pos.y + Math.cos(a) * D); pc.lookAt(h.pos.x, wy + 0.6, h.pos.y); pc.updateMatrixWorld();
+    renderer.render(scene, pc);
+    const sz = Math.floor(Math.min(canvas.width, canvas.height) * 0.7); cx.clearRect(0, 0, 96, 96); cx.drawImage(canvas, (canvas.width - sz) / 2, (canvas.height - sz) / 2, sz, sz, 0, 0, 96, 96);
+    try { h.portrait = cv.toDataURL('image/png'); } catch (e) { h.portrait = ''; }
+    h.g.visible = false;
+  });
+  HEROES.forEach((h, i) => { [h.g.visible, h.shadow.visible, h.drop.visible, h.mk.visible] = keep[i]; }); [selRing.visible, ripple.visible] = sv;
+  ui.refreshHeroBar();
+}
+
+/* rapport et test des niveaux */
+/**
+ * Nom de la carte graphique tel que le navigateur le communique, pour le rapport de performance.
+ * @returns {string} nom, ou « non communiqué »
+ */
+function gpuName() { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'non communiqué'; } catch (e) { return 'non communiqué'; } }
+/**
+ * Calcule la moyenne et le creux (5 % les plus lents) des images par seconde.
+ * @param {number[]} a durées d'images en secondes
+ * @returns {{avg:number,low:number}}
+ */
+function stats(a) {
+  const tot = a.reduce((s, v) => s + v, 0), avg = a.length ? a.length / tot : 0;
+  const s = [...a].sort((x, y) => y - x), low = s.length ? 1 / s[Math.floor(s.length * 0.05)] : 0;
+  return { avg, low };
+}
+/**
+ * Texte du rapport de performance : qualité, écran, images par seconde, triangles, carte graphique.
+ * @returns {string}
+ */
+function report() {
+  const q = QUAL[qi], s = stats(fpsBuf.slice(-600));
+  return ['BANC D\'ESSAI BAS FONDS (grand récif)', 'Niveau : ' + q.name + ' (pixelRatio ' + curPR.toFixed(1) + ')', q.desc, 'Écran : ' + W + 'x' + Hh + ' · densité ' + dpr.toFixed(1),
+    'Images/s moyennes : ' + s.avg.toFixed(0) + ' · creux (5 %) : ' + s.low.toFixed(0), 'Triangles : ' + Math.round(lastInfo.triangles / 1000) + ' k · appels de dessin : ' + lastInfo.calls, 'GPU : ' + gpuName()].join('\n');
+}
+/**
+ * Affiche la fenêtre du rapport de performance.
+ */
+function showReport() { if (bench.on) return; $('#repTxt').textContent = report(); $('#repCopy').textContent = 'Copier'; $('#rep').classList.add('on'); }
+$('#repClose').addEventListener('click', () => $('#rep').classList.remove('on'));
+$('#repCopy').addEventListener('click', () => { try { navigator.clipboard.writeText($('#repTxt').textContent).then(() => { $('#repCopy').textContent = 'Copié'; }, () => { $('#repCopy').textContent = 'Copie refusée'; }); } catch (e) { $('#repCopy').textContent = 'Copie refusée'; } });
+
+/**
+ * Lance le test de performance des niveaux de qualité, l'un après l'autre.
+ * @param {boolean} fast vrai pour une version courte
+ * @param {boolean} auto vrai pour choisir ensuite le meilleur niveau
+ */
+function startBench(fast, auto) {
+  bench.auto = !!auto; document.body.classList.add('benching');
+  bench.on = true; bench.i = 0; bench.prev = qi; bench.res = []; bench.phase = 'warm'; bench.t = 0; bench.fr = []; bench.nw = 0;
+  bench.warm = fast ? 0.3 : 1.6; bench.meas = fast ? 0.5 : 3.2; bench.minFr = fast ? 2 : 12;
+  $('#rep').classList.remove('on'); hideHint(); setQ(0); benchLabel(); $('#benchBar').classList.add('on');
+}
+/**
+ * Met à jour le bandeau de progression du test de performance.
+ */
+function benchLabel() { $('#benchBar').innerHTML = 'Test ' + (bench.i + 1) + ' sur ' + NQ + ' : ' + QUAL[bench.i].name + '. Ne touchez pas l\'écran.' + (bench.res.length ? '<br><span style="font-weight:500;color:#bfe6f5">' + bench.res.map((r) => r.name + ' ' + Math.round(r.avg)).join(' · ') + '</span>' : ''); }
+/**
+ * Fait avancer le test de performance d'une image : échauffement, mesure, passage au niveau suivant, résultat final.
+ * @param {number} raw temps de l'image en secondes
+ */
+function benchStep(raw) {
+  bench.t += raw;
+  if (bench.phase === 'warm') { bench.nw++; if (bench.t > bench.warm && bench.nw > 4) { bench.phase = 'meas'; bench.t = 0; bench.fr = []; } return; }
+  bench.fr.push(raw);
+  if ((bench.t >= bench.meas && bench.fr.length >= bench.minFr) || bench.t >= 14) {
+    const s = stats(bench.fr);
+    bench.res.push({ name: QUAL[bench.i].name, avg: s.avg, low: s.low, tri: lastInfo.triangles, calls: lastInfo.calls, pr: curPR });
+    bench.i++;
+    if (bench.i < NQ) { setQ(bench.i); bench.phase = 'warm'; bench.t = 0; bench.nw = 0; benchLabel(); }
+    else {
+      const best = bestQuality();
+      if (bench.auto) { opts.quality = 'auto'; opts.autoQ = best; setQ(best); } else setQ(bench.prev);
+      store.set('opts', opts); store.set('bench', { at: Date.now(), res: bench.res.map((r) => ({ name: r.name, avg: r.avg, low: r.low })) });
+      bench.on = false; document.body.classList.remove('benching'); $('#benchBar').classList.remove('on');
+      $('#repTxt').textContent = benchText(); $('#rep').classList.add('on'); $('#repCopy').textContent = 'Copier';
+    }
+  }
+}
+/**
+ * Choisit le meilleur niveau de qualité du test : le plus haut à 50 images par seconde ou plus, à défaut à 30 ou plus.
+ * @returns {number} index du niveau
+ */
+function bestQuality() { let b = -1; bench.res.forEach((r, i) => { if (r.avg >= 50) b = i; }); if (b < 0) bench.res.forEach((r, i) => { if (r.avg >= 30) b = i; }); return Math.max(0, b); }
+/**
+ * Texte du résultat du test : tableau des images par seconde, triangles, appels de dessin, verdict.
+ * @returns {string}
+ */
+function benchText() {
+  const rows = bench.res.map((r) => r.name.padEnd(10) + (Math.round(r.avg) + ' (' + Math.round(r.low) + ')').padEnd(10) + (Math.round(r.tri / 1000) + 'k').padEnd(6) + r.calls);
+  const ok = bench.res.filter((r) => r.avg >= 50), ok30 = bench.res.filter((r) => r.avg >= 30);
+  const verdict = ok.length ? 'Meilleur niveau à 50 img/s ou plus : ' + ok[ok.length - 1].name : ok30.length ? 'Meilleur niveau à 30 img/s ou plus : ' + ok30[ok30.length - 1].name : 'Aucun niveau à 30 img/s';
+  return ['TEST DES ' + NQ + ' NIVEAUX (grand récif)', 'Écran ' + W + 'x' + Hh + ' · densité ' + dpr.toFixed(1), 'Niveau    img/s     tri   appels', ...rows, verdict, 'GPU : ' + gpuName()].join('\n');
+}
+$('#benchBtn').textContent = 'Tester les ' + NQ + ' niveaux (environ ' + (NQ * 7) + ' s)';
+$('#benchSub').textContent = 'Grand récif · ' + NQ + ' niveaux de qualité';
+$('#benchBtn').addEventListener('click', () => { $('#rep').classList.remove('on'); startBench(false, false); });
+
+/* ------------------------------------------------------------ boucle */
+let last = performance.now(), T = 0, RT = 0, fpsShow = 0, fpsAcc = 0, fpsN = 0, frameN = 0;
+const tmpV = new THREE.Vector3();
+/**
+ * Boucle principale, une fois par image : temps, héros, gardes, PNJ, faune, caméra, ombres, rendu (monde, contours ou atelier), mini carte.
+ * @param {number} now horodatage de requestAnimationFrame en millisecondes
+ */
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
+  const raw = dt, rdt = Math.min(dt, 0.05); dt = rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
+  const live = isLive(); if (live) game.time += dt;
+  fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }
+  const q = QUAL[qi];
+  if (game.state === 'atelier') {
+    viewer.render({ dt: rdt, w: W, h: Hh, pr: curPR, q });
+    lastInfo = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    if (frameN % 15 === 0) ui.atelierTick();
+    dbg.update(); return;
+  }
+
+  HEROES.forEach((h, i) => {
+    if (!h.active) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } return; }
+    if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
+    let moving = false;
+    if (h.target) {
+      const dx = h.target.x - h.pos.x, dy = h.target.y - h.pos.y, d = Math.hypot(dx, dy);
+      if (d < 0.15) { h.target = null; h.run = false; } else { moving = true; const st = Math.min(d, h.speed * (h.run ? RUN : 1) * dt); h.pos.x += dx / d * st; h.pos.y += dy / d * st; h.yaw += angDiff(Math.atan2(dx, dy), h.yaw) * Math.min(1, dt * 9); }
+    }
+    obstacles.forEach((o) => { const ox = h.pos.x - o.x, oz = h.pos.y - o.z, od = Math.hypot(ox, oz), mn = o.r + 0.8; if (od < mn && od > 0.001) { h.pos.x = o.x + ox / od * mn; h.pos.y = o.z + oz / od * mn; } });
+    if (h.lvl > 0 && !h.fish) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); h.lvl = r.lvl; h.lvT = r.timer; }
+    const alT = h.lvl * LV_H; h.alt = lerp(h.alt, alT, Math.min(1, dt * 3.2)); if (Math.abs(h.alt - alT) < 0.01) h.alt = alT;
+    h.mv = lerp(h.mv, moving ? 1 : 0, Math.min(1, dt * 8));
+    h.rs = lerp(h.rs, moving && h.run ? 1 : 0, Math.min(1, dt * 6)); h.at += dt * (1 + 0.7 * h.rs);
+    const px = h.pos.x, pz = h.pos.y, gy = H(px, pz), bob = h.hover > 0.3 ? Math.sin(T * 2 + i) * 0.06 : 0;
+    const sy = Math.sin(h.yaw), cy = Math.cos(h.yaw), hf = H(px + sy * 0.9, pz + cy * 0.9), hb = H(px - sy * 0.9, pz - cy * 0.9), hr = H(px + cy * 0.7, pz - sy * 0.7), hl = H(px - cy * 0.7, pz + sy * 0.7);
+    const flat = 1 - Math.min(1, h.alt / LV_H) * 0.85, k = Math.min(1, dt * 8); h.pitch = lerp(h.pitch, -Math.atan2(hf - hb, 1.8) * 0.9 * flat, k); h.roll = lerp(h.roll, Math.atan2(hr - hl, 1.4) * 0.9 * flat, k);
+    const wy = gy + h.hover + bob + h.alt;
+    h.g.position.set(px, wy, pz); h.g.rotation.set(h.pitch, h.yaw, h.roll);
+    h.camo = h.id === 'seiche' && h.mv < 0.15;
+    h.c.update(h.at, h.mv, h.camo);
+    const ss = 1.5 + h.hover * 0.2 + h.alt * 0.06; h.shadow.position.set(px, gy + 0.08, pz); h.shadow.scale.set(ss, 1, ss);
+    if (h.alt > 0.5) { setDrop(h.drop, px, wy - 0.3, gy + 0.1, pz); h.drop.visible = true; } else h.drop.visible = false;
+    if (h.target) { h.mk.visible = true; h.mk.scale.setScalar(1 + Math.sin(RT * (h.run ? 9 : 5)) * 0.08); } else h.mk.visible = false;
+    h.seenT = Math.max(0, h.seenT - dt); if (live && h.lvl > game.maxLvl) game.maxLvl = h.lvl;
+    const lab = h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (h.fish ? ', libre' : ', ' + Math.ceil(h.lvT) + ' s') : h.role;
+    if (lab !== h.chipTxt) { h.chipTxt = lab; h.chipSpan.textContent = lab; }
+    const cls = h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); }
+    const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
+    if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + (h.fish ? 1 : clamp(h.lvT / HOVER_T, 0, 1)).toFixed(3) + ')';
+  });
+  if (live) updateTriggers(dt);
+  if (live && !game.ended) { const w = HEROES.find((h) => h.active && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
+  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && sh.active; selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
+  if (rippleT < 0.9) { rippleT += rdt; const k = rippleT / 0.9; ripple.scale.setScalar(1 + k * 3); ripple.material.opacity = 0.9 * (1 - k); }
+
+  let li = 0;
+  const aids = game.state !== 'menu';
+  ENEMIES.forEach((e) => {
+    if (e.kind === 'meduse') {
+      const gy = H(e.x, e.z); e.g.position.set(e.x, e.baseY + Math.sin(T * 1.2) * 0.35, e.z); e.c.update(T); e.shadow.position.set(e.x, gy + 0.08, e.z);
+      const vs = game.vision, k = (T % 3.2) / 3.2; e.pulse.scale.setScalar((1 + k * 4.2) * vs); e.ring.scale.setScalar(vs); e.pulse.material.opacity = 0.55 * (1 - k);
+      e.ring.visible = e.pulse.visible = zoneShown(e) && aids;
+      let first = null;
+      if (live && !game.god) HEROES.forEach((h) => { if (h.active && !h.camo && levelOfAlt(h.alt) <= 1 && Math.hypot(h.pos.x - e.x, h.pos.y - e.z) < 5 * vs) { h.seenT = 1.4; first = first || h; } });
+      if (first) { if (e.alert <= 0) detected('Sonar : ' + first.name + ' détecté'); e.alert = 1.4; }
+      if (e.alert > 0) { e.alert -= dt; e.ring.material.color.set(0xff3a30); e.pulse.material.color.set(0xff3a30); } else { e.ring.material.color.set(0x66e6ff); e.pulse.material.color.set(0x66e6ff); }
+      return;
+    }
+    const d = e.d, lv = e.lv;
+    if (game.state !== 'edit' && !e.demo) e.patrol.step(e, dt); e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
+    const gy = H(e.x, e.z), wy = gy + (lv ? lv * LV_H : d.hover) + Math.sin(T * 1.6 + e.x) * d.bob;
+    e.g.position.set(e.x, wy, e.z); e.g.rotation.y = e.yaw; e.c.update(T, e.demo ? 0.4 : e.mv, e.alert > 0, e.demo && eat ? attackPose(eat.t / ATTACK_PERIOD) : undefined);
+    placeShadow(e.shadow, e.x, gy, e.z, e.yaw, wy - gy);
+    if (q.lights && e.kind === 'baudroie' && li < lureLights.length) { e.g.updateMatrixWorld(true); e.c.orb.getWorldPosition(tmpV); lureLights[li].position.copy(tmpV); li++; }
+    const near = Math.hypot(e.x - camS.tx, e.z - camS.tz) < camS.dist * 1.7 + 40, vis = near && zoneShown(e) && aids;
+    e.badge.visible = near && aids && camS.dist < 90; if (e.badge.visible) e.badge.position.set(e.x, wy + 2.7, e.z);
+    if (e.drop) { e.drop.visible = near && aids; if (near) setDrop(e.drop, e.x, wy - 0.4, gy + 0.1, e.z); }
+    if (lv <= 1) {
+      const ax = e.x + Math.sin(e.yaw) * d.ahead, az = e.z + Math.cos(e.yaw) * d.ahead;
+      e.fan.m.visible = vis; if (vis) updateFan(e.fan, ax, az, e.yaw);
+      if (e.fan2) { e.fan2.m.visible = vis; if (vis) updateFan(e.fan2, ax, az, e.yaw); }
+    } else {
+      const z = e.zone; z.show(vis); if (vis) { z.shell.position.set(e.x, wy, e.z); z.wire.position.copy(z.shell.position); z.ring.position.set(e.x, gy + 0.16, e.z); }
+    }
+    let first = null;
+    if (live && !e.demo) HEROES.forEach((h) => { if (seesHero(e, h, wy)) { h.seenT = 1.4; first = first || h; } });
+    if (first) { if (e.alert <= 0) detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré'); e.alert = 1.4; }
+    if (e.alert > 0) e.alert -= dt;
+    const st = e.alert > 0 ? 1 : 0; if (st !== e.fs) { e.fs = st; const col = st ? [1, 0.1, 0.08] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
+  });
+  stepEat(dt);
+  NPCS.forEach((n) => {
+    if (!n.g.visible) { n.fan.m.visible = false; return; }
+    let gy;
+    if (n.kind === 'hippo') {
+      const bx = n.pts[0][0], bz = n.pts[0][1]; n.x = bx + Math.sin(T * 0.3 + n.ph) * 3; n.z = bz + Math.cos(T * 0.25 + n.ph) * 3; n.yaw = Math.sin(T * 0.2 + n.ph) * 1.2 + n.ph;
+      gy = H(n.x, n.z); n.g.position.set(n.x, gy + n.hover + Math.sin(T * 0.8 + n.ph) * n.bob, n.z); n.g.rotation.y = n.yaw;
+    } else {
+      const [tx, tz] = n.pts[n.i], dx = tx - n.x, dz = tz - n.z; let bk = 0;
+      if (Math.hypot(dx, dz) < 3) n.i = (n.i + 1) % n.pts.length;
+      else { n.heading = Math.atan2(dx, dz); const dy = angDiff(n.heading, n.yaw); n.yaw += dy * Math.min(1, dt * n.turn); bk = clamp(dy * n.bank, -0.4, 0.4); }
+      n.x += Math.sin(n.yaw) * n.speed * dt; n.z += Math.cos(n.yaw) * n.speed * dt;
+      gy = H(n.x, n.z); n.g.position.set(n.x, gy + n.hover + Math.sin(T * 0.8 + n.ph) * n.bob, n.z); n.g.rotation.set(0, n.yaw, lerp(n.g.rotation.z, -bk, 0.05));
+    }
+    n.c.update(T + n.ph, 1);
+    if (n.shadow) placeShadow(n.shadow, n.x, gy, n.z, n.yaw, n.hover);
+    const nv = n.zoneOn && aids && Math.hypot(n.x - camS.tx, n.z - camS.tz) < camS.dist * 1.7 + 40;
+    n.fan.m.visible = nv; if (nv) updateFan(n.fan, n.x + Math.sin(n.yaw) * n.ahead, n.z + Math.cos(n.yaw) * n.ahead, n.yaw);
+  });
+  if (game.state === 'edit') editor.update(rdt, RT);
+  if (toastT > 0) { toastT -= rdt; if (toastT <= 0) $('#toast').classList.remove('on'); }
+
+  mantas.forEach((m, i) => {
+    if (!m.g.visible) return;
+    const w = i ? -1 : 1, a = w * T * 0.07 + i * 3, r = 62 + i * 26;
+    m.g.position.set(Math.cos(a) * r, 11 + i * 2.5 + Math.sin(T * 0.3 + i) * 0.8, Math.sin(a) * r); m.g.rotation.y = w > 0 ? -a : Math.PI - a; m.g.rotation.z = w * 0.12; m.update(T);
+    placeShadow(m.shadow, m.g.position.x, H(m.g.position.x, m.g.position.z), m.g.position.z, m.g.rotation.y, m.g.position.y);
+  });
+  minis.forEach((m) => { if (!m.g.visible) return; m.g.position.set(m.bx + Math.sin(T * 0.2 + m.ph) * 2.2, m.by + Math.sin(T * 0.5 + m.ph * 2) * 0.9, m.bz + Math.cos(T * 0.17 + m.ph) * 2.2); m.update(T + m.ph); });
+  if (q.lights) chestLight.intensity = 34 + 8 * Math.sin(T * 2);
+
+  shafts.forEach((m) => { if (!m.visible) return; m.material.opacity = 0.035 + 0.025 * (0.5 + 0.5 * Math.sin(T * 0.4 + m.userData.ph)); m.rotation.z = 0.28 + Math.sin(T * 0.15 + m.userData.ph) * 0.03; });
+  objective.userData.beam.material.opacity = 0.14 + 0.07 * Math.sin(T * 1.5); objective.userData.hl.scale.setScalar(7 + Math.sin(T * 2) * 0.7);
+  snow.position.set(camS.tx, 0, camS.tz); plankton.position.set(camS.tx, 0, camS.tz);
+  driftPoints(snow, dt, T, 0.35, 0.25); driftPoints(plankton, dt, T, 0.05, 0.6); updateBubbles(T); updateFish(T);
+
+  if (game.state === 'menu') camS.yawT += rdt * 0.07;
+  updateCam();
+  /** @type {THREE.FogExp2} */ (scene.fog).density = q.fog * clamp(54 / camS.dist, 0.22, 1);
+  if (q.shadow > 0) {
+    const half = clamp(camS.dist * 0.9, 38, 100), snap = (2 * half) / q.shadow, sx = Math.round(camS.tx / snap) * snap, sz = Math.round(camS.tz / snap) * snap;
+    sun.target.position.set(sx, 0, sz); sun.position.set(sx + SUN_OFF.x, SUN_OFF.y, sz + SUN_OFF.z);
+    const sc = sun.shadow.camera; if (Math.abs(sc.right - half) > 0.01) { sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.updateProjectionMatrix(); }
+  }
+  renderer.info.reset();
+  renderer.shadowMap.needsUpdate = q.shadow > 0;
+  const outlined = game.hl && hl && game.state !== 'menu';
+  if (outlined) {
+    hl.setTargets(ENEMIES.filter((e) => e.g.visible).map((e) => e.g), [...NPCS.filter((n) => n.g.visible).map((n) => n.g), ...mantas.filter((m) => m.g.visible).map((m) => m.g)]);
+  } else if (hl) hl.release();
+  if (q.post && composer) {
+    if (bokehPass && q.post > 1) { bokehPass.uniforms.focus.value = camS.dist; bokehPass.uniforms.aperture.value = 0.00042 * 54 / camS.dist; }
+    if (grainPass) grainPass.uniforms.uTime.value = RT;
+    if (outlined) hl.render({ composer, before: outPass, dt: rdt, w: W, h: Hh, pr: curPR }); else composer.render(rdt);
+  } else if (outlined) hl.render({ composer: null, dt: rdt, w: W, h: Hh, pr: curPR });
+  else renderer.render(scene, cam);
+  lastInfo = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+  if (frameN % 4 === 0 && game.state !== 'menu') drawMini();
+  dbg.update();
+  if (bench.on) benchStep(raw);
+}
+const dbg = createDebug({
+  game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles,
+  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, spawnGuard, removeSpawned, startEat, applyDifficulty, setAllZones,
+  selected: () => selected, qi: () => qi, toast, report: showReport, restart: () => startMission(), start: () => startMission(),
+  info: () => { const n = Math.min(60, fpsBuf.length), ms = n ? fpsBuf.slice(-n).reduce((a, b) => a + b, 0) / n * 1000 : 0; return { fps: fpsShow, ms, calls: lastInfo.calls, triangles: lastInfo.triangles, w: W, h: Hh, pr: curPR, gpu: gpuName() }; },
+});
+loadLevel(levelFor(game.sel), { noQ: true }); loadedKey = levelKey(game.sel);
+resize(); setQ(qi); updateCam();
+capturePortraits();
+document.body.classList.toggle('nofps', !opts.fps);
+setState('menu', 'menu');
+requestAnimationFrame(frame);
+/** @type {any} */ (window).__sea = {
+  screenOf(o) { v3.set(o.g.position.x, o.g.position.y + 0.9, o.g.position.z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
+  get H() { return H; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, spawnGuard, removeSpawned, applyDifficulty,
+  startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
+  startEat, get eat() { return eat; },
+  runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
+  get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
+  atelier, viewer, toggleHighlight, get hl() { return hl; }, mantas, blobs, SPECIES,
+  measureSpecies(key) { const make = { ...MAKERS }[key]; const c = buildCreature(make); c.update(0.7, 1, false); c.g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(c.g), v = b.getSize(new THREE.Vector3()); dropCreature(c); return Math.max(v.x, v.y, v.z); },
+  get state() { return game.state; }, get speedIdx() { return speedIdx; }, get T() { return T; }, get qi() { return qi; }, get fps() { return fpsShow; }, get info() { return lastInfo; },
+};

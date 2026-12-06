@@ -1,0 +1,108 @@
+/**
+ * @file Catalogue des espèces : nom, rôle, taille et animations disponibles pour chaque créature du jeu.
+ *
+ * Rôle : une seule source de vérité sur "qui est quoi", pour la règle des ombres au sol, l'atelier des personnages,
+ * le niveau fixe de la baleine et les libellés affichés. Les tailles sont mesurées sur les modèles 3D (boîte englobante en pose de nage,
+ * plus grande dimension en unités du monde) et vérifiées par le test e2e `viewer.e2e.mjs`.
+ * Utilisé par : main.js (ombres, niveau fixe), viewer.js (liste de l'atelier), ui.js (écran de l'atelier), level.js (garde fixe),
+ * editor.js (liste des gardes), tests/species.test.js.
+ * Comment : module pur, sans three.js ni navigateur ; les fabriques 3D sont associées par la clé dans creatures.js (MAKERS).
+ * Manipule : un dictionnaire SPECIES indexé par clé d'espèce, et quatre fonctions de lecture (castsGroundShadow, fixedLevelOf, speciesByRole, colorOf).
+ */
+
+/**
+ * Rôle d'une espèce dans le jeu.
+ * @typedef {'hero'|'guard'|'neutral'|'ambient'|'sonar'} SpeciesRole
+ */
+
+/**
+ * Animation proposée dans l'atelier : valeur envoyée à `update(t, mv, flag)` de la créature.
+ * @typedef {object} AnimDef
+ * @property {string} id identifiant stable
+ * @property {string} label nom affiché
+ * @property {number} mv allure de 0 (immobile) à 1 (en marche)
+ * @property {boolean} flag état propre à l'espèce (camouflage, alerte), faux sinon
+ * @property {boolean} [attack] vrai pour l'attaque : l'atelier joue la chronologie de attack.js avec une proie
+ */
+
+/**
+ * Fiche d'une espèce.
+ * @typedef {object} Species
+ * @property {string} key clé unique, identique à la clé de MAKERS dans creatures.js
+ * @property {string} label nom affiché en français
+ * @property {SpeciesRole} role place dans le jeu
+ * @property {number} size plus grande dimension mesurée, en unités du monde
+ * @property {AnimDef[]} anims animations de l'atelier, la première est celle par défaut
+ * @property {number} [fixedLevel] niveau d'altitude imposé (la baleine reste au niveau 4)
+ * @property {string} [color] couleur CSS du point sur les cartes, pour les gardes et le sonar
+ */
+
+/** @type {AnimDef} */
+const SWIM = { id: 'swim', label: 'Nage', mv: 1, flag: false };
+/** @type {AnimDef} */
+const IDLE = { id: 'idle', label: 'Repos', mv: 0, flag: false };
+/** @type {AnimDef} */
+const ALERT = { id: 'alert', label: 'Alerte', mv: 1, flag: true };
+/** @type {AnimDef} */
+const ATTACK = { id: 'attack', label: 'Attaque', mv: 0.5, flag: false, attack: true };
+
+/**
+ * Toutes les espèces, héros d'abord, puis gardes, PNJ neutres et faune d'ambiance.
+ * @type {Record<string, Species>}
+ */
+export const SPECIES = {
+  murene: { key: 'murene', label: 'Murène', role: 'hero', size: 6.7, anims: [SWIM, IDLE] },
+  crabe: { key: 'crabe', label: 'Crabe', role: 'hero', size: 3.1, anims: [SWIM, IDLE] },
+  calamar: { key: 'calamar', label: 'Calamar', role: 'hero', size: 6.8, anims: [SWIM, IDLE] },
+  seiche: { key: 'seiche', label: 'Seiche', role: 'hero', size: 3.8, anims: [SWIM, IDLE, { id: 'camo', label: 'Camouflage', mv: 0, flag: true }] },
+  baudroie: { key: 'baudroie', label: 'Baudroie', role: 'guard', size: 4.8, color: '#ffb020', anims: [SWIM, IDLE, ATTACK] },
+  requin: { key: 'requin', label: 'Requin', role: 'guard', size: 9.1, color: '#d6e2ec', anims: [SWIM, IDLE, ATTACK] },
+  homard: { key: 'homard', label: 'Homard', role: 'guard', size: 8.7, color: '#e0603a', anims: [SWIM, IDLE, ATTACK] },
+  globe: { key: 'globe', label: 'Poisson-globe', role: 'guard', size: 2.8, color: '#f0e050', anims: [IDLE, ALERT, ATTACK] },
+  baleine: { key: 'baleine', label: 'Baleine', role: 'guard', size: 34, fixedLevel: 4, color: '#6fa0d0', anims: [SWIM, IDLE, ATTACK] },
+  meduse: { key: 'meduse', label: 'Méduse sonar', role: 'sonar', size: 7.2, color: '#66e6ff', anims: [IDLE] },
+  tortue: { key: 'tortue', label: 'Tortue', role: 'neutral', size: 6.7, anims: [SWIM] },
+  raie: { key: 'raie', label: 'Raie', role: 'neutral', size: 8.1, anims: [SWIM] },
+  hippo: { key: 'hippo', label: 'Hippocampe', role: 'neutral', size: 3.7, anims: [SWIM] },
+  manta: { key: 'manta', label: 'Manta', role: 'ambient', size: 12.3, anims: [SWIM] },
+};
+
+/** Taille de référence : au-dessus de la raie, une créature projette une ombre au sol (niveau 0). */
+export const SHADOW_REF = 'raie';
+
+/** Clés des espèces dans l'ordre d'affichage de l'atelier. */
+export const SPECIES_KEYS = Object.keys(SPECIES);
+
+/**
+ * Une créature plus grande que la raie projette une ombre étendue au sol.
+ * @param {string} key clé d'espèce
+ * @returns {boolean} vrai si la taille dépasse celle de la raie
+ */
+export function castsGroundShadow(key) {
+  const s = SPECIES[key];
+  return !!s && s.size > SPECIES[SHADOW_REF].size;
+}
+
+/**
+ * Niveau d'altitude imposé à une espèce, s'il existe.
+ * @param {string} key clé d'espèce
+ * @returns {number|null} niveau de 0 à 4, ou null si l'espèce suit le niveau demandé par le niveau de jeu
+ */
+export function fixedLevelOf(key) {
+  const s = SPECIES[key];
+  return s && s.fixedLevel != null ? s.fixedLevel : null;
+}
+
+/**
+ * Espèces d'un rôle donné, dans l'ordre du catalogue.
+ * @param {SpeciesRole} role rôle recherché
+ * @returns {Species[]}
+ */
+export function speciesByRole(role) { return SPECIES_KEYS.map((k) => SPECIES[k]).filter((s) => s.role === role); }
+
+/**
+ * Couleur CSS d'une espèce sur les cartes et dans l'éditeur.
+ * @param {string} key clé d'espèce
+ * @returns {string} couleur au format #rrggbb, blanc par défaut
+ */
+export function colorOf(key) { return (SPECIES[key] && SPECIES[key].color) || '#ffffff'; }

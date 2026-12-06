@@ -1,0 +1,497 @@
+/**
+ * @file Créatures : modèles 3D et animations des 4 héros, des gardes, des PNJ neutres et de la faune.
+ *
+ * Rôle : construire chaque créature à partir de formes simples (sphères, cônes, cylindres) et fournir sa fonction
+ * d'animation. Aucun fichier de modèle n'est chargé : tout est calculé par le code.
+ * Utilisé par : main.js (héros, gardes, PNJ, faune d'ambiance), viewer.js (atelier des personnages). species.js décrit les mêmes espèces mais ne les importe pas.
+ * Comment : chaque fabrique make*() renvoie `{ g, update(t, mv, flag, atk) }` où `g` est un groupe three.js à ajouter
+ * à la scène, `t` le temps d'animation, `mv` l'allure de 0 (immobile) à 1 (en marche), `flag` un état propre à
+ * l'espèce (camouflage de la Seiche, gonflement du poisson-globe en alerte) et `atk` la pose d'attaque de attack.js
+ * (gueule, élan, déglutition) que lisent les gardes. Ces gardes exposent aussi `mouth`, le repère de leur gueule.
+ * Les formes de base ont 3 niveaux de détail : applyCreatureLod change la géométrie de toutes les créatures enregistrées.
+ * Manipule : des groupes et maillages three.js, les matériaux de materials.js, le registre lodMeshes.
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TAU, lerp } from './math.js';
+import { std, skin, halo, track, smoothMats } from './materials.js';
+import { ni } from './geom.js';
+import { NO_ATTACK } from './attack.js';
+
+/** Fabriques de géométries de base à 3 niveaux de détail (0 bas, 1 moyen, 2 élevé). */
+const GEO_DEF = {
+  sph: [() => new THREE.IcosahedronGeometry(0.5, 2), () => new THREE.IcosahedronGeometry(0.5, 3), () => new THREE.IcosahedronGeometry(0.5, 5)],
+  cone: [() => new THREE.ConeGeometry(0.5, 1, 8, 1), () => new THREE.ConeGeometry(0.5, 1, 16, 3), () => new THREE.ConeGeometry(0.5, 1, 28, 6)],
+  cyl: [() => new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1), () => new THREE.CylinderGeometry(0.5, 0.5, 1, 16, 3), () => new THREE.CylinderGeometry(0.5, 0.5, 1, 28, 5)],
+  tent: [() => new THREE.CylinderGeometry(0.5, 0.36, 1, 8, 2).translate(0, -0.5, 0), () => new THREE.CylinderGeometry(0.5, 0.36, 1, 14, 4).translate(0, -0.5, 0), () => new THREE.CylinderGeometry(0.5, 0.36, 1, 22, 6).translate(0, -0.5, 0)],
+};
+const geoCache = {};
+/** Géométrie de base `n` ('sph', 'cone', 'cyl', 'tent') au niveau de détail `l`, mémorisée. */
+export const geo = (n, l) => geoCache[n + l] || (geoCache[n + l] = GEO_DEF[n][l]());
+const G = { sph: geo('sph', 0), cone: geo('cone', 0), cyl: geo('cyl', 0), tent: geo('tent', 0), box: new THREE.BoxGeometry(1, 1, 1) };
+const geoName = new Map([[G.sph, 'sph'], [G.cone, 'cone'], [G.cyl, 'cyl'], [G.tent, 'tent']]);
+/** Maillages de créatures dont la géométrie change avec le niveau de détail : paires [maillage, nom de la forme]. */
+export const lodMeshes = [];
+/**
+ * Crée un maillage à partir d'une forme de base, avec échelle et position ; l'enregistre dans lodMeshes si la forme existe en plusieurs niveaux de détail.
+ * @param {THREE.BufferGeometry} g forme de base (G.sph, G.cone, G.cyl, G.tent, G.box)
+ * @param {THREE.Material} m matériau
+ * @param {number} [sx] échelle x
+ * @param {number} [sy] échelle y
+ * @param {number} [sz] échelle z
+ * @param {number} [x] position x
+ * @param {number} [y] position y
+ * @param {number} [z] position z
+ * @returns {THREE.Mesh}
+ */
+const mesh = (g, m, sx = 1, sy = 1, sz = 1, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); const nm = geoName.get(g); if (nm) lodMeshes.push([o, nm]); return o; };
+const mWhite = std(0xf4f8fb, { roughness: 0.4 }), mDark = std(0x10151c, { roughness: 0.3 });
+/**
+ * Ajoute un oeil (blanc et pupille) à un groupe, à la position donnée.
+ * @param {THREE.Object3D} p groupe parent
+ * @param {number} x position
+ * @param {number} y position
+ * @param {number} z position
+ * @param {number} [r] rayon de l'oeil
+ */
+function eye(p, x, y, z, r = 0.1) { p.add(mesh(G.sph, mWhite, r * 2, r * 2, r * 2, x, y, z)); p.add(mesh(G.sph, mDark, r * 1.1, r * 1.1, r * 1.1, x * 1.07, y, z + r * 0.8)); }
+/** Matériau métallique de l'aiguillon de la raie. */
+const barbM = std(0xdfe6ee, { roughness: 0.25, metalness: 0.6 });
+
+/**
+ * Héros Murène : corps en segments qui ondulent, tête à mâchoire mobile, nageoire. L'ondulation suit l'allure mv.
+ * @returns {Creature}
+ */
+export function makeMurene() {
+  const g = new THREE.Group(), body = skin(0x5f8f4e, 'scale', 6, 0.8, 0.03), belly = skin(0xd9c98c, 'scale', 6, 0.6, 0.02), fin = std(0x3a6a34);
+  const head = new THREE.Group(); g.add(head);
+  head.add(mesh(G.sph, body, 0.62, 0.52, 1.15, 0, 0.3, 0.1));
+  const jaw = new THREE.Group(); jaw.position.set(0, 0.2, 0.55); head.add(jaw); jaw.add(mesh(G.sph, belly, 0.46, 0.16, 0.85, 0, -0.04, 0.22));
+  for (let i = 0; i < 4; i++) { jaw.add(mesh(G.cone, mWhite, 0.045, 0.2, 0.045, -0.15 + i * 0.1, 0.07, 0.35 + i * 0.07)); const t = mesh(G.cone, mWhite, 0.045, 0.18, 0.045, -0.15 + i * 0.1, 0.36, 0.78 + i * 0.05); t.rotation.x = Math.PI; head.add(t); }
+  eye(head, 0.2, 0.5, 0.45, 0.075); eye(head, -0.2, 0.5, 0.45, 0.075);
+  const segs = []; let parent = head, w = 0.56, h = 0.5;
+  for (let i = 0; i < 11; i++) {
+    const sg = new THREE.Group(); sg.position.set(0, 0, i === 0 ? -0.45 : -0.5); parent.add(sg);
+    w = lerp(0.56, 0.14, i / 10); h = lerp(0.5, 0.14, i / 10);
+    sg.add(mesh(G.sph, body, w, h, 0.78, 0, h / 2 + 0.02, -0.1));
+    if (i < 10) sg.add(mesh(G.cone, fin, 0.05, 0.2, 0.55, 0, h + 0.05, -0.1));
+    segs.push(sg); parent = sg;
+  }
+  g.scale.setScalar(1.05);
+  return { g, update(t, mv) {
+    const amp = 0.2 + 0.3 * mv, ph = t * (2.6 + 5 * mv);
+    head.rotation.y = Math.sin(ph) * 0.08 * (0.4 + mv);
+    segs.forEach((s, i) => { s.rotation.y = Math.sin(ph - (i + 1) * 0.8) * amp * (0.55 + i * 0.09); });
+    jaw.rotation.x = 0.06 + 0.12 * (0.5 + 0.5 * Math.sin(t * 1.6));
+  } };
+}
+
+/**
+ * Héros Crabe : carapace, deux bras à pinces, pattes qui marchent selon l'allure mv.
+ * @returns {Creature}
+ */
+export function makeCrabe() {
+  const g = new THREE.Group(), shell = skin(0xd94a2b, 'spot', 3.6, 0.7, 0.035), top = skin(0xf0693a, 'spot', 4.2, 0.65, 0.03), leg = skin(0xb83a22, 'scale', 7, 0.5, 0.02);
+  g.add(mesh(G.sph, shell, 1.7, 0.75, 1.3, 0, 0.5, 0)); g.add(mesh(G.sph, top, 1.3, 0.4, 1.0, 0, 0.7, 0.05));
+  [-1, 1].forEach((s) => { g.add(mesh(G.cyl, leg, 0.08, 0.35, 0.08, s * 0.22, 0.95, 0.55)); eye(g, s * 0.22, 1.16, 0.58, 0.1); });
+  const pincers = [];
+  [-1, 1].forEach((s) => {
+    const arm = new THREE.Group(); arm.position.set(s * 0.85, 0.55, 0.5); g.add(arm);
+    const up = mesh(G.cyl, leg, 0.14, 0.7, 0.14, s * 0.1, 0, 0.3); up.rotation.x = Math.PI / 2; arm.add(up);
+    const pa = new THREE.Group(); pa.position.set(s * 0.1, 0, 0.7); arm.add(pa);
+    const p1 = mesh(G.cone, top, 0.26, 0.85, 0.2, 0.1, 0, 0.35), p2 = mesh(G.cone, top, 0.26, 0.85, 0.2, -0.1, 0, 0.35);
+    p1.rotation.x = Math.PI / 2; p2.rotation.x = Math.PI / 2; pa.add(p1); pa.add(p2); pincers.push([p1, p2, s]);
+  });
+  const legs = [];
+  [-1, 1].forEach((s) => { for (let i = 0; i < 3; i++) {
+    const piv = new THREE.Group(); piv.position.set(s * 0.75, 0.42, -0.35 + i * 0.32); g.add(piv);
+    const l = mesh(G.cyl, leg, 0.09, 0.85, 0.09, s * 0.35, -0.12, 0); l.rotation.z = -s * 0.93; piv.add(l); legs.push([piv, s, i]);
+  } });
+  g.scale.setScalar(1.05);
+  return { g, update(t, mv) {
+    const ph = t * 9;
+    legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(ph + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.35 * mv; });
+    pincers.forEach(([a, b, s]) => { const o = 0.25 + 0.2 * Math.sin(t * 2 + s); a.rotation.y = -o; b.rotation.y = o; });
+    g.children[0].position.y = 0.5 + Math.abs(Math.sin(ph)) * 0.06 * mv;
+  } };
+}
+
+const CAMO_ON = new THREE.Color(0xcdb98a), CAMO_OFF = new THREE.Color(0x9b6fd6);
+/**
+ * Héros Seiche : corps à peau rayée translucide, nageoire et tentacules ; le drapeau camo active le camouflage visuel de la peau.
+ * @returns {Creature}
+ */
+export function makeSeiche() {
+  const g = new THREE.Group(), sk = skin(0x9b6fd6, 'stripe', 4.5, 0.8, 0.03, { transparent: true, emissive: 0x1a4a7a, emissiveIntensity: 0.3 });
+  g.add(mesh(G.sph, sk, 1.2, 0.62, 2.3)); g.add(mesh(G.sph, sk, 0.85, 0.58, 0.75, 0, 0, 1.05));
+  eye(g, 0.44, 0.14, 1.05, 0.14); eye(g, -0.44, 0.14, 1.05, 0.14);
+  const fins = [];
+  [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const f = mesh(G.box, sk, 0.5, 0.04, 0.38, s * 0.65, 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
+  for (let i = 0; i < 8; i++) { const a = -0.56 + i * 0.16, c = mesh(G.cone, sk, 0.09, 0.95, 0.09, Math.sin(a) * 0.45, -0.1 + (i % 2) * 0.16, 1.55); c.rotation.x = Math.PI / 2; c.rotation.y = a * 0.5; g.add(c); }
+  [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
+  return { g, skin: sk, update(t, mv, camo) {
+    fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 7 - j * 0.9) * 0.35 * (0.4 + mv); });
+    const tgt = camo ? 0.3 : 1; sk.opacity = lerp(sk.opacity, tgt, 0.12);
+    sk.color.lerp(camo ? CAMO_ON : CAMO_OFF, 0.1);
+    sk.emissiveIntensity = camo ? 0.05 : 0.25 + 0.2 * Math.sin(t * 3);
+  } };
+}
+
+/**
+ * Garde Baudroie : gros poisson à leurre lumineux (orb) et à mâchoire ; expose aussi le halo hl et l'orbe du leurre pour la lumière du jeu.
+ * @returns {Creature}
+ */
+export function makeBaudroie() {
+  const g = new THREE.Group(), body = skin(0x2d2540, 'spot', 3, 0.8, 0.05), belly = skin(0x4a3a5e, 'spot', 3.5, 0.6, 0.03), tooth = std(0xf2efe6, { roughness: 0.4 }), lure = new THREE.MeshBasicMaterial({ color: 0xfff1a0 });
+  const main = new THREE.Group(); g.add(main);
+  main.add(mesh(G.sph, body, 1.9, 1.6, 2.1, 0, 0.9, 0)); main.add(mesh(G.sph, belly, 1.5, 0.55, 1.5, 0, 0.35, 0.7));
+  const jaw = new THREE.Group(); jaw.position.set(0, 0.5, 1.0); main.add(jaw);
+  jaw.add(mesh(G.sph, body, 1.5, 0.5, 1.2, 0, -0.1, 0.2));
+  for (let i = 0; i < 9; i++) {
+    const a = -1.1 + i * 0.275, x = Math.sin(a) * 0.7, z = 0.35 + Math.cos(a) * 0.5;
+    jaw.add(mesh(G.cone, tooth, 0.08, 0.4, 0.08, x, 0.2, z));
+    const t2 = mesh(G.cone, tooth, 0.08, 0.35, 0.08, x, 1.0, 1.15 + Math.cos(a) * 0.45); t2.rotation.x = Math.PI; main.add(t2);
+  }
+  eye(main, 0.5, 1.4, 0.75, 0.14); eye(main, -0.5, 1.4, 0.75, 0.14);
+  const tailG = new THREE.Group(); tailG.position.z = -1.1; main.add(tailG);
+  tailG.add(mesh(G.sph, body, 0.9, 0.8, 1.1, 0, 0.8, -0.3));
+  const tf = mesh(G.cone, belly, 0.1, 1.1, 0.8, 0, 0.8, -1.1); tf.rotation.x = -Math.PI / 2 + 0.3; tailG.add(tf);
+  [[0, 1.75, 0.55, 0.5], [0, 2.08, 1.1, 1.0], [0, 2.02, 1.65, 1.5]].forEach(([x, y, z, tilt]) => { const c = mesh(G.cyl, belly, 0.07, 0.6, 0.07, x, y, z); c.rotation.x = tilt; main.add(c); });
+  const orb = new THREE.Mesh(G.sph, lure); orb.scale.setScalar(0.4); orb.position.set(0, 1.95, 2.0); main.add(orb);
+  const hl = halo(0xffe07a, 4.2, 0.9); hl.position.copy(orb.position); main.add(hl);
+  g.scale.setScalar(0.95);
+  const mouth = new THREE.Object3D(); mouth.position.set(0, 0.55, 1.5); main.add(mouth);
+  return { g, hl, orb, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK;
+    main.position.z = a.lunge * 1.4; main.rotation.x = -a.open * 0.12;
+    main.rotation.z = Math.sin(t * 2.2) * 0.04; tailG.rotation.y = Math.sin(t * 3.4) * 0.35 * (1 + a.lunge);
+    jaw.rotation.x = 0.05 + Math.sin(t * 1.4) * 0.07 * (1 - a.open) + a.open * 1.0; hl.scale.setScalar(4.2 + Math.sin(t * 5) * 0.4 - a.open * 1.6);
+  } };
+}
+
+/**
+ * Méduse : ombrelle qui pulse et tentacules ; sert de garde sonar et de petites méduses d'ambiance de deux teintes.
+ * @param {number} [c1] couleur de l'ombrelle
+ * @param {number} [c2] couleur des bords
+ * @returns {Creature}
+ */
+export function makeMeduse(c1 = 0x8be0ff, c2 = 0x2aa0d8) {
+  const g = new THREE.Group();
+  const bellM = new THREE.MeshStandardMaterial({ color: c1, emissive: c2, emissiveIntensity: 0.9, transparent: true, opacity: 0.7, roughness: 0.3, side: THREE.DoubleSide });
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(1.4, 18, 10, 0, TAU, 0, Math.PI * 0.55), bellM); g.add(bell);
+  const core = new THREE.Mesh(G.sph, new THREE.MeshBasicMaterial({ color: c1 })); core.scale.set(0.9, 0.5, 0.9); core.position.y = 0.4; g.add(core);
+  const hl = halo(c2, 6, 0.8); hl.position.y = 0.2; g.add(hl);
+  const tents = [], tm = new THREE.MeshStandardMaterial({ color: c1, emissive: c2, emissiveIntensity: 0.7, transparent: true, opacity: 0.7, flatShading: true });
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12, t = new THREE.Mesh(G.tent, tm); t.scale.set(0.07, 2.4 + (i % 3) * 0.6, 0.07); t.position.set(Math.sin(a) * 1.0, -0.1, Math.cos(a) * 1.0); g.add(t); tents.push([t, i]); }
+  return { g, update(t) { bell.scale.set(1 + Math.sin(t * 2) * 0.06, 0.8 + Math.sin(t * 2 + 1) * 0.12, 1 + Math.sin(t * 2) * 0.06); tents.forEach(([m, i]) => { m.rotation.x = Math.sin(t * 2 + i) * 0.14; m.rotation.z = Math.cos(t * 1.7 + i * 1.3) * 0.14; }); hl.scale.setScalar(6 + Math.sin(t * 2) * 0.6); } };
+}
+
+/**
+ * Raie manta d'ambiance : grandes ailes aux battements lents, sans garde ni zone.
+ * @returns {Creature}
+ */
+export function makeManta() {
+  const g = new THREE.Group(), sk = skin(0x2c4f6b, 'scale', 5, 0.55, 0.02), belly = std(0xdfe9ef);
+  g.add(mesh(G.sph, sk, 2.2, 0.55, 3.2)); g.add(mesh(G.sph, belly, 1.8, 0.3, 2.8, 0, -0.2, 0.05));
+  const wings = [];
+  [-1, 1].forEach((s) => {
+    const w = new THREE.Group(); g.add(w);
+    w.add(mesh(G.sph, sk, 3.8, 0.14, 2.4, s * 1.9, 0, -0.2)); w.add(mesh(G.sph, sk, 2.4, 0.1, 1.2, s * 3.7, 0, -0.9));
+    wings.push([w, s]);
+    const l = mesh(G.cone, sk, 0.34, 1.0, 0.24, s * 0.7, 0, 1.9); l.rotation.x = Math.PI / 2; g.add(l);
+    eye(g, s * 0.55, 0.12, 1.2, 0.07);
+  });
+  const tail = mesh(G.cone, sk, 0.14, 4.2, 0.14, 0, 0, -3.8); tail.rotation.x = -Math.PI / 2; g.add(tail);
+  g.scale.setScalar(1.3);
+  return { g, update(t) { wings.forEach(([w, s]) => { w.rotation.z = s * Math.sin(t * 1.4) * 0.3; }); } };
+}
+
+/**
+ * Héros Calamar : manteau, nageoires et dix bras (huit courts, deux longs) qui ondulent selon l'allure mv.
+ * @returns {Creature}
+ */
+export function makeCalamar() {
+  const g = new THREE.Group(), sk = skin(0xd0679a, 'spot', 3.2, 0.75, 0.04), dark = skin(0x8a3f78, 'spot', 3.6, 0.7, 0.03), finM = skin(0xe58ab8, 'stripe', 3, 0.55, 0.02);
+  const mantle = mesh(G.sph, sk, 1.15, 1.15, 3.6, 0, 0.95, -1.35); g.add(mantle);
+  const tip = mesh(G.cone, dark, 0.95, 1.6, 0.95, 0, 0.95, -3.5); tip.rotation.x = -Math.PI / 2; g.add(tip);
+  const fins = [];
+  [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.5, 0.95, -2.75); g.add(f); f.add(mesh(G.sph, finM, 1.5, 0.07, 1.4, s * 0.7, 0, 0)); fins.push([f, s]); });
+  g.add(mesh(G.sph, sk, 0.95, 0.9, 0.95, 0, 0.95, 0.65));
+  eye(g, 0.5, 1.0, 0.85, 0.2); eye(g, -0.5, 1.0, 0.85, 0.2);
+  const arms = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8, root = new THREE.Group(); root.position.set(Math.sin(a) * 0.3, 0.95 + Math.cos(a) * 0.28, 1.05); root.rotation.y = Math.sin(a) * 0.22;
+    const lean = new THREE.Group(); lean.rotation.x = -Math.PI / 2 + 0.28 + Math.cos(a) * 0.12; root.add(lean);
+    let parent = lean; const segs = [], L = [0.85, 0.75, 0.65, 0.55];
+    L.forEach((len, j) => { const sg = new THREE.Group(); if (j > 0) sg.position.y = -L[j - 1]; parent.add(sg); const r = 0.17 - j * 0.03; sg.add(mesh(G.tent, sk, r, len, r)); segs.push(sg); parent = sg; });
+    g.add(root); arms.push({ segs, i, k: 1 });
+  }
+  [-1, 1].forEach((s, i) => {
+    const root = new THREE.Group(); root.position.set(s * 0.16, 1.18, 1.1); root.rotation.y = s * 0.1;
+    const lean = new THREE.Group(); lean.rotation.x = -Math.PI / 2 + 0.2; root.add(lean);
+    let parent = lean; const segs = [], L = [1.2, 1.2, 1.0, 0.9];
+    L.forEach((len, j) => { const sg = new THREE.Group(); if (j > 0) sg.position.y = -L[j - 1]; parent.add(sg); const r = 0.1 - j * 0.012; sg.add(mesh(G.tent, dark, r, len, r)); if (j === 3) sg.add(mesh(G.sph, dark, 0.3, 0.55, 0.14, 0, -len - 0.1, 0)); segs.push(sg); parent = sg; });
+    g.add(root); arms.push({ segs, i: i + 8, k: 1.5 });
+  });
+  g.scale.setScalar(0.85);
+  return { g, update(t, mv) {
+    fins.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 5) * 0.32 * (0.4 + mv); });
+    mantle.scale.z = 3.6 * (1 + Math.sin(t * 3.2) * 0.025);
+    arms.forEach(({ segs, i, k }) => segs.forEach((sg, j) => { sg.rotation.x = (j > 0 ? 0.3 : 0) + Math.sin(t * 3 - j * 0.9 + i * 0.8) * 0.22 * k * (0.3 + mv); sg.rotation.z = Math.sin(t * 2.2 - j * 0.7 + i) * 0.12 * k; }));
+  } };
+}
+
+/**
+ * Garde Requin : corps fuselé à mâchoire dentée, queue qui bat plus vite en mouvement.
+ * @returns {Creature}
+ */
+export function makeRequin() {
+  const g = new THREE.Group(), top = skin(0x56707f, 'scale', 4, 0.6, 0.02), bel = skin(0xe4ecf0, 'scale', 4, 0.5, 0.02), tooth = std(0xffffff, { roughness: 0.3 });
+  const main = new THREE.Group(); g.add(main);
+  main.add(mesh(G.sph, top, 1.7, 1.5, 5.4, 0, 0, 0)); main.add(mesh(G.sph, bel, 1.45, 0.8, 4.6, 0, -0.38, 0.1));
+  const snout = mesh(G.cone, top, 1.35, 1.9, 1.2, 0, 0, 3.0); snout.rotation.x = Math.PI / 2; main.add(snout);
+  for (let i = 0; i < 11; i++) { const a = -1 + i * 0.2, t = mesh(G.cone, tooth, 0.08, 0.3, 0.08, Math.sin(a) * 0.55, -0.6, 2.3 + Math.cos(a) * 0.3 - Math.abs(a) * 0.2); t.rotation.x = Math.PI; main.add(t); }
+  const jaw = new THREE.Group(); jaw.position.set(0, -0.5, 1.2); main.add(jaw);
+  jaw.add(mesh(G.sph, bel, 0.95, 0.3, 2.3, 0, -0.12, 1.0));
+  for (let i = 0; i < 9; i++) { const a = -0.8 + i * 0.2, t = mesh(G.cone, tooth, 0.08, 0.28, 0.08, Math.sin(a) * 0.45, 0.06, 1.55 + Math.cos(a) * 0.45 - Math.abs(a) * 0.25); jaw.add(t); }
+  const mouth = new THREE.Object3D(); mouth.position.set(0, -0.4, 2.3); main.add(mouth);
+  [-1, 1].forEach((s) => { eye(main, s * 0.62, 0.22, 2.1, 0.11); const f = mesh(G.cone, top, 0.14, 2.1, 1.0, s * 0.85, -0.55, 0.9); f.rotation.z = -s * 1.2; f.rotation.x = 0.2; main.add(f); });
+  const dor = mesh(G.cone, top, 0.2, 1.7, 1.5, 0, 1.0, 0.3); dor.rotation.x = -0.35; main.add(dor);
+  const tailG = new THREE.Group(); tailG.position.z = -2.5; main.add(tailG);
+  tailG.add(mesh(G.sph, top, 0.9, 0.85, 1.9, 0, 0, -0.7));
+  const up = mesh(G.cone, top, 0.14, 2.1, 1.1, 0, 0.55, -1.7); up.rotation.x = -0.9; tailG.add(up);
+  const lo = mesh(G.cone, top, 0.14, 1.3, 0.8, 0, -0.35, -1.7); lo.rotation.x = -2.1; tailG.add(lo);
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK;
+    main.position.z = a.lunge * 2.4; main.rotation.x = -a.open * 0.1 - a.gulp * 0.05;
+    main.rotation.y = Math.sin(t * 2.6) * 0.05; tailG.rotation.y = Math.sin(t * 3.4) * 0.35 * (0.5 + mv + a.lunge);
+    jaw.rotation.x = 0.03 + a.open * 0.85;
+  } };
+}
+
+/**
+ * Garde Homard : carapace segmentée, bras à pinces, pattes qui marchent.
+ * @returns {Creature}
+ */
+export function makeHomard() {
+  const g = new THREE.Group(), sh = skin(0x3a5ea8, 'spot', 3.4, 0.7, 0.035), cl = skin(0xc9692a, 'spot', 4, 0.65, 0.03), leg = skin(0x2c4a88, 'scale', 7, 0.5, 0.02);
+  g.add(mesh(G.sph, sh, 1.2, 0.85, 1.8, 0, 0.6, 0.4));
+  const ro = mesh(G.cone, sh, 0.5, 0.9, 0.4, 0, 0.62, 1.5); ro.rotation.x = Math.PI / 2; g.add(ro);
+  const abd = []; let parent = g;
+  for (let i = 0; i < 5; i++) { const sg = new THREE.Group(); sg.position.set(0, 0, i ? -0.5 : -0.5); parent.add(sg); const w = 1.0 - i * 0.1; sg.add(mesh(G.sph, sh, w, 0.7 - i * 0.04, 0.7, 0, 0.5, -0.35)); abd.push(sg); parent = sg; }
+  [-0.5, 0, 0.5].forEach((x) => { const f = mesh(G.sph, cl, 0.5, 0.06, 0.8, x, 0.4, -0.9); f.rotation.y = x; parent.add(f); });
+  const claws = [], arms = [];
+  [-1, 1].forEach((s) => {
+    const arm = new THREE.Group(); arm.position.set(s * 0.65, 0.55, 1.0); g.add(arm); arms.push([arm, s]);
+    const up = mesh(G.cyl, leg, 0.2, 1.1, 0.2, s * 0.2, 0, 0.5); up.rotation.x = Math.PI / 2; arm.add(up);
+    const pa = new THREE.Group(); pa.position.set(s * 0.2, 0, 1.1); arm.add(pa);
+    pa.add(mesh(G.sph, cl, 0.6, 0.35, 0.9, 0, 0, 0.35));
+    const p1 = mesh(G.cone, cl, 0.22, 0.8, 0.14, 0.15, 0, 0.95), p2 = mesh(G.cone, cl, 0.22, 0.8, 0.14, -0.15, 0, 0.95); p1.rotation.x = Math.PI / 2; p2.rotation.x = Math.PI / 2; pa.add(p1, p2); claws.push([p1, p2, s]);
+    eye(g, s * 0.25, 1.22, 1.15, 0.09);
+  });
+  const legs = [];
+  [-1, 1].forEach((s) => { for (let i = 0; i < 3; i++) { const piv = new THREE.Group(); piv.position.set(s * 0.5, 0.4, 0.1 + i * 0.35); g.add(piv); const l = mesh(G.cyl, leg, 0.08, 0.95, 0.08, s * 0.4, -0.15, 0); l.rotation.z = -s * 0.95; piv.add(l); legs.push([piv, s, i]); } });
+  const ants = [];
+  [-1, 1].forEach((s) => { const a = mesh(G.cone, leg, 0.05, 2.8, 0.05, s * 0.2, 1.1, 2.4); a.rotation.set(1.25, 0, s * 0.25); g.add(a); ants.push([a, s]); });
+  const body = new THREE.Group(); [...g.children].forEach((c) => body.add(c)); g.add(body);
+  const mouth = new THREE.Object3D(); mouth.position.set(0, 0.5, 1.7); body.add(mouth);
+  g.scale.setScalar(1.15);
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK;
+    body.position.z = a.lunge * 1.6; body.rotation.x = -a.open * 0.1 + a.gulp * 0.06;
+    legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(t * 7 + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.32 * mv; });
+    claws.forEach(([c1, c2, s]) => { const o = 0.22 + 0.16 * Math.sin(t * 1.8 + s) * (1 - a.open) + a.open * 0.7; c1.rotation.y = -o; c2.rotation.y = o; });
+    arms.forEach(([arm, s]) => { arm.rotation.y = -s * (0.15 * a.open + 0.55 * Math.max(0, a.lunge) * (1 - 0.6 * a.gulp)); });
+    abd.forEach((sg, i) => { sg.rotation.x = Math.sin(t * 1.6 - i * 0.5) * 0.06 + a.gulp * 0.05; });
+    ants.forEach(([an, s]) => { an.rotation.z = s * 0.25 + Math.sin(t * 2.4 + s) * 0.12; });
+  } };
+}
+
+const spineGeoCache = {};
+/**
+ * Forme d'une épine de poisson-globe (cône effilé), fusionnée pour tout le hérisson.
+ * @returns {THREE.BufferGeometry}
+ */
+function spineGeo() {
+  if (spineGeoCache.g) return spineGeoCache.g;
+  const parts = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), n = 48;
+  for (let k = 0; k < n; k++) {
+    const y = 1 - (k / (n - 1)) * 2, rad = Math.sqrt(1 - y * y), th = k * 2.399963, dir = new THREE.Vector3(Math.cos(th) * rad, y, Math.sin(th) * rad);
+    const s = new THREE.ConeGeometry(0.05, 0.55, 5, 1); s.translate(0, 0.27, 0); q.setFromUnitVectors(up, dir); s.applyQuaternion(q); s.translate(dir.x * 0.8, dir.y * 0.72, dir.z * 0.86); parts.push(ni(s));
+  }
+  return (spineGeoCache.g = mergeGeometries(parts));
+}
+/**
+ * Garde Poisson-globe : corps rond hérissé d'épines ; le drapeau inf le gonfle quand il a repéré un héros.
+ * @returns {Creature}
+ */
+export function makeGlobe() {
+  const g = new THREE.Group(), sk = skin(0xe0c24e, 'spot', 3, 0.7, 0.04), bel = skin(0xf2ead0, 'spot', 3.4, 0.5, 0.03), spM = std(0xf4e9b0, { roughness: 0.5 });
+  const body = new THREE.Group(); g.add(body);
+  body.add(mesh(G.sph, sk, 1.7, 1.5, 1.8, 0, 0, 0)); body.add(mesh(G.sph, bel, 1.4, 0.9, 1.5, 0, -0.38, 0.15));
+  const sp = new THREE.Mesh(spineGeo(), spM); body.add(sp);
+  [-1, 1].forEach((s) => eye(body, s * 0.6, 0.3, 0.62, 0.17));
+  const gm = mesh(G.sph, mDark, 0.34, 0.2, 0.2, 0, -0.12, 0.9); body.add(gm);
+  const mouth = new THREE.Object3D(); mouth.position.set(0, -0.12, 1.0); body.add(mouth);
+  const tl = mesh(G.cone, sk, 0.12, 1.0, 0.8, 0, 0, -1.05); tl.rotation.x = -Math.PI / 2; body.add(tl);
+  const pect = [];
+  [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.8, -0.1, 0.1); body.add(f); f.add(mesh(G.sph, sk, 0.6, 0.08, 0.45, s * 0.3, 0, 0)); pect.push([f, s]); });
+  let kk = 0;
+  return { g, mouth, update(t, mv, inf, atk) {
+    const a = atk || NO_ATTACK;
+    kk = lerp(kk, inf ? 1 : 0, 0.07); body.scale.setScalar((1 + 0.5 * kk) * (1 + 0.35 * a.gulp)); sp.scale.setScalar(0.92 + 0.08 * kk);
+    body.position.z = a.lunge * 0.9; gm.scale.set(0.34 + a.open * 0.55, 0.2 + a.open * 0.7, 0.2 + a.open * 0.3);
+    pect.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 8) * 0.4; });
+    body.rotation.z = Math.sin(t * 1.5) * 0.05; tl.rotation.y = Math.sin(t * 5) * 0.4;
+  } };
+}
+
+/**
+ * PNJ Tortue : carapace bombée, quatre palettes qui battent, tête avancée.
+ * @returns {Creature}
+ */
+export function makeTortue() {
+  const g = new THREE.Group(), shell = skin(0x7a8f3c, 'rock', 2.2, 0.8, 0.05), plas = skin(0xd8d09a, 'spot', 2.4, 0.6, 0.03), flesh = skin(0x9aa860, 'scale', 5, 0.55, 0.02);
+  g.add(mesh(G.sph, shell, 2.5, 1.2, 3.1, 0, 0.1, 0)); g.add(mesh(G.sph, plas, 2.2, 0.5, 2.8, 0, -0.35, 0));
+  const hd = new THREE.Group(); hd.position.set(0, 0.0, 1.7); g.add(hd);
+  hd.add(mesh(G.sph, flesh, 0.7, 0.6, 1.0, 0, 0, 0.35)); eye(hd, 0.28, 0.18, 0.7, 0.09); eye(hd, -0.28, 0.18, 0.7, 0.09);
+  const fl = [];
+  [-1, 1].forEach((s) => {
+    const f = new THREE.Group(); f.position.set(s * 1.05, -0.1, 0.8); g.add(f); f.add(mesh(G.sph, flesh, 2.0, 0.16, 0.8, s * 0.95, 0, 0)); fl.push([f, s, 0]);
+    const r = new THREE.Group(); r.position.set(s * 0.9, -0.1, -1.1); g.add(r); r.add(mesh(G.sph, flesh, 1.0, 0.12, 0.6, s * 0.45, 0, 0)); fl.push([r, s, 1]);
+  });
+  const tl = mesh(G.cone, flesh, 0.2, 0.7, 0.2, 0, -0.05, -1.7); tl.rotation.x = -Math.PI / 2; g.add(tl);
+  g.scale.setScalar(1.15);
+  return { g, update(t) { fl.forEach(([f, s, r]) => { f.rotation.z = s * Math.sin(t * 1.4 - r * 1.2) * 0.38; f.rotation.y = s * Math.cos(t * 1.4 - r * 1.2) * 0.1; }); hd.rotation.y = Math.sin(t * 0.5) * 0.15; } };
+}
+
+/**
+ * PNJ Raie : disque plat aux ailes ondulantes et longue queue.
+ * @returns {Creature}
+ */
+export function makeRaie() {
+  const g = new THREE.Group(), sk = skin(0xa68a62, 'spot', 3.4, 0.7, 0.04), bel = std(0xe8dcc0);
+  g.add(mesh(G.sph, sk, 3.0, 0.36, 3.3, 0, 0, 0)); g.add(mesh(G.sph, bel, 2.6, 0.2, 2.9, 0, -0.14, 0));
+  const nose = mesh(G.cone, sk, 0.9, 1.1, 0.3, 0, 0, 1.9); nose.rotation.x = Math.PI / 2; g.add(nose);
+  const w = [];
+  [-1, 1].forEach((s) => {
+    const a = new THREE.Group(); a.position.set(s * 0.8, 0, -0.1); g.add(a); a.add(mesh(G.sph, sk, 2.8, 0.1, 3.0, s * 1.1, 0, 0));
+    const b = new THREE.Group(); b.position.set(s * 1.6, 0, 0); a.add(b); b.add(mesh(G.sph, sk, 2.0, 0.08, 2.2, s * 0.8, 0, -0.3)); w.push([a, b, s]);
+    eye(g, s * 0.4, 0.22, 0.9, 0.1);
+  });
+  const tl = mesh(G.cone, sk, 0.12, 4.2, 0.12, 0, 0, -3.4); tl.rotation.x = -Math.PI / 2; g.add(tl);
+  const barb = mesh(G.cone, barbM, 0.06, 0.6, 0.06, 0, 0.1, -2.6); barb.rotation.x = -Math.PI / 2 + 0.2; g.add(barb);
+  return { g, update(t) { w.forEach(([a, b, s]) => { a.rotation.z = s * Math.sin(t * 2.2) * 0.22; b.rotation.z = s * Math.sin(t * 2.2 - 0.9) * 0.28; }); tl.rotation.y = Math.sin(t * 1.3) * 0.2; } };
+}
+
+/**
+ * PNJ Hippocampe : corps et queue en segments dressés, nageoire dorsale qui vibre.
+ * @returns {Creature}
+ */
+export function makeHippocampe() {
+  const g = new THREE.Group(), sk = skin(0xf0b43c, 'scale', 4.5, 0.65, 0.03), bel = skin(0xf6d27a, 'scale', 5, 0.55, 0.02), fin = std(0xffd98a, { transparent: true, opacity: 0.85 });
+  g.add(mesh(G.sph, sk, 0.5, 0.5, 0.55, 0, 1.75, 0.12)); const sn = mesh(G.cone, sk, 0.16, 0.75, 0.16, 0, 1.68, 0.6); sn.rotation.x = Math.PI / 2; g.add(sn);
+  eye(g, 0.2, 1.88, 0.3, 0.07); eye(g, -0.2, 1.88, 0.3, 0.07);
+  for (let i = 0; i < 3; i++) { const c = mesh(G.cone, sk, 0.06, 0.28, 0.06, 0, 2.05 - i * 0.04, -0.05 - i * 0.12); c.rotation.x = -0.3; g.add(c); }
+  g.add(mesh(G.sph, sk, 0.65, 1.15, 0.6, 0, 1.0, -0.02)); g.add(mesh(G.sph, bel, 0.45, 0.9, 0.35, 0, 1.0, 0.2));
+  const df = mesh(G.sph, fin, 0.04, 0.55, 0.45, 0, 1.1, -0.4); g.add(df);
+  const root = new THREE.Group(); root.position.set(0, 0.5, -0.02); g.add(root);
+  let parent = root; const segs = [];
+  for (let i = 0; i < 9; i++) { const sg = new THREE.Group(); sg.position.y = i ? -0.38 : 0; sg.rotation.x = -0.36; parent.add(sg); const w = 0.5 - i * 0.04; sg.add(mesh(G.sph, sk, w, 0.5, w, 0, -0.19, 0)); segs.push(sg); parent = sg; }
+  g.scale.setScalar(1.3);
+  return { g, update(t) { segs.forEach((sg, i) => { sg.rotation.x = -0.36 + Math.sin(t * 2 - i * 0.5) * 0.05; }); df.rotation.y = Math.sin(t * 14) * 0.3; g.rotation.z = Math.sin(t * 1.2) * 0.04; } };
+}
+
+/**
+ * Garde Baleine : très grand modèle (environ 34 m) qui reste toujours au niveau 4 (sphère de détection) et projette une grande ombre au sol.
+ * @returns {Creature}
+ */
+export function makeBaleine() {
+  const g = new THREE.Group(), top = skin(0x33485c, 'scale', 2.6, 0.6, 0.02), belly = skin(0xc4d3dc, 'scale', 2.8, 0.5, 0.02), bone = std(0xe9e2cf, { roughness: 0.5 });
+  const main = new THREE.Group(); g.add(main);
+  main.add(mesh(G.sph, top, 6.6, 6.2, 17, 0, 0, 0));
+  main.add(mesh(G.sph, belly, 5.7, 3.2, 15, 0, -1.8, 0.4));
+  main.add(mesh(G.sph, top, 5.8, 5.2, 8.4, 0, -0.2, 7.2));
+  const jaw = new THREE.Group(); jaw.position.set(0, -2.1, 6.6); main.add(jaw);
+  jaw.add(mesh(G.sph, belly, 5.2, 1.7, 9.2, 0, -0.2, 0.9));
+  for (let i = 0; i < 9; i++) { const z = -1.2 + i * 1.0; [-1, 1].forEach((s) => jaw.add(mesh(G.cone, bone, 0.25, 0.9, 0.25, s * 2.3, 0.6, z + 1.8))); }
+  [-1, 1].forEach((s) => eye(main, s * 3.1, 0.15, 9.4, 0.38));
+  [[0, 3.1, 8.6, 0.9], [-1.2, 3.0, 7.0, 0.6], [1.3, 3.1, 7.4, 0.6]].forEach(([x, y, z, r]) => main.add(mesh(G.sph, top, r * 2, r * 1.4, r * 2, x, y, z)));
+  const fins = [];
+  [-1, 1].forEach((s) => {
+    const f = new THREE.Group(); f.position.set(s * 3.1, -2.2, 4.2); main.add(f);
+    f.add(mesh(G.sph, top, 5.2, 0.5, 2.2, s * 2.4, 0, -0.6)); fins.push([f, s]);
+  });
+  const dorsal = mesh(G.cone, top, 0.9, 2.2, 2.4, 0, 3.4, -5.5); dorsal.rotation.x = -0.5; main.add(dorsal);
+  const tail = new THREE.Group(); tail.position.set(0, 0, -7.4); main.add(tail);
+  tail.add(mesh(G.sph, top, 3.8, 3.4, 8.6, 0, 0, -3.6));
+  const flukes = new THREE.Group(); flukes.position.set(0, 0.2, -8.6); tail.add(flukes);
+  [-1, 1].forEach((s) => { const f = mesh(G.sph, top, 5.4, 0.45, 3.0, s * 2.5, 0, -0.5); f.rotation.y = s * 0.35; flukes.add(f); });
+  g.scale.setScalar(1);
+  const mouth = new THREE.Object3D(); mouth.position.set(0, -0.8, 9.8); main.add(mouth);
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK;
+    main.position.z = a.lunge * 5.5; main.rotation.x = Math.sin(t * 0.5) * 0.02 - a.open * 0.06 + a.gulp * 0.03; tail.rotation.x = Math.sin(t * (0.9 + 0.5 * mv)) * 0.16; flukes.rotation.x = Math.sin(t * (0.9 + 0.5 * mv) - 0.8) * 0.2;
+    fins.forEach(([f, s]) => { f.rotation.z = s * (0.15 + Math.sin(t * 0.8) * 0.18); });
+    jaw.rotation.x = 0.04 + Math.sin(t * 0.6) * 0.03 * (1 - a.open) + a.open * 0.62;
+  } };
+}
+
+/**
+ * Une créature construite : son groupe 3D et sa fonction d'animation.
+ * @typedef {object} Creature
+ * @property {THREE.Group} g groupe à ajouter à la scène
+ * @property {(t: number, mv?: number, flag?: boolean, atk?: import('./attack.js').AttackPose|null) => void} update anime la créature à l'instant t, allure mv de 0 à 1, drapeau d'état de l'espèce, pose d'attaque (gardes mangeurs)
+ * @property {THREE.Object3D} [mouth] repère de la gueule, dans le repère de la créature ; le point où la proie disparaît lors d'une attaque
+ * @property {{ mats: THREE.Material[], lods: any[] }} [own] ressources enregistrées par buildCreature
+ * @property {THREE.Object3D} [orb] leurre lumineux de la baudroie
+ * @property {THREE.Material} [skin] peau de la seiche, dont le camouflage change le rendu
+ * @property {number} [minExtra] niveau d'extras de qualité minimal pour apparaître (faune d'ambiance)
+ * @property {THREE.Mesh} [shadow] ombre au sol associée (grandes créatures d'ambiance)
+ * @property {number} [bx] position de base en x (petites méduses d'ambiance)
+ * @property {number} [by] position de base en y
+ * @property {number} [bz] position de base en z
+ * @property {number} [ph] phase d'animation propre à la créature
+ * @property {THREE.Object3D} [hl] halo de la baudroie
+ */
+
+/**
+ * Remplace la géométrie de toutes les créatures enregistrées par le niveau de détail demandé.
+ * @param {number} l niveau de détail : 0 bas, 1 moyen, 2 élevé
+ */
+export function applyCreatureLod(l) { lodMeshes.forEach(([o, nm]) => { o.geometry = geo(nm, l); }); }
+
+/**
+ * Construit une créature en enregistrant ce qu'elle ajoute aux listes partagées (matériaux, maillages à niveaux
+ * de détail), pour pouvoir tout retirer proprement ensuite avec dropCreature.
+ * @template {any[]} A
+ * @param {(...a: A) => any} fn fabrique make*() à appeler
+ * @param {A} a arguments de la fabrique
+ * @returns {any} la créature `{ g, update, own, ... }`
+ */
+export function buildCreature(fn, ...a) {
+  const ts = track.on; track.on = true;
+  const m0 = smoothMats.length, l0 = lodMeshes.length, c = fn(...a);
+  track.on = ts; c.own = { mats: smoothMats.slice(m0), lods: lodMeshes.slice(l0) }; return c;
+}
+
+/**
+ * Libère les matériaux et désinscrit les maillages d'une créature créée avec buildCreature.
+ * @param {any} c créature à libérer (sans effet si elle n'a pas été construite par buildCreature)
+ */
+export function dropCreature(c) {
+  if (!c || !c.own) return;
+  c.own.lods.forEach((x) => { const i = lodMeshes.indexOf(x); if (i >= 0) lodMeshes.splice(i, 1); });
+  c.own.mats.forEach((m) => { const i = smoothMats.indexOf(m); if (i >= 0) smoothMats.splice(i, 1); m.dispose(); });
+  c.own = null;
+}
+
+/**
+ * Fabrique de chaque espèce, par clé du catalogue species.js.
+ * @type {Record<string, (...a: any[]) => any>}
+ */
+export const MAKERS = {
+  murene: makeMurene, crabe: makeCrabe, calamar: makeCalamar, seiche: makeSeiche,
+  baudroie: makeBaudroie, requin: makeRequin, homard: makeHomard, globe: makeGlobe, baleine: makeBaleine,
+  meduse: makeMeduse, tortue: makeTortue, raie: makeRaie, hippo: makeHippocampe, manta: makeManta,
+};

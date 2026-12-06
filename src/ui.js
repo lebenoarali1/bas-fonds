@@ -1,0 +1,522 @@
+/**
+ * @file Interface : écrans (titre, sélection, options, commandes, atelier, crédits, pause, fin), barre des héros, journal, menu de qualité.
+ *
+ * Rôle : tout le DOM autour du jeu. Le jeu lui-même reste dans main.js ; ici on ne touche qu'aux éléments de la page.
+ * Utilisé par : main.js (createUI avec les actions à appeler : jouer, éditer, atelier, qualité, touches).
+ * Comment : createUI construit les écrans une fois, puis les affiche par le nom d'écran (show, go). Les textes d'aide sont déduits
+ * de keymap.js pour suivre les touches réaffectées. L'écran Atelier lit l'état de la visionneuse via les commandes de main.js.
+ * Manipule : le DOM (classes et attributs de body), keymap.js, rules.js (difficulté), level.js (liste des niveaux), species.js (atelier).
+ */
+
+import { el, $ } from './dom.js';
+import { ACTIONS, FIXED, describe, labelOf, tokenOf, rebind, defaultMap, byKeyAction } from './keymap.js';
+import { DIFFICULTY } from './rules.js';
+import { store } from './store.js';
+import { genParams, SIZES, SIZE_NAMES, GEN_RANGES } from './level.js';
+import { SPECIES, SPECIES_KEYS, colorOf, castsGroundShadow, speciesByRole } from './species.js';
+
+/**
+ * Durée lisible en français : minutes et secondes.
+ * @param {number} s durée en secondes
+ * @returns {string} par exemple « 2 min 05 s »
+ */
+export const fmtTime = (s) => { const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ' min ' + String(r).padStart(2, '0') + ' s'; };
+
+const LEVELS = [
+  { id: 'recif', name: 'Grand récif', desc: 'Carte de 220 par 220 : récifs, forêts d\'algues, canyon et sources chaudes. Objectif : atteindre l\'épave.' },
+  { id: 'gen', name: 'Carte générée', desc: 'Une carte tirée d\'une graine : la même graine redonne toujours la même carte. Taille, densité et ennemis réglables.' },
+];
+const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre', ambient: 'faune d\'ambiance' };
+const QUAL_SHORT = ['Le plus léger', 'Textures de base', 'Relief, décor complet', 'Ombres, bloom, formes lissées', 'Lanternes, relief fin', 'Tout au maximum'];
+
+/**
+ * Construit toute l'interface HTML : écrans (titre, sélection de niveau, options, commandes, crédits, atelier, pause, fin), barre des héros, journal d'évènements et menu de qualité. Ne touche que le DOM : les actions du jeu passent par api.
+ * @param {any} api services de main.js : game, HEROES, QUAL, opts, audio, atelier, start, pause, setQ, openEditor, levelInfo, saved, etc.
+ * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,atelierTick:Function,capturing:boolean}} commandes de l'interface
+ */
+export function createUI(api) {
+  const { game, HEROES, QUAL, opts, audio } = api;
+  const layer = $('#layer'), chipsEl = $('#chips'), logEl = $('#log'), qpop = $('#qpop');
+  const scr = {};
+  let capture = null; // { id, btn }
+  /** @type {any} */ let keysMsg = null;
+  /** @type {HTMLElement|null} */ let foot = null;
+  /** @type {ReturnType<typeof setTimeout>|0} */ let footT = 0;
+  const footTxt = 'Prévu pour PC : souris et clavier. L\'écran tactile fonctionne en mode de secours.';
+
+  /**
+   * Crée un écran plein cadre dans la couche d'interface et le mémorise sous son identifiant.
+   * @param {string} id identifiant, préfixé s- dans le DOM
+   * @param {string} [cls] classes CSS supplémentaires
+   * @returns {HTMLElement}
+   */
+  function screen(id, cls = '') { const s = el('section', 'scr ' + cls); s.id = 's-' + id; layer.appendChild(s); scr[id] = s; return s; }
+  /**
+   * Bouton de menu avec une légende facultative.
+   * @param {string} label texte
+   * @param {string} [cls] classes CSS
+   * @param {(() => void)|null} [fn] action au clic
+   * @param {string} [sub] légende en petit sous le texte
+   * @returns {HTMLButtonElement}
+   */
+  const btn = (label, cls, fn, sub) => { const b = el('button', 'mb ' + (cls || ''), label + (sub ? '<i>' + sub + '</i>' : '')); if (fn) b.addEventListener('click', fn); return b; };
+  /**
+   * Carte de contenu avec un titre.
+   * @param {string} title titre
+   * @param {boolean} [wide] vrai pour une carte large
+   * @returns {HTMLElement}
+   */
+  const panel = (title, wide) => { const p = el('div', 'pn' + (wide ? ' wide' : ''), '<h2>' + title + '</h2>'); return p; };
+  /**
+   * Enregistre les réglages dans le navigateur.
+   */
+  const saveOpts = () => { store.set('opts', opts); };
+
+  /* ---------- titre */
+  const sMenu = screen('menu');
+  {
+    const inn = el('div', 'in');
+    inn.appendChild(el('div', 'brand', '<small>Tactique furtive</small><h1>Bas Fonds</h1><p>Stealth tactique en temps réel. Version de test 0.9 : cartes générées, éditeur de niveaux avec export, atelier des personnages et attaques des gardes.</p>'));
+    const list = el('div', 'mlist');
+    list.appendChild(btn('Jouer', 'big', () => api.start()));
+    list.appendChild(btn('Continuer', '', null, 'aucune sauvegarde')).disabled = true;
+    list.appendChild(btn('Sélection de niveau', '', () => go('select')));
+    list.appendChild(btn('Éditeur de niveau', '', () => api.openEditor('copy')));
+    list.appendChild(btn('Atelier des personnages', '', () => api.atelier.open()));
+    list.appendChild(btn('Options', '', () => go('options')));
+    list.appendChild(btn('Commandes', '', () => go('keys')));
+    list.appendChild(btn('Crédits', '', () => go('credits')));
+    list.appendChild(btn('Plein écran', '', () => api.fullscreen()));
+    inn.appendChild(list);
+    foot = el('div', 'foot', footTxt); inn.appendChild(foot);
+    sMenu.appendChild(inn);
+  }
+
+  /* ---------- sélection */
+  const sSel = screen('select', 'dim');
+  const selBox = panel('Sélection de mission', true); sSel.appendChild(selBox);
+  const selLevels = el('div', 'cards'), selGen = el('div', 'genbox'), selSaved = el('div', 'saved'), selHeroes = el('div', 'cards hz'), selDiff = el('div', 'seg'), selNote = el('div', 'note'), selRecap = el('div', 'lvinfo');
+  const pvCv = el('canvas', 'pv'); pvCv.width = pvCv.height = 180;
+  const selFile = el('input'); selFile.type = 'file'; selFile.accept = '.json,application/json'; selFile.style.display = 'none';
+  const selMid = el('div', 'selmid'); selMid.append(el('div', 'selpv', ''), selRecap); selMid.firstChild.appendChild(pvCv);
+  selBox.append(el('h3', '', 'Niveau'), selLevels, selMid, selGen, el('h3', '', 'Mes niveaux'), selSaved, el('h3', '', 'Équipe (au moins un héros)'), selHeroes, el('h3', '', 'Difficulté'), selDiff, selNote, selFile);
+  const selActs = el('div', 'acts'); selActs.append(btn('Retour', '', () => go('menu')), btn('Lancer la mission', 'big', () => api.start()));
+  selBox.appendChild(selActs);
+  /**
+   * Affiche un message dans la sélection de niveau et au bas du menu titre.
+   * @param {string} m texte
+   */
+  const notice = (m) => { selNote.textContent = m; if (foot) { foot.textContent = m; clearTimeout(footT); footT = setTimeout(() => { foot.textContent = footTxt; }, 6000); } };
+  /** Met une date en forme courte en français (jour, mois, heure) ; chaîne vide si la date est invalide. */
+  const when = (t) => { try { return new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+  /**
+   * Choisit un niveau dans la sélection, enregistre le choix et le charge.
+   * @param {string} id 'recif', 'gen' ou 'slot:identifiant'
+   */
+  function changeLevel(id) { game.sel.level = id; api.saveSel(); api.levelChanged(); selNote.textContent = ''; renderSelect(); }
+  /**
+   * Dessine l'aperçu du niveau choisi : relief, gardes colorés par espèce, objectif et départ.
+   */
+  function drawPreview() {
+    const g = pvCv.getContext('2d'), S = pvCv.width, geo = api.levelGeom(), P = (x, z) => [(x / geo.mw * 0.5 + 0.5) * S, (z / geo.mw * 0.5 + 0.5) * S];
+    g.clearRect(0, 0, S, S); try { g.drawImage(api.previewCanvas(), 0, 0, S, S); } catch (e) { /* aperçu indisponible */ }
+    geo.enemies.forEach((e) => { const [x, y] = P(e.x, e.z); g.fillStyle = colorOf(e.kind); g.beginPath(); g.arc(x, y, 3, 0, 6.3); g.fill(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1; g.stroke(); });
+    const [gx, gy] = P(geo.goal.x, geo.goal.z); g.fillStyle = '#ffd25a'; g.beginPath(); g.moveTo(gx, gy - 7); g.lineTo(gx + 6, gy); g.lineTo(gx, gy + 7); g.lineTo(gx - 6, gy); g.closePath(); g.fill(); g.strokeStyle = '#4a3200'; g.stroke();
+    const [sx, sy] = P(geo.start.x, geo.start.z); g.fillStyle = '#7dffb0'; g.fillRect(sx - 5, sy - 5, 10, 10); g.strokeStyle = '#06331a'; g.strokeRect(sx - 5, sy - 5, 10, 10);
+  }
+  /**
+   * Affiche ou masque les réglages de la carte générée (graine, taille, densité, ennemis, zones, canyon).
+   */
+  function renderGen() {
+    selGen.innerHTML = ''; selGen.style.display = game.sel.level === 'gen' ? '' : 'none'; if (game.sel.level !== 'gen') return;
+    const g = genParams(game.sel.gen), upd = (patch) => { game.sel.gen = genParams({ ...game.sel.gen, ...patch }); api.saveSel(); api.levelChanged(); renderSelect(); };
+    /** Construit une ligne de réglage : libellé, contrôle et valeur affichée facultative. */
+    const row = (label, ctl, val) => { const r = el('div', 'r2'); r.appendChild(el('span', 'lb', label)); const w = el('div', 'gc'); w.appendChild(ctl); if (val != null) w.appendChild(el('span', 'gv', val)); r.appendChild(w); return r; };
+    const seed = el('input'); seed.type = 'number'; seed.min = '0'; seed.max = '4294967295'; seed.value = String(g.seed); seed.className = 'num'; seed.setAttribute('aria-label', 'Graine');
+    seed.addEventListener('change', () => upd({ seed: seed.value === '' ? 1 : +seed.value }));
+    const rnd = el('button', 'sb', 'Au hasard'); rnd.addEventListener('click', () => upd({ seed: 1 + Math.floor(Math.random() * 999999) }));
+    const sw = el('div', 'gc'); sw.append(seed, rnd);
+    const r0 = el('div', 'r2'); r0.append(el('span', 'lb', 'Graine'), sw);
+    const size = el('div', 'seg2'); Object.keys(SIZES).forEach((k) => { const b = el('button', 'tb' + (g.size === k ? ' on' : ''), SIZE_NAMES[k] + ' <i>' + SIZES[k] * 2 + ' m</i>'); b.addEventListener('click', () => upd({ size: k })); size.appendChild(b); });
+    /** Construit un curseur du générateur lié à la clé key ; la valeur est appliquée au relâchement. */
+    const rng = (key, min, max, step, fmt) => { const i = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = g[key]; i.setAttribute('aria-label', key); const v = el('span', 'gv', fmt(g[key])); i.addEventListener('input', () => { v.textContent = fmt(+i.value); }); i.addEventListener('change', () => upd({ [key]: +i.value })); const w = el('div', 'gc'); w.append(i, v); return w; };
+    /** Construit une ligne libellé et contrôle sans valeur affichée. */
+    const r = (lab, w) => { const x = el('div', 'r2'); x.append(el('span', 'lb', lab), w); return x; };
+    const can = el('button', 'tg' + (g.canyon ? ' on' : ''), g.canyon ? 'Oui' : 'Non'); can.addEventListener('click', () => upd({ canyon: !g.canyon }));
+    selGen.append(r0, r('Taille', size), r('Obstacles', rng('density', GEN_RANGES.density[0], GEN_RANGES.density[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Ennemis', rng('enemies', GEN_RANGES.enemies[0], GEN_RANGES.enemies[1], 1, (v) => String(v))), r('Zones de décor', rng('zones', GEN_RANGES.zones[0], GEN_RANGES.zones[1], 0.1, (v) => Math.round(v * 100) + ' %')), r('Canyon', can));
+  }
+  /**
+   * Liste les niveaux enregistrés dans le navigateur, avec leurs boutons d'action.
+   */
+  function renderSaved() {
+    selSaved.innerHTML = '';
+    const list = api.saved.list();
+    if (!list.length) selSaved.appendChild(el('div', 'note', 'Aucun niveau enregistré. Créez-en un dans l\'éditeur ou importez un fichier.'));
+    list.forEach((e) => {
+      const id = 'slot:' + e.id, on = game.sel.level === id, d = e.data;
+      const row = el('div', 'sv' + (on ? ' on' : '')), tx = el('button', 'svn', '<b></b><span></span>');
+      tx.firstChild.textContent = e.name; tx.lastChild.textContent = (d.half * 2) + ' m, ' + (d.enemies.filter((x) => !x.test).length + d.sonars.length) + ' ennemis, ' + d.objects.length + ' objets, ' + when(e.t);
+      tx.addEventListener('click', () => changeLevel(id));
+      const ex = el('button', 'sb', 'Exporter'); ex.addEventListener('click', () => { if (!api.saved.exportOne(e.id)) notice('Export impossible dans ce navigateur.'); });
+      const rm = el('button', 'sb', 'Supprimer'); let armed = false;
+      rm.addEventListener('click', () => { if (!armed) { armed = true; rm.textContent = 'Confirmer'; rm.classList.add('on'); setTimeout(() => { armed = false; rm.textContent = 'Supprimer'; rm.classList.remove('on'); }, 3000); return; }
+        api.saved.remove(e.id); if (on) { game.sel.level = 'recif'; api.saveSel(); api.levelChanged(); } renderSelect(); });
+      row.append(tx, ex, rm); selSaved.appendChild(row);
+    });
+    const acts = el('div', 'acts');
+    const imp = el('button', 'mb', 'Importer un fichier'); imp.addEventListener('click', () => selFile.click());
+    const expAll = el('button', 'mb', 'Exporter toutes mes cartes'); expAll.addEventListener('click', () => { const n = api.saved.exportAll(); notice(n ? n + ' carte(s) exportée(s) dans un seul fichier.' : 'Aucune carte enregistrée à exporter, ou export impossible dans ce navigateur.'); });
+    acts.append(btn('Nouveau niveau dans l\'éditeur', '', () => api.openEditor('blank')), btn('Modifier le niveau choisi', '', () => api.openEditor('copy')), imp, expAll);
+    selSaved.appendChild(acts);
+  }
+  selFile.addEventListener('change', async () => {
+    const f = selFile.files && selFile.files[0]; selFile.value = ''; if (!f) return;
+    try { const r = api.saved.importText(await f.text()); if (r.ok) { notice((r.count + (r.dup || 0) > 1 ? r.count + ' carte(s) importée(s)' + (r.dup ? ', ' + r.dup + ' déjà présente(s)' : '') + (r.skipped ? ' (' + r.skipped + ' ignorée(s))' : '') + ', la première est choisie : « ' + r.name + ' »' : 'Niveau « ' + r.name + ' » importé') + (r.errors ? ', avec ' + r.errors + ' erreur(s) à corriger dans l\'éditeur.' : '.')); renderSelect(); } else notice(r.error); } catch (e) { notice('Lecture du fichier impossible.'); }
+  });
+  /**
+   * Reconstruit l'écran de sélection : niveaux, réglages de la carte générée, niveaux enregistrés, héros, difficulté et informations du niveau.
+   */
+  function renderSelect() {
+    const sel = game.sel;
+    selLevels.innerHTML = '';
+    LEVELS.forEach((lv) => {
+      const b = el('button', 'lc' + (sel.level === lv.id ? ' on' : ''), '<b>' + lv.name + '</b>' + lv.desc);
+      b.addEventListener('click', () => changeLevel(lv.id));
+      selLevels.appendChild(b);
+    });
+    renderGen(); renderSaved();
+    const c = api.levelInfo();
+    selRecap.innerHTML = '<b></b><span>' + c.half * 2 + ' m par ' + c.half * 2 + ' m. ' + c.guards + ' ennemis : ' + c.cones + ' à cône de vision, ' + c.spheres + ' à sphère, ' + c.sonars + ' sonars. ' + c.objects + ' obstacles posés. Distance départ objectif : ' + c.distance + ' m.</span><em class="' + (c.errors ? 'bad' : c.warns ? 'mid' : 'good') + '"></em>';
+    selRecap.firstChild.textContent = c.name;
+    selRecap.lastChild.textContent = c.errors ? c.errors + ' erreur(s) : ' + c.issues.find((i) => i.sev === 'error').msg : c.warns ? 'Valide, ' + c.warns + ' avertissement(s) : ' + c.issues.find((i) => i.sev === 'warn').msg : 'Niveau valide : l\'objectif est atteignable.';
+    drawPreview();
+    selHeroes.innerHTML = '';
+    HEROES.forEach((h, i) => {
+      const on = !!sel.heroes[i];
+      const b = el('button', 'hc' + (on ? ' on' : ''), '<img alt="" src="' + (h.portrait || '') + '"><div class="tx"><span class="ck">' + (on ? 'Dans l\'équipe' : 'Absent') + '</span><b>' + h.name + '</b><span>' + h.role + '</span><span>Monte jusqu\'au niveau ' + h.lvMax + (h.fish ? ', sans limite de durée' : '') + '</span></div>');
+      b.style.setProperty('--c', h.css);
+      b.addEventListener('click', () => {
+        if (on && sel.heroes.filter(Boolean).length === 1) { selNote.textContent = 'Il faut au moins un héros dans l\'équipe.'; audio.play('denied'); return; }
+        sel.heroes[i] = !on; selNote.textContent = ''; api.saveSel(); renderSelect();
+      });
+      selHeroes.appendChild(b);
+    });
+    selDiff.innerHTML = '';
+    Object.entries(DIFFICULTY).forEach(([k, d]) => {
+      const b = el('button', 'tb' + (sel.diff === k ? ' on' : ''), d.label); b.style.minWidth = '110px';
+      b.addEventListener('click', () => { sel.diff = k; api.saveSel(); renderSelect(); }); selDiff.appendChild(b);
+    });
+    if (!selNote.textContent) selNote.textContent = DIFFICULTY[sel.diff].note;
+    else if (selNote.textContent.startsWith('Champs')) selNote.textContent = DIFFICULTY[sel.diff].note;
+  }
+
+  /* ---------- options */
+  const sOpt = screen('options', 'dim');
+  const optBox = panel('Options'); sOpt.appendChild(optBox);
+  const optBody = el('div'); optBody.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+  optBox.appendChild(optBody);
+  const optBack = btn('Retour', '', () => go(backTarget())); optBox.appendChild(optBack);
+  /**
+   * Ligne avec un interrupteur Oui ou Non.
+   * @param {string} label libellé
+   * @param {()=>boolean} get lit la valeur
+   * @param {(v:boolean)=>void} set écrit la valeur
+   * @returns {HTMLElement}
+   */
+  function tgl(label, get, set) {
+    const r = el('div', 'r2'); r.appendChild(el('span', 'lb', label));
+    const b = el('button', 'tg' + (get() ? ' on' : ''), get() ? 'Oui' : 'Non');
+    b.addEventListener('click', () => { set(!get()); b.classList.toggle('on', get()); b.textContent = get() ? 'Oui' : 'Non'; saveOpts(); });
+    r.appendChild(b); return r;
+  }
+  /**
+   * Reconstruit l'écran des options : son, affichage, qualité graphique, commandes.
+   */
+  function renderOptions() {
+    optBody.innerHTML = '';
+    optBody.appendChild(el('h3', '', 'Son'));
+    const rv = el('div', 'r2'); rv.appendChild(el('label', '', 'Volume'));
+    const rng = el('input'); rng.type = 'range'; rng.min = '0'; rng.max = '100'; rng.value = String(Math.round(opts.volume * 100)); rng.setAttribute('aria-label', 'Volume');
+    rng.addEventListener('input', () => { opts.volume = +rng.value / 100; audio.setVolume(opts.volume); saveOpts(); });
+    rng.addEventListener('change', () => audio.play('click'));
+    rv.appendChild(rng); optBody.appendChild(rv);
+    optBody.appendChild(tgl('Couper le son', () => opts.muted, (v) => { opts.muted = v; audio.setMuted(v); }));
+    optBody.appendChild(el('h3', '', 'Affichage'));
+    optBody.appendChild(tgl('Afficher les images par seconde', () => opts.fps, (v) => { opts.fps = v; document.body.classList.toggle('nofps', !v); }));
+    optBody.appendChild(tgl('Afficher l\'aide de départ', () => opts.hint, (v) => { opts.hint = v; }));
+    optBody.appendChild(el('h3', '', 'Qualité graphique'));
+    const qb = el('div'); qb.style.cssText = 'display:flex;flex-direction:column;gap:6px'; fillQuality(qb, false); optBody.appendChild(qb);
+    optBody.appendChild(el('h3', '', 'Commandes'));
+    optBody.appendChild(btn('Voir et modifier les touches', '', () => go('keys', true)));
+  }
+
+  /* ---------- commandes */
+  const sKeys = screen('keys', 'dim');
+  const keyBox = panel('Commandes'); sKeys.appendChild(keyBox);
+  const keyBody = el('div', 'kg'), keyMsg = el('div', 'msg');
+  const keyActs = el('div', 'acts'); keyActs.append(btn('Retour', '', () => go(backTarget())), btn('Touches par défaut', '', () => { api.setKeymap(defaultMap()); keysMsg = 'Touches par défaut rétablies.'; renderKeys(); }));
+  keyBox.append(el('p', '', 'Cliquez sur une touche puis appuyez sur la nouvelle. Échap annule. Une action modifiée n\'a plus qu\'une seule touche.'), keyMsg, keyBody, keyActs);
+  /**
+   * Reconstruit l'écran des commandes : touches modifiables par action, commandes fixes de la souris.
+   */
+  function renderKeys() {
+    keyBody.innerHTML = ''; keyMsg.textContent = keysMsg || ''; keysMsg = null;
+    const groups = [...new Set(ACTIONS.map((a) => a.group))];
+    groups.forEach((g) => {
+      keyBody.appendChild(el('h3', '', g));
+      ACTIONS.filter((a) => a.group === g).forEach((a) => {
+        const r = el('div', 'kr'); r.appendChild(el('span', '', a.label));
+        const b = el('button', 'kb', describe(api.keymap(), a.id)); b.dataset.id = a.id;
+        b.addEventListener('click', () => startCapture(a.id, b)); r.appendChild(b); keyBody.appendChild(r);
+      });
+    });
+    keyBody.appendChild(el('h3', '', 'Souris (fixes)'));
+    const f = el('div', 'kfix'); FIXED.forEach(([a, b]) => { f.appendChild(el('span', '', a)); f.appendChild(el('span', '', b)); }); keyBody.appendChild(f);
+  }
+  /**
+   * Attend la prochaine touche pour l'affecter à une action.
+   * @param {string} id identifiant d'action
+   * @param {HTMLElement} b bouton qui affiche l'attente
+   */
+  function startCapture(id, b) {
+    if (capture) capture.btn.classList.remove('wait');
+    capture = { id, btn: b }; b.classList.add('wait'); b.textContent = 'Appuyez sur une touche'; keyMsg.textContent = '';
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!capture) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) return;
+    const c = capture; capture = null; c.btn.classList.remove('wait');
+    if (e.code === 'Escape') { c.btn.textContent = describe(api.keymap(), c.id); return; }
+    const token = tokenOf(e, byKeyAction(c.id));
+    const r = rebind(api.keymap(), c.id, token);
+    api.setKeymap(r.map);
+    keysMsg = r.displaced.length ? labelOf(token) + ' retirée de : ' + r.displaced.map((id) => ACTIONS.find((a) => a.id === id).label).join(', ') + '.' : null;
+    renderKeys();
+  }, true);
+
+  /* ---------- crédits */
+  const sCred = screen('credits', 'dim');
+  const credBox = panel('Crédits'); sCred.appendChild(credBox);
+  credBox.append(el('p', '', 'Prototype conçu et construit avec Claude. Moteur 3D : Three.js. Formes, textures, lumières et sons sont tous générés par le code : aucun fichier image ou audio n\'est chargé.'), el('p', '', 'Inspiration de jeu : Desperados III et Shadow Tactics. Univers : sous la mer, camaraderie et panache.'), btn('Retour', '', () => go('menu')));
+
+  /* ---------- pause */
+  /* ---------- atelier des personnages */
+  const sAt = screen('atelier', 'atelier');
+  /** @type {[string, string[]][]} */
+  const AT_GROUPS = [['Héros', ['hero']], ['Gardes', ['guard', 'sonar']], ['PNJ neutres', ['neutral']], ['Faune d\'ambiance', ['ambient']]];
+  let atInfo = null;
+  /** Reconstruit le panneau de l'atelier : espèces, animations, qualité, rotation. */
+  function renderAtelier() {
+    const A = api.atelier, st = A.state(), sp = SPECIES[st.key];
+    sAt.innerHTML = '';
+    const p = panel('Atelier des personnages');
+    const back = el('button', 'atb', 'Retour'); back.id = 'atBack'; back.addEventListener('click', () => A.close());
+    const head = /** @type {HTMLElement} */ (p.querySelector('h2')); head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px'; head.appendChild(back);
+    AT_GROUPS.forEach(([title, roles]) => {
+      p.appendChild(el('h3', '', title));
+      const row = el('div', 'atrow');
+      SPECIES_KEYS.map((k) => SPECIES[k]).filter((s) => roles.includes(s.role)).forEach((s) => {
+        const b = el('button', 'atb' + (s.key === st.key ? ' on' : ''), s.label); b.dataset.k = s.key;
+        b.addEventListener('click', () => { A.select(s.key); renderAtelier(); }); row.appendChild(b);
+      });
+      p.appendChild(row);
+    });
+    p.appendChild(el('h3', '', 'Animation'));
+    const ar = el('div', 'atrow');
+    sp.anims.forEach((a) => { const b = el('button', 'atb' + (a.id === st.anim ? ' on' : ''), a.label); b.dataset.a = a.id; b.addEventListener('click', () => { A.anim(a.id); renderAtelier(); }); ar.appendChild(b); });
+    const spin = el('button', 'atb' + (st.spin ? ' on' : ''), 'Rotation'); spin.id = 'atSpin'; spin.addEventListener('click', () => { A.spin(!st.spin); renderAtelier(); }); ar.appendChild(spin);
+    const pz = el('button', 'atb' + (st.paused ? ' on' : ''), 'Pause'); pz.id = 'atPause'; pz.addEventListener('click', () => { A.pause(!st.paused); renderAtelier(); }); ar.appendChild(pz);
+    p.appendChild(ar);
+    if (sp.anims.some((a) => a.id === st.anim && a.attack)) {
+      p.appendChild(el('h3', '', 'Proie'));
+      const pr = el('div', 'atrow'); pr.id = 'atPrey';
+      speciesByRole('hero').forEach((h) => { const b = el('button', 'atb' + (h.key === st.prey ? ' on' : ''), h.label); b.dataset.p = h.key; b.addEventListener('click', () => { A.prey(h.key); renderAtelier(); }); pr.appendChild(b); });
+      p.appendChild(pr);
+    }
+    p.appendChild(el('h3', '', 'Qualité du rendu'));
+    const qr = el('div', 'atrow');
+    QUAL.forEach((qq, i) => { const b = el('button', 'atb' + (A.quality() === i ? ' on' : ''), qq.name); b.dataset.q = String(i); b.title = qq.desc; b.addEventListener('click', () => { A.setQuality(i); renderAtelier(); }); if (i < api.nq()) qr.appendChild(b); });
+    p.appendChild(qr);
+    atInfo = el('div', 'atinfo'); atInfo.id = 'atInfo'; p.appendChild(atInfo);
+    sAt.appendChild(p); atelierTick();
+  }
+  /** Met à jour le texte d'information : taille, ombre au sol, triangles, description de la qualité. */
+  function atelierTick() {
+    if (!atInfo) return;
+    const A = api.atelier, st = A.state(), sp = SPECIES[st.key], m = A.measure(), q = QUAL[A.quality()];
+    atInfo.innerHTML = '<b>' + sp.label + '</b> : ' + ROLE_NAMES[sp.role] + ', taille ' + m.size.toFixed(1) + ' m' + (sp.fixedLevel != null ? ', toujours au niveau ' + sp.fixedLevel : '') + '<br>Ombre au sol étendue : ' + (castsGroundShadow(sp.key) ? 'oui' : 'non') + '<br>' + Math.round(m.triangles / 100) / 10 + ' k triangles<br><span>' + q.desc + '</span>';
+  }
+
+  const sPause = screen('pause', 'dim center');
+  const pBox = panel('Pause'); pBox.style.width = 'min(380px,100%)'; sPause.appendChild(pBox);
+  const pl = el('div', 'mlist');
+  const pEd = btn('Retour à l\'éditeur', '', () => api.backToEditor());
+  pl.append(btn('Reprendre', 'big', () => api.resume()), pEd, btn('Options', '', () => go('options')), btn('Commandes', '', () => go('keys')), btn('Recommencer la mission', '', () => api.restart()), btn('Menu principal', '', () => api.toMenu()));
+  pBox.appendChild(pl);
+
+  /* ---------- fin de mission */
+  const sEnd = screen('end', 'dim center');
+  const endBox = panel('Mission accomplie'); endBox.style.width = 'min(420px,100%)'; sEnd.appendChild(endBox);
+  const endStats = el('div', 'stats'), endActs = el('div', 'acts');
+  const eEd = btn('Retour à l\'éditeur', '', () => api.backToEditor());
+  endActs.append(btn('Rejouer', 'big', () => api.restart()), eEd, btn('Continuer à jouer', '', () => api.continuePlay()), btn('Menu principal', '', () => api.toMenu()));
+  endBox.prepend(el('div', 'okt', 'Épave atteinte'));
+  endBox.append(endStats, endActs);
+  /**
+   * Remplit l'écran de fin de mission : durée, alertes, héros, altitude maximale, difficulté, héros arrivé.
+   * @param {{time:number,alerts:number,heroes:number,maxLvl:number,diff:string,by:string}} st statistiques de la partie
+   */
+  function renderEnd(st) {
+    /** Construit une ligne de l'écran de fin : un libellé et sa valeur (durée, alertes, etc.). */
+    const row = (a, b) => '<span>' + a + '</span><span>' + b + '</span>';
+    eEd.style.display = game.fromEditor ? '' : 'none';
+    endStats.innerHTML = row('Durée', fmtTime(st.time)) + row('Alertes', st.alerts) + row('Héros dans l\'équipe', st.heroes) + row('Altitude maximale atteinte', 'niveau ' + st.maxLvl) + row('Difficulté', DIFFICULTY[st.diff].label) + row('Atteint par', st.by);
+  }
+
+  /**
+   * Écran où revenir depuis les options ou les commandes : la pause en cours de partie, sinon le menu.
+   * @returns {string}
+   */
+  const backTarget = () => (game.state === 'paused' ? 'pause' : 'menu');
+  /**
+   * Affiche un écran et masque les autres ; prépare son contenu si besoin.
+   * @param {string|null} name identifiant d'écran, ou null pour n'en montrer aucun
+   */
+  function show(name) {
+    Object.values(scr).forEach((s) => s.classList.remove('on'));
+    document.body.dataset.screen = name || '';
+    if (name === 'pause') pEd.style.display = game.fromEditor ? '' : 'none';
+    if (name === 'select') { api.levelChanged(); renderSelect(); }
+    if (name === 'options') renderOptions();
+    if (name === 'keys') renderKeys();
+    if (name === 'atelier') renderAtelier();
+    if (name && scr[name]) scr[name].classList.add('on');
+    closeQuality();
+  }
+  /**
+   * Change d'écran en mémorisant le choix dans game.screen.
+   * @param {string} name identifiant d'écran
+   * @param {boolean} [_retour] réservé, sans effet
+   */
+  function go(name, _retour) { game.screen = name; show(name); }
+
+  /**
+   * Touche Échap : pause en partie, retour d'un écran à l'autre, fermeture de l'atelier.
+   */
+  function escape() {
+    const s = game.screen;
+    if (capture) return;
+    if (!s) { if (game.state === 'play') api.pause(); return; }
+    if (s === 'pause') api.resume();
+    else if (s === 'select' || s === 'credits') go('menu');
+    else if (s === 'options' || s === 'keys') go(backTarget());
+    else if (s === 'atelier') api.atelier.close();
+  }
+
+  /**
+   * Résultats du dernier test de performance enregistrés dans le navigateur.
+   * @returns {{name:string,avg:number,low:number}[]}
+   */
+  function benchRes() { const b = store.get('bench', null); return b && Array.isArray(b.res) ? b.res : []; }
+  /**
+   * Remplit une boîte avec les choix de qualité : Auto, puis chaque niveau avec ses images par seconde mesurées.
+   * @param {HTMLElement} box conteneur
+   * @param {boolean} popover vrai pour la version en bulle du bandeau
+   */
+  function fillQuality(box, popover) {
+    box.innerHTML = '';
+    const res = benchRes(), n = api.nq();
+    const auto = el('button', 'qr' + (opts.quality === 'auto' ? ' on' : ''), '<b>Auto</b><span>Test de ' + n * 7 + ' s, puis choix du meilleur niveau à 50 images par seconde ou plus' + (opts.quality === 'auto' && opts.autoQ != null ? ' (actuel : ' + QUAL[opts.autoQ].name + ')' : '') + '</span>');
+    auto.addEventListener('click', () => { closeQuality(); api.runBench(true); });
+    box.appendChild(auto);
+    for (let i = 0; i < n; i++) {
+      const sel = opts.quality !== 'auto' && api.qi() === i;
+      const r = res.find((x) => x.name === QUAL[i].name);
+      const b = el('button', 'qr' + (sel ? ' on' : ''), '<b>' + QUAL[i].name + '</b><span title="' + QUAL[i].desc + '">' + QUAL_SHORT[i] + '</span>' + (r ? '<i>' + Math.round(r.avg) + ' img/s</i>' : ''));
+      b.addEventListener('click', () => { opts.quality = i; saveOpts(); api.setQ(i); fillQuality(box, popover); if (popover) closeQuality(); });
+      box.appendChild(b);
+    }
+    if (popover) {
+      box.appendChild(el('div', 'sub', res.length ? 'Les valeurs affichées viennent du dernier test sur cet appareil.' : 'Aucun test effectué sur cet appareil.'));
+      const rep = el('button', 'sb', 'Rapport de performance'); rep.addEventListener('click', () => { closeQuality(); api.report(); }); box.appendChild(rep);
+    }
+  }
+  /**
+   * Ouvre ou ferme la bulle de choix de qualité.
+   */
+  function toggleQuality() { if (qpop.classList.contains('on')) closeQuality(); else { fillQuality(qpop, true); qpop.classList.add('on'); $('#qBtn').setAttribute('aria-expanded', 'true'); } }
+  /**
+   * Ferme la bulle de choix de qualité.
+   */
+  function closeQuality() { qpop.classList.remove('on'); $('#qBtn').setAttribute('aria-expanded', 'false'); }
+  document.addEventListener('pointerdown', (e) => { const t = /** @type {HTMLElement} */ (e.target); if (qpop.classList.contains('on') && !t.closest('#qpop') && !t.closest('#qBtn')) closeQuality(); });
+  /**
+   * Met à jour le texte du bouton de qualité du bandeau.
+   */
+  function updateQualityLabel() { $('#qBtn').textContent = 'Qualité : ' + (opts.quality === 'auto' ? 'Auto, ' : '') + QUAL[api.qi()].name; }
+
+  /**
+   * Construit la barre des héros : portrait, nom, touche, niveau d'altitude et état de chaque héros.
+   */
+  function buildHeroBar() {
+    chipsEl.innerHTML = '';
+    HEROES.forEach((h, i) => {
+      const b = el('button', 'chip', '<img class="pt" alt="" src="' + (h.portrait || '') + '"><div class="nm"><b>' + h.name + '</b><em>' + describe(api.keymap(), 'hero' + (i + 1)) + '</em></div><span class="lv">N0</span><span class="st">' + h.role + '</span><u><s></s></u>');
+      b.style.setProperty('--c', h.css);
+      b.title = 'Altitude maximale : niveau ' + h.lvMax + (h.fish ? ' (reste en altitude sans limite de durée)' : '');
+      b.addEventListener('click', () => api.pickHero(i));
+      h.chip = b; h.chipSpan = b.querySelector('.st'); h.chipBar = b.querySelector('s'); h.chipLv = b.querySelector('.lv'); h.chipEm = b.querySelector('em'); h.chipImg = b.querySelector('img'); h.chipTxt = h.role; h.chipLvTxt = 'N0';
+      chipsEl.appendChild(b);
+    });
+    refreshHeroBar();
+  }
+  /**
+   * Met à jour la barre des héros : visibilité, touches et portraits.
+   */
+  function refreshHeroBar() { HEROES.forEach((h, i) => { h.chip.style.display = h.active ? '' : 'none'; h.chipEm.textContent = describe(api.keymap(), 'hero' + (i + 1)); if (h.portrait) h.chipImg.src = h.portrait; }); }
+  /**
+   * Met en évidence la carte du héros sélectionné.
+   * @param {number} i index du héros
+   */
+  function setSelected(i) { HEROES.forEach((h, k) => h.chip.classList.toggle('on', k === i)); }
+  /**
+   * Texte HTML de l'aide de départ, avec les touches actuelles.
+   * @returns {string}
+   */
+  function hintHtml() {
+    const k = api.keymap(), d = (id) => '<b>' + labelOf((k[id] || [])[0] || 'key:?') + '</b>';
+    return '<b>Clic</b> : marcher. <b>Double clic</b> : courir. ' + d('climb') + ' : monter. ' + d('dive') + ' : redescendre.<br>Zoom : ' + d('zoomOut') + ' et ' + d('zoomIn') + '. ' + d('pause') + ' : pause. ' + d('speed1') + ' ' + d('speed2') + ' ' + d('speed3') + ' : vitesse.<br>Clic sur un garde : sa zone. ' + d('zones') + ' : toutes les zones. ' + d('highlight') + ' : contours des PNJ. <b>Échap</b> : menu.';
+  }
+  /**
+   * Met à jour l'aide de départ.
+   */
+  function refreshHint() { $('#hint').innerHTML = hintHtml(); }
+
+  /**
+   * Ajoute une ligne au journal d'évènements ; elle s'efface seule après quelques secondes.
+   * @param {string} msg texte
+   * @param {string} [kind] style : alert ou info
+   */
+  function log(msg, kind) {
+    const li = el('div', 'ev' + (kind ? ' ' + kind : '')); li.textContent = msg; logEl.appendChild(li);
+    while (logEl.children.length > 4) logEl.firstChild.remove();
+    setTimeout(() => li.classList.add('old'), 6200); setTimeout(() => li.remove(), 7400);
+  }
+  /**
+   * Vide le journal d'évènements.
+   */
+  const clearLog = () => { logEl.innerHTML = ''; };
+
+  /**
+   * Affiche un message temporaire au pied du menu titre.
+   * @param {string} msg texte
+   */
+  function menuNote(msg) { if (!foot) return; foot.textContent = msg; clearTimeout(footT); footT = setTimeout(() => { foot.textContent = footTxt; }, 4000); }
+
+  return {
+    show, go, escape, menuNote, log, clearLog, buildHeroBar, refreshHeroBar, setSelected, refreshHint, hintHtml, toggleQuality, closeQuality, updateQualityLabel,
+    renderEnd, renderSelect, fillQuality, notice, renderAtelier, atelierTick,
+    get capturing() { return !!capture; },
+  };
+}
