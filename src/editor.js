@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
-import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, faultGeom, makeWalk, caveOn } from './level.js';
+import { parseLevels, sameLevel, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn } from './level.js';
 import { fixedLevelOf } from './species.js';
 
 const TAU = Math.PI * 2;
@@ -113,7 +113,7 @@ export function createEditor(api) {
     switch (s.kind) {
       case 'start': return L.start; case 'objective': return L.objective;
       case 'enemy': return L.enemies[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': return L.objects[s.i]; case 'vent': return L.vents[s.i];
-      case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'room': return L.terrain.cave.rooms[s.i]; case 'passage': return L.terrain.cave.passages[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
+      case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'room': return L.terrain.cave.rooms[s.i]; case 'passage': return L.terrain.cave.passages[s.i]; case 'mouth': return L.terrain.cave.mouths[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
       default: return null;
     }
   }
@@ -130,6 +130,17 @@ export function createEditor(api) {
     return { x: it[0], z: it[1] };
   }
   /**
+   * Point du bord de la carte le plus proche d'un point, avec la direction vers l'extérieur : c'est là que s'ouvre une bouche de grotte.
+   * @param {number} x point visé
+   * @param {number} z point visé
+   * @param {number} [w] largeur de la bouche, pour la garder entière sur le bord
+   * @returns {{x:number,z:number,yaw:number}} point du bord et lacet vers l'extérieur
+   */
+  function edgePoint(x, z, w = 14) {
+    const hf = half(), k = hf - w / 2 - 1;
+    return Math.abs(x) >= Math.abs(z) ? { x: x >= 0 ? hf : -hf, z: r2(clamp(z, -k, k)), yaw: r2(x >= 0 ? Math.PI / 2 : -Math.PI / 2) } : { x: r2(clamp(x, -k, k)), z: z >= 0 ? hf : -hf, yaw: z >= 0 ? 0 : r2(Math.PI) };
+  }
+  /**
    * Déplace l'élément sélectionné, borné à la zone jouable et arrondi.
    * @param {any} s sélection
    * @param {number} x nouvelle position
@@ -143,6 +154,12 @@ export function createEditor(api) {
       const nx = r2(clamp(x, -half(), half())), nz = r2(clamp(z, -half(), half())), ox = it[0], oz = it[1];
       ed.L.terrain.cave.passages.forEach((p) => { if (Math.abs(p[0] - ox) < 0.02 && Math.abs(p[1] - oz) < 0.02) { p[0] = nx; p[1] = nz; } if (Math.abs(p[2] - ox) < 0.02 && Math.abs(p[3] - oz) < 0.02) { p[2] = nx; p[3] = nz; } });
       it[0] = nx; it[1] = nz; return;
+    }
+    if (s.kind === 'mouth') {
+      // la bouche reste sur le bord de la carte, et les passages attachés la suivent
+      const ep = edgePoint(x, z, it[3]), ox = it[0], oz = it[1];
+      ed.L.terrain.cave.passages.forEach((p) => { if (Math.abs(p[0] - ox) < 0.02 && Math.abs(p[1] - oz) < 0.02) { p[0] = ep.x; p[1] = ep.z; } if (Math.abs(p[2] - ox) < 0.02 && Math.abs(p[3] - oz) < 0.02) { p[2] = ep.x; p[3] = ep.z; } });
+      it[0] = ep.x; it[1] = ep.z; it[2] = ep.yaw; return;
     }
     if (s.kind === 'passage') {
       const mx = (it[0] + it[2]) / 2, mz = (it[1] + it[3]) / 2, dx = clamp(x - mx, -half() - Math.min(it[0], it[2]), half() - Math.max(it[0], it[2])), dz = clamp(z - mz, -half() - Math.min(it[1], it[3]), half() - Math.max(it[1], it[3]));
@@ -162,7 +179,7 @@ export function createEditor(api) {
     switch (s.kind) {
       case 'object': return it.t === 'pillar' ? it.r : it.t === 'bommie' ? it.s * 1.1 : 3.6 * it.s;
       case 'trigger': return it.r; case 'zone': return it[2]; case 'reef': return it[2]; case 'bump': return it[2];
-      case 'start': return 3; case 'objective': return 6; case 'room': return Math.min(it[2], it[3]) * 0.5; case 'passage': return it[4] * 0.5; default: return 2.4;
+      case 'start': return 3; case 'objective': return 6; case 'room': return Math.min(it[2], it[3]) * 0.5; case 'passage': return it[4] * 0.5; case 'mouth': return it[3] * 0.5; default: return 2.4;
     }
   };
 
@@ -227,7 +244,7 @@ export function createEditor(api) {
     L.terrain.canyon.forEach((p, i) => c.push({ kind: 'canyon', i, x: p[0], z: p[1], r: 2.6, p: 1 }));
     L.terrain.faults.forEach((f, i) => c.push({ kind: 'fault', i, x: f[0], z: f[1], r: 3.2, p: 1 }));
     if (on('triggers')) L.triggers.forEach((t, i) => c.push({ kind: 'trigger', i, x: t.x, z: t.z, r: t.r, p: 2 }));
-    if (caveOn(L) && (on('relief') || ed.tool === 'select')) { L.terrain.cave.passages.forEach((p, i) => c.push({ kind: 'passage', i, x: (p[0] + p[2]) / 2, z: (p[1] + p[3]) / 2, r: Math.max(3, p[4] * 0.5), p: 5 })); L.terrain.cave.rooms.forEach((r, i) => c.push({ kind: 'room', i, x: r[0], z: r[1], r: Math.min(r[2], r[3]) * 0.4, p: 6 })); }
+    if (caveOn(L) && (on('relief') || ed.tool === 'select')) { L.terrain.cave.passages.forEach((p, i) => c.push({ kind: 'passage', i, x: (p[0] + p[2]) / 2, z: (p[1] + p[3]) / 2, r: Math.max(3, p[4] * 0.5), p: 5 })); L.terrain.cave.rooms.forEach((r, i) => c.push({ kind: 'room', i, x: r[0], z: r[1], r: Math.min(r[2], r[3]) * 0.4, p: 6 })); L.terrain.cave.mouths.forEach((m, i) => c.push({ kind: 'mouth', i, x: m[0], z: m[1], r: Math.max(4, m[3] * 0.5), p: 4 })); }
     if (on('zones')) ZONE_KINDS.forEach((k) => L.zones[k].forEach((z, i) => c.push({ kind: 'zone', zk: k, i, x: z[0], z: z[1], r: z[2] * 0.6, p: 3 })));
     if (on('relief')) { L.terrain.reefs.forEach((r, i) => c.push({ kind: 'reef', i, x: r[0], z: r[1], r: r[2], p: 3 })); L.terrain.bumps.forEach((b, i) => c.push({ kind: 'bump', i, x: b[0], z: b[1], r: b[2] * 0.6, p: 3 })); }
     return c;
@@ -267,6 +284,10 @@ export function createEditor(api) {
     else if (s.kind === 'canyon') L.terrain.canyon.splice(s.i, 1); else if (s.kind === 'fault') L.terrain.faults.splice(s.i, 1); else if (s.kind === 'trigger') L.triggers.splice(s.i, 1); else if (s.kind === 'zone') L.zones[s.zk].splice(s.i, 1);
     else if (s.kind === 'reef') L.terrain.reefs.splice(s.i, 1); else if (s.kind === 'bump') L.terrain.bumps.splice(s.i, 1);
     else if (s.kind === 'passage') L.terrain.cave.passages.splice(s.i, 1);
+    else if (s.kind === 'mouth') {
+      const m = L.terrain.cave.mouths[s.i]; L.terrain.cave.mouths.splice(s.i, 1);
+      L.terrain.cave.passages = L.terrain.cave.passages.filter((p) => !(Math.abs(p[0] - m[0]) < 0.02 && Math.abs(p[1] - m[1]) < 0.02) && !(Math.abs(p[2] - m[0]) < 0.02 && Math.abs(p[3] - m[1]) < 0.02));
+    }
     else if (s.kind === 'room') {
       const r = L.terrain.cave.rooms[s.i]; L.terrain.cave.rooms.splice(s.i, 1);
       L.terrain.cave.passages = L.terrain.cave.passages.filter((p) => !(Math.abs(p[0] - r[0]) < 0.02 && Math.abs(p[1] - r[1]) < 0.02) && !(Math.abs(p[2] - r[0]) < 0.02 && Math.abs(p[3] - r[1]) < 0.02));
@@ -377,6 +398,18 @@ export function createEditor(api) {
       if (!C.rooms.length) makeCave(L);
       C.rooms.push([r2(x), r2(z), 24, 20, 0]); ed.sel = { kind: 'room', i: C.rooms.length - 1 }; return true;
     }
+    if (o.mode === 'mouth') {
+      const C = L.terrain.cave; if (!C.mouths) C.mouths = [];
+      if (!C.rooms.length) { api.toast('Pas de grotte : posez une salle ou utilisez le bouton Grotte du panneau Niveau', false); return false; }
+      const hit = C.mouths.findIndex((m) => Math.hypot(m[0] - x, m[1] - z) < m[3] * 0.5 + 2);
+      if (hit >= 0) { ed.sel = { kind: 'mouth', i: hit }; refreshPanel(); return false; }
+      if (L.half - Math.max(Math.abs(x), Math.abs(z)) > 26) { api.toast('Cliquez près d\'un bord de la carte', false); return false; }
+      if (C.mouths.length >= LIMITS.mouths) { api.toast(LIMITS.mouths + ' bouches au maximum', false); return false; }
+      const ep = edgePoint(x, z), w = 15, near = C.rooms.map((r) => ({ r, d: Math.hypot(r[0] - ep.x, r[1] - ep.z) })).sort((a, b) => a.d - b.d)[0].r;
+      C.mouths.push([ep.x, ep.z, ep.yaw, w]); ed.sel = { kind: 'mouth', i: C.mouths.length - 1 };
+      if (C.passages.length < LIMITS.passages) C.passages.push([near[0], near[1], ep.x, ep.z, r2(w * 0.8)]); else api.toast('Bouche posée, mais plus de place pour son passage : reliez-la à une salle', false);
+      return true;
+    }
     if (o.mode === 'passage') {
       const C = L.terrain.cave;
       if (!C.rooms.length) { api.toast('Pas de grotte : posez une salle ou utilisez le bouton Grotte du panneau Niveau', false); return false; }
@@ -404,7 +437,7 @@ export function createEditor(api) {
     if (type === 'hover') return;
     if (type === 'cancel') { if (ed.drag) { ed.drag = null; ed.L = JSON.parse(ed.hist[ed.hi].s); refreshOverlay(); } return; }
     if (!g) return;
-    const caveMode = ed.tool === 'relief' && (ed.o.relief.mode === 'room' || ed.o.relief.mode === 'passage');
+    const caveMode = ed.tool === 'relief' && (ed.o.relief.mode === 'room' || ed.o.relief.mode === 'passage' || ed.o.relief.mode === 'mouth');
     const [x, z] = caveMode ? [clamp(snapV(g.x, e), -half(), half()), clamp(snapV(g.z, e), -half(), half())] : bound(snapV(g.x, e), snapV(g.z, e));
     if (type === 'down') {
       if (ed.tool === 'select') {
@@ -432,7 +465,7 @@ export function createEditor(api) {
     } else if (type === 'up' && ed.drag) {
       const d = ed.drag; ed.drag = null;
       if (ed.tool === 'select') { if (d.moved) commit(d.whole ? 'Déplacer la patrouille' : 'Déplacer'); else refreshPanel(); }
-      else if (ed.tool === 'relief' && d.changed) commit(ed.o.relief.mode === 'erase' ? 'Effacer le relief' : ed.o.relief.mode === 'fault' ? 'Faille' : ed.o.relief.mode === 'room' ? 'Salle de grotte' : ed.o.relief.mode === 'passage' ? 'Passage de grotte' : ed.o.relief.mode === 'canyon' ? 'Point de canyon' : ed.o.relief.mode === 'down' ? 'Creuser' : 'Monter le relief');
+      else if (ed.tool === 'relief' && d.changed) commit(ed.o.relief.mode === 'erase' ? 'Effacer le relief' : ed.o.relief.mode === 'fault' ? 'Faille' : ed.o.relief.mode === 'room' ? 'Salle de grotte' : ed.o.relief.mode === 'passage' ? 'Passage de grotte' : ed.o.relief.mode === 'mouth' ? 'Bouche de grotte' : ed.o.relief.mode === 'canyon' ? 'Point de canyon' : ed.o.relief.mode === 'down' ? 'Creuser' : 'Monter le relief');
     }
   }
 
@@ -593,14 +626,17 @@ export function createEditor(api) {
     return addLine(pts, color, op, true, 8);
   }
   /**
-   * Passe la carte en grotte : trois salles reliées par deux passages, départ dans la première et épave dans la dernière.
+   * Passe la carte en grotte : trois salles reliées par deux passages, avec une entrée sur le bord gauche (départ) et une sortie sur le bord droit (épave).
    * @param {any} L niveau en cours d'édition
    */
   function makeCave(L) {
     const h = L.half, R = (v) => r2(clamp(v, ROOM_RANGES.r[0], ROOM_RANGES.r[1]));
     const rooms = [[-0.5 * h, 0.1 * h, R(0.3 * h), R(0.26 * h), 0.3], [0.05 * h, -0.15 * h, R(0.28 * h), R(0.24 * h), -0.2], [0.55 * h, 0.1 * h, R(0.26 * h), R(0.24 * h), 0.5]].map((r) => r.map(r2));
     L.terrain.cave.rooms = rooms; L.terrain.cave.passages = [[rooms[0][0], rooms[0][1], rooms[1][0], rooms[1][1], 8], [rooms[1][0], rooms[1][1], rooms[2][0], rooms[2][1], 8]];
-    L.start = { x: r2(rooms[0][0] - rooms[0][2] * 0.4), z: r2(rooms[0][1]) }; L.objective = { x: r2(rooms[2][0] + rooms[2][2] * 0.4), z: r2(rooms[2][1]) };
+    // une bouche à chaque bout : l'entrée à gauche, la sortie à droite
+    L.terrain.cave.mouths = [[-h, rooms[0][1], r2(-Math.PI / 2), 15], [h, rooms[2][1], r2(Math.PI / 2), 15]];
+    L.terrain.cave.passages.push([rooms[0][0], rooms[0][1], -h, rooms[0][1], 12], [rooms[2][0], rooms[2][1], h, rooms[2][1], 12]);
+    L.start = { x: r2(-h + 18), z: r2(rooms[0][1]) }; L.objective = { x: r2(h - 11), z: r2(rooms[2][1]) };
   }
   /**
    * Ajoute un disque plein posé sur le relief au calque dynamique.
@@ -659,6 +695,11 @@ export function createEditor(api) {
         const dx = p[2] - p[0], dz = p[3] - p[1], len = Math.hypot(dx, dz) || 1, nx = -dz / len * p[4] / 2, nz = dx / len * p[4] / 2, n = Math.ceil(len / 4) + 1;
         [[0, 0.55], [1, 0.8], [-1, 0.8]].forEach(([k, op]) => { const pts = []; for (let i = 0; i < n; i++) { const t = i / (n - 1), x = p[0] + dx * t + nx * k, z = p[1] + dz * t + nz * k; pts.push(new THREE.Vector3(x, H(x, z) + 0.8, z)); } addLine(pts, col, op, false, 8); });
       });
+      L.terrain.cave.mouths.forEach((m) => {
+        const g = mouthGeom(m), nx = -g.dz, nz = g.dx, mc = 0x8be9ff;
+        [[0, 24, g.w / 2], [24, 48, g.w * 0.75]].forEach(([a, b, hw]) => [1, -1].forEach((k) => { const pts = []; for (let i = 0; i <= 6; i++) { const t = a + (b - a) * i / 6, x = g.x + g.dx * t + nx * hw * k, z = g.z + g.dz * t + nz * hw * k; pts.push(new THREE.Vector3(x, H(x, z) + 0.8, z)); } addLine(pts, mc, 0.85, false, 8); }));
+        addLine([new THREE.Vector3(g.x - nx * g.w / 2, H(g.x, g.z) + 0.8, g.z - nz * g.w / 2), new THREE.Vector3(g.x + nx * g.w / 2, H(g.x, g.z) + 0.8, g.z + nz * g.w / 2)], mc, 0.95, false, 8); dot(g.x, g.z, 1.3, mc);
+      });
       if (ed.pending) { disc(ed.pending[0], ed.pending[1], 2.2, col, 0.9); dot(ed.pending[0], ed.pending[1], 0.9, col); }
     }
     L.terrain.faults.forEach((f) => { const g = faultGeom(f); addLine([new THREE.Vector3(g.x, H(g.x, g.z) + 0.8, g.z), new THREE.Vector3(g.ex, H(g.ex, g.ez) + 0.8, g.ez)], 0xffa94d, 0.95, false, 8); circle(g.ex, g.ez, g.cr, 0xffa94d, 0.85); dot(g.x, g.z, 1.2, 0xffa94d); });
@@ -693,7 +734,7 @@ export function createEditor(api) {
   function updateGhost() {
     const h = ed.hover; if (!h || !ed.on || ed.paused) { ghost.visible = false; updateGrid(); return; }
     const t = ed.tool, o = ed.o[t]; let r = 0, col = 0xffffff;
-    if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : o.mode === 'room' || o.mode === 'passage' ? 0xc9a8ff : 0x7dffb0; if (o.mode === 'fault') r = 3; if (o.mode === 'room') r = 12; if (o.mode === 'passage') r = 3; }
+    if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : o.mode === 'room' || o.mode === 'passage' ? 0xc9a8ff : o.mode === 'mouth' ? 0x8be9ff : 0x7dffb0; if (o.mode === 'mouth') r = 8; if (o.mode === 'fault') r = 3; if (o.mode === 'room') r = 12; if (o.mode === 'passage') r = 3; }
     else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'arch' ? 4.3 : 1.2; col = 0xcfe8ff; }
     else if (t === 'zone') { r = o.r; col = ZONE_COL[o.kind]; }
     else if (t === 'enemy') { const inf = o.kind === 'sonar' ? { range: 5 } : api.enemyInfo(o.kind); r = o.kind === 'sonar' ? 5 : ((fixedLevelOf(o.kind) ?? o.lv) >= 2 ? inf.sph : inf.range); col = ENEMY_COL[o.kind]; }
@@ -782,11 +823,11 @@ export function createEditor(api) {
   function buildToolOpts(box) {
     const t = ed.tool, o = ed.o[t], re = () => { refreshPanel(); updateGhost(); };
     if (t === 'relief') {
-      box.append(seg([['up', 'Monter'], ['down', 'Creuser'], ['erase', 'Effacer'], ['canyon', 'Canyon'], ['fault', 'Faille'], ['room', 'Salle'], ['passage', 'Passage']], o.mode, (v) => { o.mode = v; ed.pending = null; re(); }));
+      box.append(seg([['up', 'Monter'], ['down', 'Creuser'], ['erase', 'Effacer'], ['canyon', 'Canyon'], ['fault', 'Faille'], ['room', 'Salle'], ['passage', 'Passage'], ['mouth', 'Bouche']], o.mode, (v) => { o.mode = v; ed.pending = null; re(); }));
       if (o.mode === 'canyon') box.append(range('Profondeur du canyon', ed.L.terrain.canyonDepth, CANYON_DEPTH_RANGE[0], CANYON_DEPTH_RANGE[1], 1, (v) => v + ' m', (v) => { ed.L.terrain.canyonDepth = r2(v); commit('Profondeur du canyon'); }));
-      if (o.mode !== 'canyon' && o.mode !== 'fault' && o.mode !== 'room' && o.mode !== 'passage') box.append(range('Rayon', o.r, 3, 24, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
+      if (o.mode !== 'canyon' && o.mode !== 'fault' && o.mode !== 'room' && o.mode !== 'passage' && o.mode !== 'mouth') box.append(range('Rayon', o.r, 3, 24, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
       if (o.mode === 'up' || o.mode === 'down') box.append(range('Force', o.h, 0.3, 4, 0.1, (v) => v.toFixed(1) + ' m', (v) => { o.h = v; re(); }));
-      box.append(el('p', 'tip', o.mode === 'room' ? 'Un clic pose une salle ovale (clic sur une salle existante : la choisir). Réglez sa taille et sa direction dans la sélection. ' + ed.L.terrain.cave.rooms.length + ' sur ' + LIMITS.rooms + '.' : o.mode === 'passage' ? (ed.pending ? 'Cliquez sur la salle d\'arrivée.' : 'Deux clics, de salle à salle, tracent un passage. ' + ed.L.terrain.cave.passages.length + ' sur ' + LIMITS.passages + '.') : o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
+      box.append(el('p', 'tip', o.mode === 'room' ? 'Un clic pose une salle ovale (clic sur une salle existante : la choisir). Réglez sa taille et sa direction dans la sélection. ' + ed.L.terrain.cave.rooms.length + ' sur ' + LIMITS.rooms + '.' : o.mode === 'mouth' ? 'Un clic près d\'un bord perce une bouche ouverte sur la mer, reliée à la salle la plus proche. L\'entrée est la bouche proche du départ, la sortie celle proche de l\'épave. ' + ed.L.terrain.cave.mouths.length + ' sur ' + LIMITS.mouths + '.' : o.mode === 'passage' ? (ed.pending ? 'Cliquez sur la salle d\'arrivée.' : 'Deux clics, de salle à salle, tracent un passage. ' + ed.L.terrain.cave.passages.length + ' sur ' + LIMITS.passages + '.') : o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : 'Maintenez et glissez pour peindre. ' + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
     } else if (t === 'object') {
       box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
       box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
@@ -885,6 +926,13 @@ export function createEditor(api) {
       field(box, 'Largeur (m)', () => it[4], (v) => { it[4] = r2(v); }, { min: ROOM_RANGES.w[0], max: ROOM_RANGES.w[1], step: 1 });
       box.appendChild(el('p', 'tip', 'Un passage étroit (6 m) est un raccourci que les gardes peuvent surveiller. Au delà de 12 m, il devient une galerie.'));
     }
+    else if (s.kind === 'mouth') {
+      title(mouthRoles(ed.L)[s.i] + ' de grotte (bouche ' + (s.i + 1) + ')');
+      const alongX = Math.abs(it[1]) >= Math.abs(it[0]) - 0.01 && Math.abs(it[1]) >= half() - 0.01;
+      field(box, alongX ? 'Position le long du bord (x)' : 'Position le long du bord (z)', () => (alongX ? it[0] : it[1]), (v) => { const p = getPos(s); if (alongX) setPos(s, +v, p.z); else setPos(s, p.x, +v); }, { min: -half(), max: half(), step: 0.5 });
+      field(box, 'Largeur (m)', () => it[3], (v) => { it[3] = r2(v); }, { min: MOUTH_RANGES.w[0], max: MOUTH_RANGES.w[1], step: 1 });
+      box.appendChild(el('p', 'tip', 'Une bouche s\'ouvre sur la mer au bord de la carte : on ne la franchit pas. On la déplace en la glissant le long du bord. Supprimer une bouche supprime le passage qui y mène.'));
+    }
     else if (s.kind === 'fault') {
       title('Faille ' + (s.i + 1)); posF();
       field(box, 'Longueur', () => it[3], (v) => { it[3] = r2(v); }, { min: FAULT_RANGES.len[0], max: FAULT_RANGES.len[1], step: 1 });
@@ -893,7 +941,7 @@ export function createEditor(api) {
       box.appendChild(el('p', 'tip', 'Direction : 0 vers le haut de la carte, 90 vers la droite. La bouche doit toucher un bord. Posez un message ou une cheminée dans la salle avec les autres outils.'));
     }
     const act = el('div', 'acts2');
-    if (s.kind === 'fault' || s.kind === 'passage') act.append(btn('Supprimer', 'sb', removeSel, 'Suppr'));
+    if (s.kind === 'fault' || s.kind === 'passage' || s.kind === 'mouth') act.append(btn('Supprimer', 'sb', removeSel, 'Suppr'));
     else if (s.kind !== 'start' && s.kind !== 'objective') act.append(btn('Dupliquer', 'sb', dupSel, 'Ctrl + D'), btn('Supprimer', 'sb', removeSel, 'Suppr'));
     box.appendChild(act);
   }
@@ -907,9 +955,9 @@ export function createEditor(api) {
     field(box, 'Taille', () => L.half, (v) => { L.half = +v; }, { opts: Object.keys(SIZES).map((k) => [SIZES[k], SIZE_NAMES[k] + ' : ' + SIZES[k] * 2 + ' m']) });
     box.append(seg([['square', 'Carré'], ['cave', 'Grotte à salles']], caveOn(L) ? 'cave' : 'square', (v) => {
       if (v === 'cave' && !caveOn(L)) { makeCave(L); commit('Carte en grotte'); }
-      else if (v === 'square' && caveOn(L)) { L.terrain.cave = { rooms: [], passages: [] }; ed.sel = null; commit('Carte carrée'); }
+      else if (v === 'square' && caveOn(L)) { L.terrain.cave = { rooms: [], passages: [], mouths: [] }; ed.sel = null; commit('Carte carrée'); }
     }));
-    box.appendChild(el('p', 'tip', caveOn(L) ? L.terrain.cave.rooms.length + ' salle(s) et ' + L.terrain.cave.passages.length + ' passage(s). Outil Relief, modes Salle et Passage.' : 'Falaise carrée. Passer en grotte crée trois salles reliées.'));
+    box.appendChild(el('p', 'tip', caveOn(L) ? L.terrain.cave.rooms.length + ' salle(s) et ' + L.terrain.cave.passages.length + ' passage(s), ' + L.terrain.cave.mouths.length + ' bouche(s). Outil Relief, modes Salle, Passage et Bouche.' : 'Falaise carrée. Passer en grotte crée trois salles reliées.'));
     field(box, 'Graine du décor', () => L.seed, (v) => { L.seed = Math.max(0, Math.floor(+v)) >>> 0; }, { min: 0, max: 4294967295, step: 1 });
     box.append(range('Densité du décor', L.decor.density, 0, 2, 0.1, (v) => Math.round(v * 100) + ' %', (v) => { L.decor.density = r2(v); commit('Densité du décor'); }));
     return box;

@@ -26,7 +26,7 @@ import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
 import { TAU, lerp, smooth, clamp, mulberry32, hash2 } from './math.js';
@@ -931,7 +931,9 @@ function placeAmbient(L) {
   });
   shafts.forEach((m, i) => {
     const u = m.userData; if (!u.p0) u.p0 = [m.position.x, m.position.z];
-    if (cave) { const r = rs[i % rs.length]; u.on = i < Math.min(6, rs.length); m.position.x = r[0] + Math.cos(i * gold) * mn(r) * 0.3; m.position.z = r[1] + Math.sin(i * gold) * mn(r) * 0.3; } else { u.on = true; m.position.x = u.p0[0]; m.position.z = u.p0[1]; }
+    const M = cave ? L.terrain.cave.mouths : [], j = i - M.length;
+    if (cave && i < M.length) { const g = mouthGeom(M[i]); u.on = true; m.position.x = g.x - g.dx * 14; m.position.z = g.z - g.dz * 14; }
+    else if (cave) { const r = rs[j % rs.length]; u.on = j < Math.min(6, rs.length); m.position.x = r[0] + Math.cos(j * gold) * mn(r) * 0.3; m.position.z = r[1] + Math.sin(j * gold) * mn(r) * 0.3; } else { u.on = true; m.position.x = u.p0[0]; m.position.z = u.p0[1]; }
   });
   if (cave) { const b = all.reduce((a, r) => (mn(r) > mn(a) ? r : a), all[0]); Object.assign(MANTA_ORBIT, { cx: b[0], cz: b[1], r: mn(b) * 0.3, dr: mn(b) * 0.12 }); } else Object.assign(MANTA_ORBIT, { cx: 0, cz: 0, r: 62, dr: 26 });
 }

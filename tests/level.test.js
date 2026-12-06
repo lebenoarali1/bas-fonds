@@ -353,3 +353,89 @@ test('validation : une salle isolée et une salle hors carte sont signalées', (
   const e = L.grandeGrotte(); e.enemies[0].pts[0] = [-105, 105];
   assert.ok(L.validateLevel(e).errors > 0, 'un garde dans la roche est une erreur');
 });
+
+test('bouches : normalizeLevel les nettoie, les borne et les écarte sans salle', () => {
+  const d = L.grandeGrotte();
+  d.terrain.cave.mouths = [[-300, 72, 'x', 99], [0, 110, 0], [1, 2, 3, 4], 'n', null];
+  const m = L.normalizeLevel(JSON.parse(JSON.stringify(d))).terrain.cave.mouths;
+  assert.deepEqual(m, [[-110, 72, 0, L.MOUTH_RANGES.w[1]], [1, 2, 3, L.MOUTH_RANGES.w[0]]]);
+  d.terrain.cave.mouths = Array.from({ length: 9 }, (_, i) => [i, 0, 0, 15]);
+  assert.equal(L.normalizeLevel(JSON.parse(JSON.stringify(d))).terrain.cave.mouths.length, L.LIMITS.mouths);
+  const e = L.emptyLevel('sans salle'); e.terrain.cave.mouths = [[1, 2, 3, 15]];
+  assert.deepEqual(L.normalizeLevel(e).terrain.cave, { rooms: [], passages: [], mouths: [] });
+  const old = L.grandeGrotte(); delete old.terrain.cave.mouths;
+  assert.deepEqual(L.normalizeLevel(JSON.parse(JSON.stringify(old))).terrain.cave.mouths, []);
+});
+
+test('bouches : le couloir part vers l\'extérieur dans la direction du lacet', () => {
+  const up = L.mouthGeom([10, 110, 0, 14]), right = L.mouthGeom([110, -4, Math.PI / 2, 20]);
+  assert.ok(Math.abs(up.dx) < 1e-9 && Math.abs(up.dz - 1) < 1e-9);
+  assert.ok(Math.abs(right.dx - 1) < 1e-9 && Math.abs(right.dz) < 1e-9);
+  assert.equal(up.segs.length, 3);
+  assert.ok(up.segs[0][4] < up.segs[1][4] && up.segs[1][4] < up.segs[2][4], 'la bouche s\'évase');
+  assert.ok(up.segs[2][3] > 110 + 100, 'elle se perd en mer');
+});
+
+test('bouches : la falaise s\'ouvre sur la mer, mais on ne sort pas de la carte', () => {
+  const d = L.grandeGrotte(), SD = L.edgeSD(d), W = L.makeWalk(d), H = L.makeHeight(d);
+  assert.ok(SD(-130, 72) < 0, 'le couloir est ouvert au delà du bord');
+  assert.ok(SD(-130, 100) > 0, 'la roche reste fermée à côté');
+  assert.ok(H(-130, 72) < 8, 'sol bas dans la bouche ' + H(-130, 72));
+  assert.ok(H(-130, 100) > 20, 'falaise à côté ' + H(-130, 100));
+  assert.equal(W.walk(-108.5, 72, 0.8), true, 'on marche jusqu\'au bord');
+  assert.equal(W.walk(-111, 72, 0), false, 'pas au delà du bord');
+  assert.equal(W.walk(-140, 72, 0), false);
+  const c = W.clampTo(-140, 72, 0.8);
+  assert.ok(Math.abs(c[0]) <= 110 && W.walk(c[0], c[1], 0.7), 'clampTo ramène à la limite : ' + c);
+  assert.equal(W.clear(-100, 72, -140, 72, 0.5), false);
+});
+
+test('la Grande grotte a une entrée et une sortie : départ à l\'une, épave à l\'autre', () => {
+  const d = L.grandeGrotte(), M = d.terrain.cave.mouths, roles = L.mouthRoles(d);
+  assert.equal(M.length, 2);
+  assert.deepEqual(roles, ['Entrée', 'Sortie']);
+  const dist = (p, m) => Math.hypot(p.x - m[0], p.z - m[1]);
+  assert.ok(dist(d.start, M[0]) < 25, 'départ près de l\'entrée ' + dist(d.start, M[0]));
+  assert.ok(dist(d.objective, M[1]) < 25, 'épave près de la sortie ' + dist(d.objective, M[1]));
+  assert.ok(dist(d.start, M[1]) > 100 && dist(d.objective, M[0]) > 100, 'bouches aux deux bouts');
+  const W = L.makeWalk(d), r = W.route(d.start.x, d.start.z, d.objective.x, d.objective.z);
+  assert.ok(r.length >= 2, 'il faut traverser la grotte');
+  L.HERO_OFFSETS.forEach((_, i) => { const p = L.heroStart(d, i); assert.equal(W.walk(p.x, p.z, 0.8), true, 'héros ' + (i + 1) + ' dans la grotte'); });
+});
+
+test('validation des bouches : coupée de la grotte, loin du bord, tournée vers l\'intérieur', () => {
+  const a = L.grandeGrotte(); a.terrain.cave.passages = a.terrain.cave.passages.filter((p) => !(p[2] === -110 && p[3] === 72));
+  assert.ok(L.validateLevel(a).issues.some((i) => i.code === 'mouth-closed'), 'passage retiré');
+  const b = L.grandeGrotte(); b.terrain.cave.mouths[1] = [0, 0, 0, 15];
+  assert.ok(L.validateLevel(b).issues.some((i) => i.code === 'mouth-detached'), 'bouche au centre');
+  const c = L.grandeGrotte(); c.terrain.cave.mouths[0][2] = Math.PI / 2;
+  assert.ok(L.validateLevel(c).issues.some((i) => i.code === 'mouth-inward'), 'bouche vers l\'intérieur');
+  const d = L.grandeGrotte(); d.terrain.cave.mouths = [];
+  const v = L.validateLevel(d);
+  assert.equal(v.errors, 0); assert.ok(v.issues.some((i) => i.code === 'no-mouth'), 'grotte fermée signalée en info');
+  assert.deepEqual(L.mouthRoles(d), []);
+});
+
+test('grottes générées : une entrée près du départ, une sortie près de l\'épave, toujours valides', () => {
+  let n = 0;
+  for (const size of ['S', 'M', 'L']) for (let s = 1; s <= 12; s++) {
+    const g = L.generateLevel(s * 6151 + 5, { shape: 'cave', size }), M = g.terrain.cave.mouths, v = L.validateLevel(g), tag = size + s;
+    assert.equal(v.errors, 0, tag + ' ' + JSON.stringify(v.issues));
+    assert.equal(v.warns, 0, tag + ' ' + JSON.stringify(v.issues));
+    assert.equal(M.length, 2, tag);
+    assert.deepEqual(L.mouthRoles(g), ['Entrée', 'Sortie'], tag);
+    M.forEach((m) => assert.ok(Math.max(Math.abs(m[0]), Math.abs(m[1])) === g.half, tag + ' sur le bord'));
+    assert.ok(Math.hypot(g.start.x - M[0][0], g.start.z - M[0][1]) < 40, tag + ' départ près de l\'entrée');
+    assert.ok(Math.hypot(g.objective.x - M[1][0], g.objective.z - M[1][1]) < 14, tag + ' épave près de la sortie');
+    assert.ok(g.terrain.cave.passages.length <= L.LIMITS.passages, tag);
+    assert.equal(JSON.stringify(g), JSON.stringify(L.generateLevel(s * 6151 + 5, { shape: 'cave', size })), tag + ' déterministe');
+    n++;
+  }
+  assert.equal(n, 36);
+});
+
+test('une carte carrée n\'a jamais de bouche', () => {
+  const g = L.generateLevel(31, { size: 'M' });
+  assert.deepEqual(g.terrain.cave, { rooms: [], passages: [], mouths: [] });
+  assert.deepEqual(L.mouthRoles(g), []);
+});

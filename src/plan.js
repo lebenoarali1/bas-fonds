@@ -9,7 +9,7 @@
  * Manipule : un niveau au format de level.js, une image de relief, le catalogue species.js pour les couleurs des gardes.
  */
 import { colorOf } from './species.js';
-import { faultGeom } from './level.js';
+import { faultGeom, mouthGeom, mouthRoles } from './level.js';
 
 /**
  * Convertit une position de la carte en mètres en position dans l'image.
@@ -31,6 +31,8 @@ const NPC_COLOR = '#b8f0d8';
 /** Marge autour de la carte et hauteur du bandeau de titre, en pixels. */
 /** Couleur des failles sur le plan. */
 const FAULT_COLOR = '#ffa94d';
+/** Couleur des bouches de grotte sur le plan. */
+const MOUTH_COLOR = '#8be9ff';
 const MARGIN = 28, HEAD = 44;
 
 /**
@@ -79,6 +81,17 @@ export function drawPlan(g, side, L, relief, span = L.half) {
     g.strokeStyle = FAULT_COLOR; g.fillStyle = FAULT_COLOR; g.lineWidth = Math.max(3, q.hw * 2 * k); g.globalAlpha = 0.35; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.lineCap = 'butt';
     g.beginPath(); g.arc(cx, cy, q.cr * k, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, q.cr * k, 0, Math.PI * 2); g.stroke();
   });
+  // bouches de grotte : trait sur le bord, flèche vers la mer et rôle (Entrée, Sortie)
+  if (cave) {
+    const roles = mouthRoles(L); g.lineCap = 'round';
+    (cave.mouths || []).forEach((/** @type {number[]} */ m, /** @type {number} */ i) => {
+      const q = mouthGeom(m), nx = -q.dz, nz = q.dx, [ax, ay] = P(q.x - nx * q.w / 2, q.z - nz * q.w / 2), [bx, by] = P(q.x + nx * q.w / 2, q.z + nz * q.w / 2), [px, py] = P(q.x, q.z), [tx, ty] = P(q.x - q.dx * 7, q.z - q.dz * 7), [ux, uy] = P(q.x - q.dx * 17, q.z - q.dz * 17), sx = -(ty - py) * 0.5, sy = (tx - px) * 0.5;
+      g.strokeStyle = MOUTH_COLOR; g.fillStyle = MOUTH_COLOR; g.lineWidth = 4; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+      g.beginPath(); g.moveTo(px, py); g.lineTo(tx + sx, ty + sy); g.lineTo(tx - sx, ty - sy); g.closePath(); g.fill();
+      g.font = 'bold 12px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(roles[i], ux, uy);
+    });
+    g.lineCap = 'butt'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
   // zones de décor
   const ZC = { kelp: '#3fbf6a', reef: '#ff8f6a', vent: '#ffd25a', grass: '#8bd05a', rock: '#9aa4ae' };
   Object.keys(ZC).forEach((kind) => { (L.zones[kind] || []).forEach((/** @type {number[]} */ z) => { const [a, b] = P(z[0], z[1]); g.strokeStyle = ZC[/** @type {keyof typeof ZC} */ (kind)]; g.globalAlpha = 0.55; g.setLineDash([5, 4]); g.beginPath(); g.arc(a, b, z[2] * k, 0, Math.PI * 2); g.stroke(); }); });

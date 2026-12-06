@@ -28,7 +28,7 @@ export const NPC_KINDS = ['tortue', 'raie', 'hippo'];
 export const HERO_OFFSETS = [[0, 0], [-3, -1.5], [-1.5, -3.5], [2.5, -2.5]];
 export const HERO_R = 0.8;
 export const WIN_R = 7;
-export const LIMITS = { objects: 160, enemies: 40, sonars: 12, bumps: 300, zones: 60, triggers: 20, npcs: 30, pts: 12, vents: 12, reefs: 24, canyon: 12, faults: 8, rooms: 12, passages: 16 };
+export const LIMITS = { objects: 160, enemies: 40, sonars: 12, bumps: 300, zones: 60, triggers: 20, npcs: 30, pts: 12, vents: 12, reefs: 24, canyon: 12, faults: 8, rooms: 12, passages: 16, mouths: 4 };
 /** Hauteur de la falaise de bord au-dessus du fond, en mètres : plus haut que le niveau 4 (32 m), donc infranchissable même à la nage. */
 export const CLIFF_H = 46;
 /** Profondeur du canyon par défaut et bornes réglables dans l'éditeur, en mètres. */
@@ -38,6 +38,8 @@ export const CANYON_DEPTH_RANGE = [2, 14];
 export const FAULT_RANGES = { len: [10, 40], wid: [4, 10] };
 /** Bornes d'une salle de grotte (demi axes, en mètres) et d'un passage (largeur). */
 export const ROOM_RANGES = { r: [10, 60], w: [6, 18] };
+/** Largeur d'une bouche de grotte (l'ouverture dans la falaise qui donne sur la mer), en mètres. */
+export const MOUTH_RANGES = { w: [8, 30] };
 
 /**
  * Arrondit à deux décimales.
@@ -68,7 +70,7 @@ export const cloneLevel = cloneJSON;
 export function emptyLevel(name = 'Nouveau niveau') {
   return {
     format: FORMAT, v: VERSION, name, seed: 1, half: 110,
-    terrain: { ox: 0, oz: 0, reefs: [], canyon: [], canyonDepth: DEF_CANYON_DEPTH, faults: [], cave: { rooms: [], passages: [] }, bumps: [] },
+    terrain: { ox: 0, oz: 0, reefs: [], canyon: [], canyonDepth: DEF_CANYON_DEPTH, faults: [], cave: { rooms: [], passages: [], mouths: [] }, bumps: [] },
     zones: { kelp: [], reef: [], vent: [], grass: [], rock: [] },
     decor: { density: 1 },
     start: { x: -84, z: 66 }, objective: { x: 76, z: -74 },
@@ -118,6 +120,7 @@ export function normalizeLevel(src) {
   const C = T.cave || {}, lim = (v) => clamp(num(v), -L.half, L.half);
   L.terrain.cave.rooms = listOf(C.rooms, 4, (p) => [r2(lim(p[0])), r2(lim(p[1])), r2(clamp(num(p[2], 24), ROOM_RANGES.r[0], ROOM_RANGES.r[1])), r2(clamp(num(p[3], 24), ROOM_RANGES.r[0], ROOM_RANGES.r[1])), r2(num(p[4]))], LIMITS.rooms);
   L.terrain.cave.passages = L.terrain.cave.rooms.length ? listOf(C.passages, 4, (p) => [r2(lim(p[0])), r2(lim(p[1])), r2(lim(p[2])), r2(lim(p[3])), r2(clamp(num(p[4], 8), ROOM_RANGES.w[0], ROOM_RANGES.w[1]))], LIMITS.passages) : [];
+  L.terrain.cave.mouths = L.terrain.cave.rooms.length ? listOf(C.mouths, 4, (p) => [r2(lim(p[0])), r2(lim(p[1])), r2(num(p[2])), r2(clamp(num(p[3], 14), MOUTH_RANGES.w[0], MOUTH_RANGES.w[1]))], LIMITS.mouths) : [];
   L.terrain.bumps = listOf(T.bumps, 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 6), 1.5, 40)), r2(clamp(num(p[3], 1), -8, 8))], LIMITS.bumps);
   const Z = src.zones || {};
   ZONE_KINDS.forEach((k) => { L.zones[k] = listOf(Z[k], 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 10), 3, 60)), r2(clamp(num(p[3], 1), 0.05, 1))], LIMITS.zones); });
@@ -244,6 +247,29 @@ export function faultReach(L) {
 }
 /** Vrai si le niveau a une grotte (au moins une salle) : la zone praticable n'est alors plus le carré de la carte. */
 export const caveOn = (L) => !!(L.terrain.cave && L.terrain.cave.rooms.length);
+
+/**
+ * Géométrie d'une bouche de grotte : l'ouverture dans la falaise, au bord de la carte, qui donne sur la mer. Un couloir qui s'évase part du point de la bouche vers l'extérieur, dans la direction (sin lacet, cos lacet) : 0 vers le haut de la carte, 90 degrés vers la droite. La partie dans la carte est un passage ordinaire, tracé à part.
+ * @param {number[]} m bouche [x, z, lacet, largeur]
+ * @returns {{x:number,z:number,dx:number,dz:number,w:number,segs:number[][]}} point, direction, largeur, et trois capsules [x1, z1, x2, z2, demi largeur] de plus en plus larges
+ */
+export function mouthGeom(m) {
+  const [x, z, yaw, w] = m, dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const segs = [[0, 24, w / 2], [24, 48, w * 0.75], [48, 150, w * 1.25]].map(([a, b, hw]) => [x + dx * a, z + dz * a, x + dx * b, z + dz * b, hw]);
+  return { x, z, dx, dz, w, segs };
+}
+/**
+ * Rôle de chaque bouche : Entrée pour celle qui est la plus proche du départ, Sortie pour celle qui est la plus proche de l'objectif, Bouche pour les autres.
+ * @param {any} L niveau
+ * @returns {string[]} un rôle par bouche, dans l'ordre de terrain.cave.mouths
+ */
+export function mouthRoles(L) {
+  const M = (L.terrain.cave && L.terrain.cave.mouths) || [], roles = M.map(() => 'Bouche');
+  if (!M.length) return roles;
+  const near = (p) => M.reduce((b, m, i) => { const d = Math.hypot(m[0] - p.x, m[1] - p.z); return d < b.d ? { i, d } : b; }, { i: -1, d: 1e9 }), s = near(L.start), o = near(L.objective);
+  if (s.i !== o.i) { roles[s.i] = 'Entrée'; roles[o.i] = 'Sortie'; } else roles[s.i] = s.d <= o.d ? 'Entrée' : 'Sortie';
+  return roles;
+}
 /**
  * Fonction distance signée à la zone de base du niveau, sans les failles : négative dedans, nulle au bord, positive dans la roche.
  * Carte carrée : distance de Tchebychev au carré de la carte. Grotte : réunion des salles (ellipses) et des passages (couloirs à bout rond),
@@ -257,6 +283,7 @@ export function edgeSD(L) {
   const C = L.terrain.cave;
   const R = C.rooms.map(([x, z, rx, rz, yaw]) => ({ x, z, rx, rz, c: Math.cos(yaw), s: Math.sin(yaw), b: Math.max(rx, rz) + 3, m: Math.min(rx, rz) }));
   const P = C.passages.map(([ax, az, bx, bz, w]) => { const dx = bx - ax, dz = bz - az; return { ax, az, dx, dz, l2: dx * dx + dz * dz || 1, hw: w / 2 }; });
+  (C.mouths || []).forEach((m) => mouthGeom(m).segs.forEach(([ax, az, bx, bz, hw]) => { const dx = bx - ax, dz = bz - az; P.push({ ax, az, dx, dz, l2: dx * dx + dz * dz || 1, hw }); }));
   return (x, z) => {
     let d = 1e9, wob = null;
     for (let i = 0; i < R.length; i++) {
@@ -280,9 +307,11 @@ export function edgeSD(L) {
  */
 export function makeWalk(L) {
   const half = L.half, FG = (L.terrain.faults || []).map(faultGeom), SD = edgeSD(L), cave = caveOn(L);
+  /** Distance signée à la zone où l'on peut marcher : l'ouverture de la grotte, bornée au carré de la carte (une bouche donne sur la mer, mais on ne sort pas de la carte). */
+  const SDw = cave ? (x, z) => Math.max(SD(x, z), Math.max(Math.abs(x), Math.abs(z)) - half) : SD;
   /** Vrai si le disque de rayon pad centré en (x, z) tient dans la zone de base ou dans une faille. */
   const walk = (x, z, pad = 0) => {
-    if (SD(x, z) <= -pad) return true;
+    if (SDw(x, z) <= -pad) return true;
     for (let i = 0; i < FG.length; i++) { const g = FG[i]; if (distAxis(g, x, z) <= g.hw - pad || Math.hypot(x - g.ex, z - g.ez) <= g.cr - pad) return true; }
     return false;
   };
@@ -290,8 +319,8 @@ export function makeWalk(L) {
   const descend = (x, z, pad) => {
     let px = x, pz = z;
     for (let i = 0; i < 40; i++) {
-      const s = SD(px, pz); if (s <= -pad) return [px, pz];
-      const e = 0.4, gx = SD(px + e, pz) - SD(px - e, pz), gz = SD(px, pz + e) - SD(px, pz - e), gl = Math.hypot(gx, gz) || 1, st = s + pad + 0.05;
+      const s = SDw(px, pz); if (s <= -pad) return [px, pz];
+      const e = 0.4, gx = SDw(px + e, pz) - SDw(px - e, pz), gz = SDw(px, pz + e) - SDw(px, pz - e), gl = Math.hypot(gx, gz) || 1, st = s + pad + 0.05;
       px -= gx / gl * st; pz -= gz / gl * st;
     }
     let best = L.terrain.cave.rooms[0];
@@ -311,7 +340,7 @@ export function makeWalk(L) {
   };
   /** -1 dans la zone de base, numéro de la faille qui contient le point, sinon -1 aussi. */
   const regionOf = (x, z) => {
-    if (SD(x, z) <= 0) return -1;
+    if (SDw(x, z) <= 0) return -1;
     for (let i = 0; i < FG.length; i++) { const g = FG[i]; if (distAxis(g, x, z) <= g.hw || Math.hypot(x - g.ex, z - g.ez) <= g.cr) return i; }
     return -1;
   };
@@ -522,7 +551,7 @@ const ENEMY_RANGE = { baudroie: 10, requin: 26, homard: 8, globe: 9.5 };
  */
 export function validateLevel(L) {
   const issues = [], add = (sev, code, msg, at) => issues.push({ sev, code, msg, at: at || null });
-  const half = L.half, SDm = edgeSD(L), inb = (x, z, m = 1) => SDm(x, z) <= -m, cave = caveOn(L);
+  const half = L.half, SDm = edgeSD(L), inb = (x, z, m = 1) => SDm(x, z) <= -m && Math.max(Math.abs(x), Math.abs(z)) <= half - m, cave = caveOn(L);
   const obs = obstaclesOf(L);
   /** Renvoie le premier obstacle qui bloque le niveau lv au point (x, z), avec une marge pad, sinon undefined. */
   const inObs = (x, z, lv, pad = 0) => obs.find((o) => blocksAt(o, lv) && Math.hypot(x - o.x, z - o.z) < o.r + pad);
@@ -556,6 +585,17 @@ export function validateLevel(L) {
     /** Vrai si une case atteinte par le héros se trouve près du centre de la salle (à 40 % de son plus petit rayon), pour ne pas être trompé par un rocher posé juste au centre. */
     const at = (x, z, m) => { const i0 = Math.round((x + half) / cl), j0 = Math.round((z + half) / cl), k = Math.ceil(0.4 * m / cl); for (let j = j0 - k; j <= j0 + k; j++) for (let i = i0 - k; i <= i0 + k; i++) if (i >= 0 && j >= 0 && i < n && j < n && full[j * n + i]) return true; return false; };
     L.terrain.cave.rooms.forEach((r, i) => { if (!at(r[0], r[1], Math.min(r[2], r[3]))) add('warn', 'room-unreachable', 'La salle ' + (i + 1) + ' n\'est pas accessible depuis le départ.', { x: r[0], z: r[1] }); if (Math.max(Math.abs(r[0]) + r[2], Math.abs(r[1]) + r[2]) > 112) add('warn', 'room-outside', 'La salle ' + (i + 1) + ' dépasse la zone dessinée du monde (112 m du centre).', { x: r[0], z: r[1] }); });
+  }
+  if (cave) {
+    const M = L.terrain.cave.mouths || [], full = rep.seen, n = rep.n, cl = rep.cell;
+    const reached = (x, z) => { const i0 = Math.round((x + half) / cl), j0 = Math.round((z + half) / cl); for (let j = j0 - 2; j <= j0 + 2; j++) for (let i = i0 - 2; i <= i0 + 2; i++) if (i >= 0 && j >= 0 && i < n && j < n && full[j * n + i]) return true; return false; };
+    M.forEach((m, i) => {
+      const g = mouthGeom(m), name = 'Bouche ' + (i + 1), edge = Math.max(Math.abs(g.x), Math.abs(g.z));
+      if (edge < half - 4) add('warn', 'mouth-detached', name + ' : elle est loin du bord de la carte, elle ne s\'ouvre pas sur la mer.', { x: g.x, z: g.z });
+      else if (Math.max(Math.abs(g.x + g.dx * 6), Math.abs(g.z + g.dz * 6)) < edge - 0.5) add('warn', 'mouth-inward', name + ' : elle regarde vers l\'intérieur de la carte.', { x: g.x, z: g.z });
+      else if (!reached(g.x - g.dx * 3, g.z - g.dz * 3)) add('warn', 'mouth-closed', name + ' : aucun passage ne la relie à la grotte depuis le départ.', { x: g.x, z: g.z });
+    });
+    if (!M.length) add('info', 'no-mouth', 'Grotte fermée : pas d\'entrée ni de sortie sur la mer (facultatif).');
   }
   /** Avertit si le chemin d'un garde ou d'un PNJ traverse la roche : points de passage reliés en boucle, segment hors de la zone praticable. */
   const wallCheck = (pts, code, name) => { for (let j = 0; j < pts.length && pts.length > 1; j++) { const a = pts[j], b = pts[(j + 1) % pts.length]; if (!W.clear(a[0], a[1], b[0], b[1], 0.3)) { add('warn', code, name + ' : le chemin traverse la roche.', { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2 }); return; } } };
@@ -706,7 +746,8 @@ export function grandeGrotte() {
   const L = emptyLevel('Grande grotte');
   L.seed = 20261206; L.half = 110; L.terrain.ox = 137; L.terrain.oz = -92;
   L.terrain.cave.rooms = [[-70, 64, 30, 24, 0.35], [0, 78, 34, 22, -0.1], [72, 56, 28, 26, 0.6], [76, -20, 24, 28, 1.2], [2, -36, 46, 32, 0.1], [-76, -64, 26, 28, -0.4], [-72, 8, 13, 12, 0.5], [98, 94, 11, 11, 0]];
-  L.terrain.cave.passages = [[-70, 64, 0, 78, 9], [0, 78, 72, 56, 8], [72, 56, 76, -20, 8], [76, -20, 2, -36, 10], [2, -36, -76, -64, 9], [0, 78, 2, -36, 7], [-70, 64, -72, 8, 6], [72, 56, 98, 94, 6]];
+  L.terrain.cave.passages = [[-70, 64, 0, 78, 9], [0, 78, 72, 56, 8], [72, 56, 76, -20, 8], [76, -20, 2, -36, 10], [2, -36, -76, -64, 9], [0, 78, 2, -36, 7], [-70, 64, -72, 8, 6], [72, 56, 98, 94, 6], [-70, 64, -110, 72, 11], [-76, -64, -90, -110, 10]];
+  L.terrain.cave.mouths = [[-110, 72, -Math.PI / 2, 15], [-90, -110, Math.PI, 14]];
   L.terrain.canyon = [[-34, -34], [-6, -42], [20, -30], [40, -42]]; L.terrain.canyonDepth = 9;
   L.terrain.reefs = [[78, -22, 6, 16, 1.6], [-12, 70, 6, 14, 1.3], [-20, -40, 7, 18, 1.5], [-80, -70, 5, 12, 1.2]];
   L.terrain.bumps = [[-60, 56, 7, 1.0], [14, 84, 6, -1.0], [60, 44, 8, -1.1], [62, -4, 7, 1.2], [-40, -24, 8, 1.1], [30, -50, 8, -1.0], [-86, -50, 7, 1.0]];
@@ -716,7 +757,7 @@ export function grandeGrotte() {
   L.zones.grass = [[-50, 70, 16, 0.8], [-8, -26, 22, 0.6], [-66, -76, 14, 0.5], [0, 84, 14, 0.5]];
   L.zones.rock = [[24, 70, 14, 0.8], [60, -34, 14, 0.8], [38, -24, 16, 0.6], [-96, -60, 12, 0.7], [-96, 70, 14, 0.6]];
   L.vents = [[66, 60], [78, 50], [74, 66], [84, 58], [98, 94], [30, -46], [-84, -52]];
-  L.start = { x: -84, z: 72 }; L.objective = { x: -86, z: -72 };
+  L.start = { x: -92, z: 69 }; L.objective = { x: -86, z: -96 };
   /** Fabrique la description d'un garde : espèce k, niveau lv, cap, points de patrouille, options en plus. */
   const E = (k, pts, lv = 0, heading = 0, o = {}) => ({ k, lv, heading, pts, ...o });
   L.enemies = [
@@ -968,11 +1009,24 @@ function buildCave(seed, P, attempt) {
     rooms.push({ x, z, rx: r, rz: r * rr(0.85, 1.1), yaw: rr(0, Math.PI) }); passages.push([b.x, b.z, x, z, 6]); k++;
   }
   L.terrain.cave.rooms = rooms.map((r) => [r2(r.x), r2(r.z), r2(r.rx), r2(r.rz), r2(r.yaw)]);
-  L.terrain.cave.passages = passages.slice(0, LIMITS.passages).map((p) => p.map(r2));
-  const dirTo = (a, b) => { const d = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [(b.x - a.x) / d, (b.z - a.z) / d]; };
+  /**
+   * Bouche de grotte pour la salle r : sur le bord de la carte du côté (sgx, sgz), le plus proche des deux. Renvoie la bouche, le passage qui la relie à la salle et la direction de la salle vers la bouche.
+   */
+  const mouthFor = (r, sgx, sgz) => {
+    const w = r2(rr(13, 18)), dX = half - sgx * r.x, dZ = half - sgz * r.z, onX = dX <= dZ, k = half - w;
+    const px = onX ? sgx * half : clamp(r.x, -k, k), pz = onX ? clamp(r.z, -k, k) : sgz * half, yaw = onX ? sgx * Math.PI / 2 : sgz > 0 ? 0 : Math.PI;
+    const dist = Math.hypot(px - r.x, pz - r.z) || 1;
+    return { mouth: [px, pz, yaw, w], passage: [r.x, r.z, px, pz, w * 0.8], dir: [(px - r.x) / dist, (pz - r.z) / dist], dist, px, pz };
+  };
+  const mIn = mouthFor(rooms[0], sx, sz), mOut = mouthFor(rooms[N - 1], -sx, -sz);
+  L.terrain.cave.passages = passages.slice(0, LIMITS.passages - 2).concat([mIn.passage, mOut.passage]).map((p) => p.map(r2));
+  L.terrain.cave.mouths = [mIn.mouth, mOut.mouth].map((m) => m.map(r2));
   const mn = (r) => Math.min(r.rx, r.rz);
-  { const [dx, dz] = N > 1 ? dirTo(rooms[1], rooms[0]) : [-1, 0]; L.start = { x: r2(rooms[0].x + dx * mn(rooms[0]) * 0.55), z: r2(rooms[0].z + dz * mn(rooms[0]) * 0.55) }; }
-  { const e = rooms[N - 1], [dx, dz] = N > 1 ? dirTo(rooms[N - 2], e) : [1, 0]; L.objective = { x: r2(e.x + dx * mn(e) * 0.5), z: r2(e.z + dz * mn(e) * 0.5) }; }
+  // le départ est dans le couloir de l'entrée (assez loin de la mer pour que toute l'équipe tienne), l'objectif dans celui de la sortie
+  { const W0 = makeWalk(L); let back = 18; const at = (b) => ({ x: r2(mIn.px - mIn.dir[0] * b), z: r2(mIn.pz - mIn.dir[1] * b) });
+    while (back < mIn.dist && !HERO_OFFSETS.every(([ox, oz]) => W0.walk(at(back).x + ox, at(back).z + oz, HERO_R + 0.4))) back += 2;
+    L.start = at(Math.min(back, mIn.dist)); }
+  L.objective = { x: r2(mOut.px - mOut.dir[0] * 11), z: r2(mOut.pz - mOut.dir[1] * 11) };
   /** Point au hasard dans la salle r, à la fraction f de son plus petit rayon au plus du centre. */
   const inRoom = (r, f) => { const a = rr(0, TAU), d = Math.sqrt(rng()) * f * mn(r); return [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d]; };
   // décor salle par salle
