@@ -75,6 +75,16 @@ export function preyState(p) {
 export function stageDistance(size) { return clamp(size * 0.35, 2.5, 12); }
 
 /**
+ * Hauteur à laquelle un garde place son centre pour mordre un héros : c'est le garde qui monte ou descend jusqu'au héros, gueule à sa hauteur, jamais le héros qui est tiré vers le garde.
+ * Le garde ne passe pas sous sa hauteur la plus basse permise (le sol plus sa lévitation), le héros n'est alors soulevé que du peu qui reste.
+ * @param {number} heroY hauteur du héros attaqué, en mètres
+ * @param {number} mouthUp hauteur de la gueule au dessus du centre du garde au repos, en mètres
+ * @param {number} floorY hauteur la plus basse permise pour le centre du garde, en mètres
+ * @returns {number} hauteur du centre du garde, en mètres
+ */
+export function biteHeight(heroY, mouthUp, floorY) { return Math.max(heroY - mouthUp, floorY); }
+
+/**
  * Taille d'affichage de la proie, pour qu'un petit garde n'avale pas un héros plus grand que lui :
  * la proie mesure au plus 40 % du garde, et au moins un quart de sa taille normale.
  * @param {number} predatorSize plus grande dimension du garde, en mètres
@@ -113,7 +123,7 @@ export const DEAD_ROLL = Math.PI;
 export const DEAD_PITCH = 0.18;
 
 /**
- * Ce que devient le héros attaqué : attiré vers la gueule et secoué, puis lâché, inerte, et il bascule ventre en l'air (position « morte »).
+ * Ce que devient le héros attaqué : attiré vers la gueule (le garde s'est placé à sa hauteur) et secoué, puis lâché, inerte, et il bascule ventre en l'air (position « morte »).
  * @param {number} p progression de l'attaque, de 0 à 1
  * @returns {{reach:number,struggle:number,limp:number}} avancement vers la gueule (0 à 1), agitation (0 à 1), part de la pose morte (0 à 1)
  */

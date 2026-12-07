@@ -38,7 +38,7 @@ import { createHighlight } from './highlight.js';
 import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
-import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance } from './attack.js';
+import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
 import { SPECIES, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, MAKERS, styleCreature } from './creatures.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits } from './chars.js';
@@ -1707,7 +1707,7 @@ function applyDifficulty(name) {
  */
 function resetMission(keepCam) {
   HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.atk = null; });
-  ATTACKS.length = 0; ENEMIES.forEach((e) => { e.atk = null; }); game.defT = 0;
+  ATTACKS.length = 0; ENEMIES.forEach((e) => { e.atk = null; e.dy = 0; }); game.defT = 0;
   removeSpawned();
   ENEMIES.forEach((e) => {
     e.alert = 0; e.fs = undefined; if (e.kind === 'meduse') return;
@@ -1913,21 +1913,21 @@ function stepFow() {
 
 /* ------------------------------------------------------------ mode attaque */
 /**
- * Attaques en cours : un garde qui a repéré un héros fonce sur lui (approche), le mord, puis le héros reste ventre en l'air.
- * @type {{e:any,h:any,t:number,ang:number,from:{x:number,z:number},to:{x:number,z:number},stage:THREE.Vector3,scale0:number,sfx:boolean}[]}
+ * Attaques en cours : un garde qui a repéré un héros fonce sur lui (approche, en montant ou descendant à sa hauteur), le mord, puis le héros reste ventre en l'air.
+ * @type {{e:any,h:any,t:number,ang:number,from:{x:number,z:number},to:{x:number,z:number},ty:number,stage:THREE.Vector3,scale0:number,sfx:boolean}[]}
  */
 const ATTACKS = [];
 /**
- * Distance du centre d'un garde à sa gueule au repos, mesurée sur un modèle neuf de l'espèce.
+ * Position de la gueule d'un garde par rapport à son centre au repos, mesurée sur un modèle neuf de l'espèce.
  * @param {string} kind espèce du garde
- * @returns {number} distance en mètres
+ * @returns {{fwd:number,up:number}} distance vers l'avant et hauteur au dessus du centre, en mètres
  */
 function mouthOffset(kind) {
-  const probe = buildCreature(ENEMY_DEF[kind].make), off = probe.mouth ? probe.mouth.position.z * probe.g.scale.x * ((CHARS[kind] || {}).size || 1) : 1; dropCreature(probe);
+  const probe = buildCreature(ENEMY_DEF[kind].make), k = probe.g.scale.x * ((CHARS[kind] || {}).size || 1), off = probe.mouth ? { fwd: probe.mouth.position.z * k, up: probe.mouth.position.y * k } : { fwd: 1, up: 0 }; dropCreature(probe);
   return off;
 }
 /**
- * Lance l'attaque d'un garde sur le héros qu'il vient de repérer, si le mode attaque est actif : le garde s'approche, le héros se tourne vers lui, tombe sous les mâchoires et reste ventre en l'air.
+ * Lance l'attaque d'un garde sur le héros qu'il vient de repérer, si le mode attaque est actif : le garde s'approche en rejoignant la hauteur du héros (il descend ou monte, le héros ne bouge pas en hauteur), le héros se tourne vers lui, est mordu puis reste ventre en l'air.
  * Le héros est mort dès le début de l'attaque : on ne peut plus le commander et les autres gardes l'ignorent. Ni les sonars, ni la baleine (qui vole au dessus des falaises) n'attaquent.
  * @param {any} e garde qui attaque
  * @param {any} h héros repéré
@@ -1935,8 +1935,9 @@ function mouthOffset(kind) {
  */
 function startAttack(e, h) {
   if (!game.attack || e.atk || e.demo || e.sky || e.kind === 'meduse' || h.dead || !h.active || game.state !== 'play') return false;
-  const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), dist = stageDistance(SPECIES[e.kind].size) + mouthOffset(e.kind);
-  const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to: { x: h.pos.x + Math.sin(ang) * dist, z: h.pos.y + Math.cos(ang) * dist }, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
+  const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), mouth = mouthOffset(e.kind), dist = stageDistance(SPECIES[e.kind].size) + mouth.fwd;
+  const to = { x: h.pos.x + Math.sin(ang) * dist, z: h.pos.y + Math.cos(ang) * dist }, ty = biteHeight(h.g.position.y, mouth.up, guardY(false, H(to.x, to.z), 0, e.d.hover));
+  const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to, ty, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
   ATTACKS.push(a); e.atk = h.atk = a;
   h.dead = true; h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false;
   if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => x.active && !x.dead); if (n >= 0) select(n); }
@@ -1960,8 +1961,9 @@ function stepAttacks(dt) {
     const { e, h } = a; a.t += dt; h.target = null;
     if (!ENEMIES.includes(e)) { endAttack(a); return; }
     e.alert = Math.max(e.alert, 1.4); e.heading = a.ang + Math.PI; e.scan = 0;
+    const k = a.t < 0 ? smooth(0, 1, (a.t + APPROACH_T) / APPROACH_T) : 1;
+    e.dy = k * (a.ty - guardY(false, H(lerp(a.from.x, a.to.x, k), lerp(a.from.z, a.to.z, k)), e.lv, e.d.hover));
     if (a.t < 0) {
-      const k = smooth(0, 1, (a.t + APPROACH_T) / APPROACH_T);
       e.x = lerp(a.from.x, a.to.x, k); e.z = lerp(a.from.z, a.to.z, k); e.mv = 1;
       h.yaw += angDiff(a.ang, h.yaw) * Math.min(1, dt * 6);
       return;
@@ -2249,7 +2251,8 @@ function frame(now) {
     }
     const d = e.d, lv = e.lv;
     if (game.state !== 'edit' && !e.demo && !e.atk && !game.freeze) e.patrol.step(e, dt); e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
-    const gy = H(e.x, e.z), wy = guardY(e.sky, gy, lv, d.hover) + Math.sin(T * 1.6 + e.x) * d.bob, hid = fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0 || !!e.atk);
+    if (!e.atk && e.dy) e.dy = Math.abs(e.dy) < 0.02 ? 0 : e.dy * Math.max(0, 1 - dt * 2.5);
+    const gy = H(e.x, e.z), wy = guardY(e.sky, gy, lv, d.hover) + (e.dy || 0) + Math.sin(T * 1.6 + e.x) * d.bob, hid = fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0 || !!e.atk);
     e.g.visible = e.shadow.visible = !hid; e.g.position.set(e.x, wy, e.z); e.g.rotation.y = e.yaw; const biting = e.atk && e.atk.t >= 0; e.c.update(T, e.demo || biting ? 0.4 : e.mv, e.alert > 0, e.demo && eat ? attackPose(eat.t / ATTACK_PERIOD) : biting ? attackPose(e.atk.t / ATTACK_PERIOD) : undefined);
     placeShadow(e.shadow, e.x, gy, e.z, e.yaw, wy - gy);
     if (q.lights && e.kind === 'baudroie' && li < lureLights.length) { e.g.updateMatrixWorld(true); e.c.orb.getWorldPosition(tmpV); lureLights[li].position.copy(tmpV); li++; }

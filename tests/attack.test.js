@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, NO_ATTACK, attackPose, preyState, preyScale, stageDistance, victimState, placeVictim } from '../src/attack.js';
+import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, NO_ATTACK, attackPose, preyState, preyScale, stageDistance, biteHeight, victimState, placeVictim } from '../src/attack.js';
 
 test('au repos, la pose est neutre', () => {
   assert.deepEqual(attackPose(0), NO_ATTACK);
@@ -93,4 +93,13 @@ test('placeVictim : à la fin, position du départ relevée et pose morte ; la t
   assert.ok(Math.abs(g.position.x - 3) < 1e-9 && Math.abs(g.position.z + 4) < 1e-9);
   assert.ok(Math.abs(g.position.y - (2 + DEAD_LIFT)) < 1e-9);
   assert.ok(Math.abs(g.rotation.z - DEAD_ROLL) < 1e-9 && Math.abs(g.rotation.x - DEAD_PITCH) < 1e-9 && Math.abs(g.rotation.y - 0.7) < 1e-9, 'ventre en l\'air, cap conservé');
+});
+
+test('hauteur de morsure : le garde rejoint la hauteur du héros, sans passer sous le sol', () => {
+  assert.equal(biteHeight(30, 1.5, 1), 28.5, 'un héros en altitude : le garde monte jusqu\'à lui');
+  assert.equal(biteHeight(0.6, 1.5, 3), 3, 'un héros au sol : le garde descend, mais pas sous sa lévitation');
+  assert.equal(biteHeight(12, 0, 2), 12);
+  assert.equal(biteHeight(12, -0.8, 2), 12.8, 'gueule sous le centre : le centre se place plus haut');
+  // la gueule se retrouve à la hauteur du héros dès que le plancher ne gêne pas
+  for (const hy of [4, 9, 17, 33]) assert.ok(Math.abs(biteHeight(hy, 1.2, 0.5) + 1.2 - hy) < 1e-9);
 });

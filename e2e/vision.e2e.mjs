@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, settle } from './helpers.mjs';
+import { LV_H } from '../src/rules.js';
 
 /** Luminosité moyenne de la page affichée (0 à 255), pour vérifier que le brouillard assombrit bien le décor. */
 async function meanLuma(page) {
@@ -149,6 +150,37 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       await settle(page, 0.5); assert.equal(await ev(`__sea.HEROES[${si}].camo`), true, 'camouflée quand elle ne bouge pas');
       await hunter(si); await settle(page, 2.5);
       assert.equal(await ev(`__sea.HEROES[${si}].dead`), false); assert.equal(await ev(`!!__sea.HEROES[${si}].atk`), false, 'aucune attaque sur la Seiche (le garde peut se tourner vers un autre héros)');
+      await ev('__sea.removeSpawned()');
+    });
+
+    await step('mode attaque : le garde descend jusqu\'au héros, le héros ne remonte pas vers lui', async () => {
+      await ev('__sea.setSpeed(3)');
+      // un poisson globe de niveau 3, à 24 m au dessus, repère un héros resté au sol
+      await ev(`(() => { const h = __sea.HEROES[1]; h.lvl = 0; h.alt = 0; h.lvT = 0; __sea.HEROES.forEach((o, i) => { if (i !== 1 && !o.dead) o.pos.set(o.pos.x < 0 ? o.pos.x + 90 : o.pos.x - 90, o.pos.y); }); })()`); await settle(page, 0.5);
+      const gi = await ev('(() => { const h = __sea.HEROES[1], e = __sea.spawnGuard("globe", 3, h.pos.x, h.pos.y + 7, Math.PI); e.alert = 0; return __sea.ENEMIES.indexOf(e); })()');
+      const nominal = await ev(`(() => { const e = __sea.ENEMIES[${gi}]; return __sea.H(e.x, e.z) + ${3 * LV_H}; })()`);
+      await ev(`(() => {
+        const h = __sea.HEROES[1], e = __sea.ENEMIES[${gi}]; window.__s = { y0: h.g.position.y, gMin: 1e9, hMax: -1e9, gap: 1e9, done: false };
+        const f = () => {
+          const a = h.atk;
+          if (a) { window.__s.gMin = Math.min(window.__s.gMin, e.g.position.y); window.__s.hMax = Math.max(window.__s.hMax, h.g.position.y);
+            if (a.t >= 0.5) { e.c.mouth.updateWorldMatrix(true, false); window.__s.gap = Math.min(window.__s.gap, Math.abs(e.c.mouth.matrixWorld.elements[13] - window.__s.y0)); } }
+          if (h.dead && !a && window.__s.hMax > -1e9) window.__s.done = true; else requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      })()`);
+      await page.waitForFunction('window.__s && window.__s.done', null, { timeout: 180000 });
+      const s = await ev('window.__s');
+      assert.equal(await ev('__sea.HEROES[1].dead'), true);
+      assert.ok(nominal - s.gMin > 15, 'le garde est descendu de ' + (nominal - s.gMin).toFixed(1) + ' m');
+      assert.ok(s.gMin < s.y0 + 4, 'son centre arrive près de la hauteur du héros : ' + s.gMin.toFixed(1) + ' contre ' + s.y0.toFixed(1));
+      // le garde ne descend pas sous sa lévitation : un héros posé au fond est relevé de deux mètres au plus, et non de vingt et quelques comme avant
+      assert.ok(s.hMax - s.y0 < 3, 'le héros ne remonte pas vers le garde : ' + (s.hMax - s.y0).toFixed(2) + ' m');
+      assert.ok(s.gap < 2.5, 'la gueule se trouve à la hauteur du héros : ' + s.gap.toFixed(2) + ' m d\'écart');
+      // la morsure finie, le garde regagne son niveau
+      await settle(page, 4);
+      const [back, nominalNow] = await ev(`(() => { const e = __sea.ENEMIES[${gi}]; return [e.g.position.y, __sea.H(e.x, e.z) + ${3 * LV_H}]; })()`);
+      assert.ok(Math.abs(back - nominalNow) < 0.6, 'le garde remonte à son niveau : ' + back.toFixed(1) + ' contre ' + nominalNow.toFixed(1));
       await ev('__sea.removeSpawned()');
     });
 
