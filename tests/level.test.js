@@ -527,3 +527,47 @@ test('baleine : ses points peuvent survoler une falaise, mais pas sortir de la c
   base.enemies = [{ k: 'baudroie', lv: 0, heading: 0, pts: [[half - 0.5, 0], [0, 0]] }];
   assert.ok(L.validateLevel(base).issues.some((i) => i.code === 'enemy-out'));
 });
+
+/* ------------------------------------------------------------ reliefs infranchissables */
+test('relief infranchissable : la 5e valeur d\'une bosse n\'est gardée que pour un relief en bosse, un relief ordinaire garde son format', () => {
+  const n = L.normalizeLevel((() => { const l = hazLevel([]); l.terrain.bumps = [[0, 0, 8, 1.2], [20, 0, 8, 1.2, 1], [40, 0, 8, -1, 1], [60, 0, 8, 1.2, 0], [80, 0, 999, 1.2, 1]]; return l; })());
+  assert.deepEqual(n.terrain.bumps[0], [0, 0, 8, 1.2], 'une bosse ordinaire n\'a pas de 5e valeur');
+  assert.deepEqual(n.terrain.bumps[1], [20, 0, 8, 1.2, 1]);
+  assert.deepEqual(n.terrain.bumps[2], [40, 0, 8, -1], 'un creux ne peut pas être infranchissable');
+  assert.deepEqual(n.terrain.bumps[3], [60, 0, 8, 1.2]);
+  assert.equal(n.terrain.bumps[4][2], 40, 'rayon borné à 40 m'); assert.equal(n.terrain.bumps[4][4], 1);
+  assert.deepEqual(L.normalizeLevel(JSON.parse(JSON.stringify(n))).terrain.bumps, n.terrain.bumps, 'normaliser deux fois ne change rien');
+  assert.ok(!L.hazardsOf(L.defaultLevel()).length, 'aucune zone dans les cartes livrées');
+});
+
+test('relief infranchissable : sa bosse devient une zone dangereuse entière, comme un corail dangereux', () => {
+  const l = hazLevel([{ t: 'bommie', x: 0, z: 40, s: 2, sy: 1, yaw: 0, hz: 6 }]); l.terrain.bumps = [[10, 0, 12, 1.4, 1], [-20, 0, 8, 1.2]];
+  const n = L.normalizeLevel(l), hz = L.hazardsOf(n);
+  assert.deepEqual(hz.map((h) => [h.x, h.z, h.r, h.o, h.b]), [[0, 40, 6, 0, undefined], [10, 0, 12, -1, 0]]);
+  assert.ok(L.inHazard(hz, 15, 3) && !L.inHazard(hz, -20, 0), 'la bosse ordinaire reste franchissable');
+  assert.equal(L.validateLevel(n).stats.hazards, 2);
+  // un départ sur la bosse, un objectif sur la bosse : erreurs
+  const s = hazLevel([]); s.terrain.bumps = [[-60, 0, 10, 1.2, 1]];
+  assert.ok(L.validateLevel(L.normalizeLevel(s)).issues.some((i) => i.code === 'hazard-start'));
+  const g = hazLevel([]); g.terrain.bumps = [[60, 0, 10, 1.2, 1]];
+  assert.ok(L.validateLevel(L.normalizeLevel(g)).issues.some((i) => i.code === 'hazard-goal'));
+  // un mur de reliefs infranchissables enferme l'objectif, une seule bosse se contourne
+  const wall = hazLevel([]); for (let z = -110; z <= 110; z += 14) wall.terrain.bumps.push([0, z, 12, 1.2, 1]);
+  assert.ok(L.validateLevel(L.normalizeLevel(wall)).issues.some((i) => i.code === 'unreachable'));
+  const one = hazLevel([]); one.terrain.bumps = [[0, 0, 14, 1.2, 1]];
+  assert.equal(L.validateLevel(L.normalizeLevel(one)).errors, 0);
+  const out = L.detour([[-40, 0], [40, 0]], L.hazardsOf(L.normalizeLevel(one)), 0.5);
+  assert.ok(out.length > 2, 'le trajet contourne la bosse');
+});
+
+test('coraux de décor d\'un relief infranchissable : rouges, dans le disque, toujours aux mêmes endroits, en nombre borné', () => {
+  const l = hazLevel([]); l.terrain.bumps = [[10, 5, 12, 1.4, 1], [-30, 0, 8, 1.2]];
+  const n = L.normalizeLevel(l), a = L.reliefCorals(n), b = L.reliefCorals(L.normalizeLevel(JSON.parse(JSON.stringify(n))));
+  assert.ok(a.length >= 2 && a.length <= 12, 'quelques coraux : ' + a.length);
+  assert.deepEqual(a, b, 'déterministe');
+  for (const c of a) { assert.equal(c.t, 'bommie'); assert.equal(c.hz, 1); assert.ok(Math.hypot(c.x - 10, c.z - 5) <= 12 * 0.85 + 0.02, 'dans le disque'); assert.ok(c.s > 0.8 && c.sy > 0.7); }
+  assert.deepEqual(L.reliefCorals(L.normalizeLevel(hazLevel([]))), [], 'rien sans relief infranchissable');
+  const big = hazLevel([]); for (let i = 0; i < 200; i++) big.terrain.bumps.push([(i % 20) * 8 - 80, Math.floor(i / 20) * 8 - 40, 30, 1.2, 1]);
+  assert.ok(L.reliefCorals(L.normalizeLevel(big)).length <= L.RELIEF_CORALS_MAX);
+  assert.equal(L.RELIEF_CORALS_MAX, 600);
+});

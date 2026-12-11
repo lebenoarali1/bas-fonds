@@ -100,6 +100,8 @@ export function drawPlan(g, side, L, relief, span = L.half) {
   (L.triggers || []).forEach((/** @type {any} */ t) => { const [a, b] = P(t.x, t.z); g.strokeStyle = '#c78bff'; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.arc(a, b, t.r * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); g.fillStyle = '#c78bff'; g.fillRect(a - 3, b - 3, 6, 6); });
   // zones de corail dangereux : disque rouge translucide, sous les objets
   (L.objects || []).forEach((/** @type {any} */ o) => { if (o.t !== 'bommie' || !(o.hz > 0)) return; const [a, b] = P(o.x, o.z); g.fillStyle = 'rgba(255,60,50,0.22)'; g.strokeStyle = '#ff4a3a'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath(); g.arc(a, b, o.hz * k, 0, Math.PI * 2); g.fill(); g.stroke(); g.setLineDash([]); });
+  // reliefs infranchissables : même disque rouge, sous les objets
+  ((L.terrain && L.terrain.bumps) || []).forEach((/** @type {number[]} */ q) => { if (!(q[4] > 0 && q[3] > 0)) return; const [a, b] = P(q[0], q[1]); g.fillStyle = 'rgba(255,60,50,0.22)'; g.strokeStyle = '#ff4a3a'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath(); g.arc(a, b, q[2] * k, 0, Math.PI * 2); g.fill(); g.stroke(); g.setLineDash([]); });
   // objets
   (L.objects || []).forEach((/** @type {any} */ o) => { const [a, b] = P(o.x, o.z), r = Math.max(2.5, (o.r || o.s || 1.5) * k); g.fillStyle = 'rgba(210,215,225,0.85)'; g.strokeStyle = '#1a2630'; g.lineWidth = 1; g.beginPath(); if (o.t === 'pillar') g.arc(a, b, r, 0, Math.PI * 2); else g.rect(a - r, b - r, r * 2, r * 2); g.fill(); g.stroke(); });
   // parcours des gardes et des PNJ

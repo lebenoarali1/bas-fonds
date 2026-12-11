@@ -26,7 +26,7 @@ import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, hazardsOf, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, hazardsOf, reliefCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
 import { TAU, lerp, smooth, clamp, mulberry32, hash2 } from './math.js';
@@ -527,7 +527,7 @@ function buildObjects(L) {
     });
     m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, pilLod]); worldObjs.push(m);
   }
-  const B = L.objects.filter((b) => b.t === 'bommie');
+  const B = L.objects.filter((b) => b.t === 'bommie').concat(reliefCorals(L));
   if (B.length) {
     const bg = once('gBommie', () => lod3(bommieGeo)), m = new THREE.InstancedMesh(bg[0], once('mBommie', () => env(0xffffff, 'pore', 0.5, 0.85, 0.2, { emissive: 0x2a1020 })), B.length);
     B.forEach(({ x, z, s, sy, yaw, hz }, i) => {

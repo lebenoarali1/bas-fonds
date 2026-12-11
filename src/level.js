@@ -2,7 +2,7 @@
  * @file Format de niveau, niveau par défaut, générateur et validation.
  *
  * Rôle : définir ce qu'est un niveau (objet JSON `sls-level`, version 1, positions en mètres, axes x et z au sol) et tout ce qui le concerne :
- * création, nettoyage de données non fiables, relief, zones, accessibilité, validation, niveau par défaut et génération aléatoire à graine.
+ * création, nettoyage de données non fiables, relief (dont les bosses infranchissables, zones dangereuses comme les coraux), zones, accessibilité, validation, niveau par défaut et génération aléatoire à graine.
  * Utilisé par : main.js (chargement, relief, zones), editor.js (édition et validation), store.js (paramètres du générateur),
  * levels-store.js (niveaux enregistrés), ui.js (écran de sélection), tests/level.test.js.
  * Comment : module pur, sans three.js ni navigateur, donc testable avec node --test. normalizeLevel accepte tout ce qui arrive
@@ -123,7 +123,7 @@ export function normalizeLevel(src) {
   L.terrain.cave.rooms = listOf(C.rooms, 4, (p) => [r2(lim(p[0])), r2(lim(p[1])), r2(clamp(num(p[2], 24), ROOM_RANGES.r[0], ROOM_RANGES.r[1])), r2(clamp(num(p[3], 24), ROOM_RANGES.r[0], ROOM_RANGES.r[1])), r2(num(p[4]))], LIMITS.rooms);
   L.terrain.cave.passages = L.terrain.cave.rooms.length ? listOf(C.passages, 4, (p) => [r2(lim(p[0])), r2(lim(p[1])), r2(lim(p[2])), r2(lim(p[3])), r2(clamp(num(p[4], 8), ROOM_RANGES.w[0], ROOM_RANGES.w[1]))], LIMITS.passages) : [];
   L.terrain.cave.mouths = L.terrain.cave.rooms.length ? listOf(C.mouths, 4, (p) => [r2(lim(p[0])), r2(lim(p[1])), r2(num(p[2])), r2(clamp(num(p[3], 14), MOUTH_RANGES.w[0], MOUTH_RANGES.w[1]))], LIMITS.mouths) : [];
-  L.terrain.bumps = listOf(T.bumps, 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 6), 1.5, 40)), r2(clamp(num(p[3], 1), -8, 8))], LIMITS.bumps);
+  L.terrain.bumps = listOf(T.bumps, 4, (p) => { const b = [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 6), 1.5, 40)), r2(clamp(num(p[3], 1), -8, 8))]; if (num(p[4]) > 0 && b[3] > 0) b.push(1); return b; }, LIMITS.bumps);
   const Z = src.zones || {};
   ZONE_KINDS.forEach((k) => { L.zones[k] = listOf(Z[k], 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 10), 3, 60)), r2(clamp(num(p[3], 1), 0.05, 1))], LIMITS.zones); });
   L.decor.density = r2(clamp(num(src.decor && src.decor.density, 1), 0, 2));
@@ -480,13 +480,34 @@ export function obstaclesOf(L) {
   return out;
 }
 /**
- * Zones dangereuses du niveau : le disque de rayon `hz` autour de chaque corail déclaré dangereux. Aucun héros n'y entre, à aucune altitude, il faut les contourner. Les gardes n'en tiennent pas compte.
+ * Zones dangereuses du niveau : le disque de rayon `hz` autour de chaque corail déclaré dangereux, et le disque entier de chaque bosse de relief déclarée infranchissable (5e valeur à 1).
+ * Aucun héros n'y entre, à aucune altitude, il faut les contourner. Les gardes n'en tiennent pas compte.
  * @param {any} L niveau normalisé
- * @returns {{x:number,z:number,r:number,o:number}[]} cercles interdits aux héros, `o` est l'indice de l'objet
+ * @returns {{x:number,z:number,r:number,o:number,b?:number}[]} cercles interdits aux héros ; `o` est l'indice de l'objet (-1 pour un relief), `b` l'indice de la bosse
  */
 export function hazardsOf(L) {
-  const out = [];
+  /** @type {{x:number,z:number,r:number,o:number,b?:number}[]} */ const out = [];
   L.objects.forEach((b, i) => { if (b.t === 'bommie' && b.hz > 0) out.push({ x: b.x, z: b.z, r: b.hz, o: i }); });
+  L.terrain.bumps.forEach((b, i) => { if (b[4] > 0 && b[3] > 0) out.push({ x: b[0], z: b[1], r: b[2], o: -1, b: i }); });
+  return out;
+}
+/** Nombre maximal de coraux de décor posés sur l'ensemble des reliefs infranchissables d'un niveau. */
+export const RELIEF_CORALS_MAX = 600;
+/**
+ * Coraux dangereux de décor posés sur les bosses infranchissables : des têtes de corail rouges, déterministes (mêmes positions à chaque chargement), qui ne sont pas des objets du niveau et ne se sauvegardent pas.
+ * @param {any} L niveau normalisé
+ * @returns {{t:'bommie',x:number,z:number,s:number,sy:number,yaw:number,hz:number}[]} têtes de corail à dessiner, `hz` vaut 1 (rouge)
+ */
+export function reliefCorals(L) {
+  const out = [];
+  for (const h of hazardsOf(L)) {
+    if (h.b == null) continue;
+    const rng = mulberry32(Math.round(h.x * 131 + h.z * 71 + h.r * 17) | 0), n = clamp(Math.round(h.r * h.r / 30), 2, 12);
+    for (let k = 0; k < n && out.length < RELIEF_CORALS_MAX; k++) {
+      const a = rng() * TAU, d = Math.sqrt(rng()) * h.r * 0.85;
+      out.push({ t: 'bommie', x: r2(h.x + Math.cos(a) * d), z: r2(h.z + Math.sin(a) * d), s: r2(0.9 + rng() * 0.9), sy: r2(0.8 + rng() * 0.6), yaw: r2(rng() * TAU), hz: 1 });
+    }
+  }
   return out;
 }
 /**
@@ -659,8 +680,8 @@ export function validateLevel(L) {
   if (!inb(L.objective.x, L.objective.z, 2)) add('error', 'goal-out', 'L\'objectif est hors de la zone jouable.', L.objective);
   HERO_OFFSETS.forEach((_, i) => { const p = heroStart(L, i), o = inObs(p.x, p.z, 0, HERO_R); if (o) add(i ? 'warn' : 'error', 'hero-in-rock', 'Le héros ' + (i + 1) + ' démarre dans un obstacle.', p); });
   const hzs = hazardsOf(L);
-  if (inHazard(hzs, L.start.x, L.start.z, 3.5)) add('error', 'hazard-start', 'Le départ est dans une zone de corail dangereux ou trop près de son bord.', L.start);
-  if (inHazard(hzs, L.objective.x, L.objective.z)) add('error', 'hazard-goal', 'L\'objectif est dans une zone de corail dangereux.', L.objective);
+  if (inHazard(hzs, L.start.x, L.start.z, 3.5)) add('error', 'hazard-start', 'Le départ est dans une zone dangereuse (corail ou relief infranchissable) ou trop près de son bord.', L.start);
+  if (inHazard(hzs, L.objective.x, L.objective.z)) add('error', 'hazard-goal', 'L\'objectif est dans une zone dangereuse (corail ou relief infranchissable).', L.objective);
   const dSG = Math.hypot(L.start.x - L.objective.x, L.start.z - L.objective.z);
   if (dSG < 40) add('warn', 'too-close', 'Départ et objectif sont à moins de 40 m : le niveau sera très court.', L.objective);
   const rep = reachability(L, [], cave);

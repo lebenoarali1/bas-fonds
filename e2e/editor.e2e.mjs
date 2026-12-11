@@ -96,6 +96,39 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       assert.equal((await counts()).o, 0, 'corail supprimé');
     });
 
+    await step('relief : deux types, franchissable ou infranchissable, réglables sur un relief posé', async () => {
+      const { x: sx, z: sz } = await ev(`${ED}.L.start`);
+      const bumps = () => ev(`${ED}.L.terrain.bumps.map((b) => b.slice())`);
+      assert.deepEqual(await bumps(), []);
+      await tool('Relief');
+      assert.ok(await page.locator('#ed-right button:text-is("Franchissable")').count() >= 1 && await page.locator('#ed-right button:text-is("Infranchissable")').count() >= 1, 'les deux types sont proposés');
+      // par défaut, franchissable : pas de 5e valeur
+      await clickAt(sx + 12, sz + 4);
+      assert.equal((await bumps()).length, 1); assert.equal((await bumps())[0].length, 4);
+      // type infranchissable : le coup de pinceau porte la 5e valeur
+      await page.click('#ed-right button:text-is("Infranchissable")'); await wait(300);
+      await clickAt(sx - 10, sz + 4);
+      const b2 = await bumps(); assert.equal(b2.length, 2); assert.equal(b2[1][4], 1, 'relief infranchissable');
+      // la sélection permet de changer le type d'un relief posé
+      await tool('Sélection'); await page.click('#ed-left label:has-text("Relief et canyon") input'); await wait(200);
+      await clickAt(sx - 10, sz + 4); await wait(300);
+      const sel = page.locator('#ed-right select:has(option:text-is("Franchissable"))');
+      assert.equal(await sel.count(), 1, 'le champ Type est proposé');
+      assert.equal(await sel.inputValue(), '1');
+      await sel.selectOption('0'); await wait(400);
+      assert.equal((await bumps())[1].length, 4, 'repassé en franchissable');
+      await sel.selectOption('1'); await wait(400);
+      assert.equal((await bumps())[1][4], 1, 'et de nouveau infranchissable');
+      // suppression de la sélection, puis du premier relief
+      await page.keyboard.press('Delete'); await wait(300);
+      assert.equal((await bumps()).length, 1);
+      await clickAt(sx + 12, sz + 4); await wait(200); await page.keyboard.press('Delete'); await wait(300);
+      assert.deepEqual(await bumps(), [], 'reliefs supprimés');
+      // remet l'outil Relief en franchissable et masque le calque pour les étapes suivantes
+      await tool('Relief'); await page.click('#ed-right button:text-is("Franchissable")'); await wait(200);
+      await tool('Sélection'); await page.click('#ed-left label:has-text("Relief et canyon") input'); await wait(200);
+    });
+
     let cx = 0, cz = 0;
     await step('poser un objet, un ennemi, une patrouille, du relief', async () => {
       ({ x: cx, z: cz } = await ev(`${ED}.L.start`));
