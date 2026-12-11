@@ -90,6 +90,18 @@ button{font:inherit;color:var(--txt);pointer-events:auto;cursor:pointer}
 .pn h3{margin:0;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#7fe3ff}
 .pn p{margin:0;font-size:14px;line-height:21px;color:#cfeaf5}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
+.svlist{display:grid;gap:8px;margin:10px 0;max-height:60vh;overflow:auto;padding-right:4px}
+.svrow{display:flex;align-items:center;gap:12px;padding:8px;border:1px solid var(--line);border-radius:10px;background:rgba(6,30,44,.55)}
+.svrow.empty{opacity:.75}
+.svth{width:128px;height:72px;flex:none;border-radius:6px;object-fit:cover;background:rgba(6,30,44,.9);border:1px solid var(--line)}
+.svtx{flex:1;min-width:0;display:grid;gap:2px;font-size:13px}
+.svtx b{font-size:14px}
+.svtx span{color:var(--txt)}
+.svtx i{font-style:normal;color:var(--mut);font-size:12px}
+.svbt{display:flex;gap:6px;flex:none}
+.svbt .mb{width:auto;min-width:110px;min-height:38px;font-size:13px;justify-content:center}
+.svmsg{color:#ffd166}
+@media(max-width:700px){.svrow{flex-wrap:wrap}.svth{width:96px;height:54px}.svbt{width:100%}.svbt .mb{flex:1;min-width:0}}
 .acts .mb{width:auto;flex:1;min-width:150px;justify-content:center}
 .cards{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
 .lc,.hc{border-radius:12px;border:2px solid var(--line);background:rgba(6,30,44,.7);padding:10px 12px;text-align:left;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:18px;color:var(--mut)}
@@ -191,6 +203,9 @@ body[data-state=atelier] #fps{position:fixed;right:12px;top:12px;z-index:30}
 .atrow{display:flex;flex-wrap:wrap;gap:6px}
 .atb{min-height:30px;padding:0 11px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .atb.on{background:#7fe3ff;color:#06222e;border-color:#7fe3ff}
+.atb.back{position:sticky;top:-14px;z-index:3;width:100%;min-height:42px;font-size:15px;background:#0f6286;border-color:rgba(160,230,255,.85);box-shadow:0 4px 10px rgba(0,0,0,.35)}
+.atb.back:hover{background:#177aa3}
+.atr input[type=checkbox]{width:22px;height:22px;justify-self:start;cursor:pointer;accent-color:#7fe3ff}
 .atform{display:flex;flex-direction:column;gap:8px}
 .atr{display:grid;grid-template-columns:1.25fr 1.4fr .5fr;align-items:center;gap:8px;font-size:13px;line-height:16px}
 .atr label{color:#cfeaf5}

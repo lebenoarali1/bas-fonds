@@ -21,15 +21,33 @@ import { NO_ATTACK } from './attack.js';
 /** Fabriques de géométries de base à 3 niveaux de détail (0 bas, 1 moyen, 2 élevé). */
 const GEO_DEF = {
   sph: [() => new THREE.IcosahedronGeometry(0.5, 2), () => new THREE.IcosahedronGeometry(0.5, 3), () => new THREE.IcosahedronGeometry(0.5, 5)],
-  cone: [() => new THREE.ConeGeometry(0.5, 1, 8, 1), () => new THREE.ConeGeometry(0.5, 1, 16, 3), () => new THREE.ConeGeometry(0.5, 1, 28, 6)],
+  cone: [() => new THREE.ConeGeometry(0.5, 1, 12, 1), () => new THREE.ConeGeometry(0.5, 1, 18, 3), () => new THREE.ConeGeometry(0.5, 1, 28, 6)],
+  fang: [() => fangGeo(6, 3), () => fangGeo(8, 4), () => fangGeo(12, 6)],
   cyl: [() => new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1), () => new THREE.CylinderGeometry(0.5, 0.5, 1, 16, 3), () => new THREE.CylinderGeometry(0.5, 0.5, 1, 28, 5)],
   tent: [() => new THREE.CylinderGeometry(0.5, 0.36, 1, 8, 2).translate(0, -0.5, 0), () => new THREE.CylinderGeometry(0.5, 0.36, 1, 14, 4).translate(0, -0.5, 0), () => new THREE.CylinderGeometry(0.5, 0.36, 1, 22, 6).translate(0, -0.5, 0)],
 };
+/**
+ * Dent en croc : cône effilé à base large dont la pointe est courbée vers l'arrière (-z), base en y = 0, pointe en y = 1, largeur 1.
+ * La base est prolongée un peu sous y = 0 pour qu'elle s'enfonce dans la gencive et ne laisse aucun jour.
+ * @param {number} radial nombre de faces autour de la dent
+ * @param {number} rows nombre de tranches en hauteur (la courbure demande au moins 3)
+ * @returns {THREE.BufferGeometry}
+ */
+function fangGeo(radial, rows) {
+  const g = new THREE.ConeGeometry(0.5, 1.12, radial, rows, true).translate(0, 0.44, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = Math.max(0, p.getY(i)), k = y * y;
+    p.setZ(i, p.getZ(i) - 0.32 * k); p.setX(i, p.getX(i) * (1 - 0.18 * y));
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const geoCache = {};
 /** Géométrie de base `n` ('sph', 'cone', 'cyl', 'tent') au niveau de détail `l`, mémorisée. */
 export const geo = (n, l) => geoCache[n + l] || (geoCache[n + l] = GEO_DEF[n][l]());
-const G = { sph: geo('sph', 0), cone: geo('cone', 0), cyl: geo('cyl', 0), tent: geo('tent', 0), box: new THREE.BoxGeometry(1, 1, 1) };
-const geoName = new Map([[G.sph, 'sph'], [G.cone, 'cone'], [G.cyl, 'cyl'], [G.tent, 'tent']]);
+const G = { sph: geo('sph', 0), cone: geo('cone', 0), cyl: geo('cyl', 0), tent: geo('tent', 0), fang: geo('fang', 0), box: new THREE.BoxGeometry(1, 1, 1) };
+const geoName = new Map([[G.sph, 'sph'], [G.cone, 'cone'], [G.cyl, 'cyl'], [G.tent, 'tent'], [G.fang, 'fang']]);
 /** Maillages de créatures dont la géométrie change avec le niveau de détail : paires [maillage, nom de la forme]. */
 export const lodMeshes = [];
 /**
@@ -46,6 +64,41 @@ export const lodMeshes = [];
  */
 const mesh = (g, m, sx = 1, sy = 1, sz = 1, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); const nm = geoName.get(g); if (nm) lodMeshes.push([o, nm]); return o; };
 const mWhite = std(0xf4f8fb, { roughness: 0.4 }), mDark = std(0x10151c, { roughness: 0.3 });
+/**
+ * Pose une dent en croc dont la base est en (x, y, z) dans le repère du parent.
+ * Une dent du bas pointe vers le haut, une dent du haut vers le bas ; dans les deux cas la pointe se courbe vers le fond de la gueule.
+ * @param {THREE.Object3D} p parent (corps ou mâchoire)
+ * @param {THREE.Material} m matériau de la dent
+ * @param {number} x position de la base
+ * @param {number} y position de la base
+ * @param {number} z position de la base
+ * @param {number} len longueur
+ * @param {number} wid largeur à la base
+ * @param {{down?: boolean, lean?: number, roll?: number}} [o] down : dent du haut ; lean : inclinaison de la pointe vers l'avant en radians ; roll : inclinaison de côté
+ * @returns {THREE.Mesh}
+ */
+function fang(p, m, x, y, z, len, wid, o = {}) {
+  const t = mesh(G.fang, m, wid, len, o.down ? -wid : wid, x, y, z), l = o.lean ?? 0.1;
+  t.rotation.x = o.down ? Math.PI - l : l; t.rotation.z = o.roll ?? 0;
+  p.add(t); return t;
+}
+/**
+ * Hauteur de la surface d'un ellipsoïde (x, z donnés), ou null hors de son emprise. Sert à poser les dents sur la peau et non dans le vide.
+ * @param {number[]} e [cx, cy, cz, rx, ry, rz] centre et rayons
+ * @param {number} x position
+ * @param {number} z position
+ * @param {number} [side] 1 pour le dessus, -1 pour le dessous
+ * @returns {number|null}
+ */
+const ellY = (e, x, z, side = 1) => { const k = 1 - ((x - e[0]) / e[3]) ** 2 - ((z - e[2]) / e[5]) ** 2; return k < 0 ? null : e[1] + side * e[4] * Math.sqrt(k); };
+/**
+ * Position z de la surface avant d'un ellipsoïde (x, y donnés).
+ * @param {number[]} e [cx, cy, cz, rx, ry, rz]
+ * @param {number} x position
+ * @param {number} y position
+ * @returns {number}
+ */
+const ellZ = (e, x, y) => e[2] + e[5] * Math.sqrt(Math.max(0.0001, 1 - ((x - e[0]) / e[3]) ** 2 - ((y - e[1]) / e[4]) ** 2));
 /**
  * Ajoute un oeil (blanc et pupille) à un groupe, à la position donnée.
  * @param {THREE.Object3D} p groupe parent
@@ -65,11 +118,18 @@ const barbM = std(0xdfe6ee, { roughness: 0.25, metalness: 0.6 });
  * @returns {Creature}
  */
 export function makeMurene() {
-  const g = new THREE.Group(), body = skin(0x5f8f4e, 'scale', 6, 0.8, 0.03), belly = skin(0xd9c98c, 'scale', 6, 0.6, 0.02), fin = std(0x3a6a34);
+  const g = new THREE.Group(), body = skin(0x5f8f4e, 'scale', 6, 0.8, 0.03), belly = skin(0xd9c98c, 'scale', 6, 0.6, 0.02), fin = std(0x5c9a4a);
   const head = new THREE.Group(); g.add(head);
   head.add(mesh(G.sph, body, 0.62, 0.52, 1.15, 0, 0.3, 0.1));
   const jaw = new THREE.Group(); jaw.position.set(0, 0.2, 0.55); head.add(jaw); jaw.add(mesh(G.sph, belly, 0.46, 0.16, 0.85, 0, -0.04, 0.22));
-  for (let i = 0; i < 4; i++) { jaw.add(mesh(G.cone, mWhite, 0.045, 0.2, 0.045, -0.15 + i * 0.1, 0.07, 0.35 + i * 0.07)); const t = mesh(G.cone, mWhite, 0.045, 0.18, 0.045, -0.15 + i * 0.1, 0.36, 0.78 + i * 0.05); t.rotation.x = Math.PI; head.add(t); }
+  // dents : en haut sur le museau (posées sur la peau de la tête), en bas sur le bord de la mâchoire
+  const mHead = [0, 0.3, 0.1, 0.31, 0.26, 0.575];
+  for (let i = 0; i < 6; i++) {
+    const a = -0.95 + i * 0.38, x = Math.sin(a) * 0.2, y = 0.13, z = ellZ(mHead, x, y) - 0.03;
+    fang(head, mWhite, x, y + 0.02, z, 0.17 - Math.abs(a) * 0.04, 0.05, { down: true, lean: 0.1, roll: -x * 0.8 });
+    const jx = Math.sin(a) * 0.17, jz = 0.22 + 0.34 * Math.cos(a) - Math.abs(a) * 0.04;
+    fang(jaw, mWhite, jx, 0.0, jz, 0.15 - Math.abs(a) * 0.03, 0.045, { lean: 0.1, roll: -jx * 0.8 });
+  }
   eye(head, 0.2, 0.5, 0.45, 0.075); eye(head, -0.2, 0.5, 0.45, 0.075);
   const segs = []; let parent = head, w = 0.56, h = 0.5;
   for (let i = 0; i < 11; i++) {
@@ -150,16 +210,20 @@ export function makeBaudroie() {
   main.add(mesh(G.sph, body, 1.9, 1.6, 2.1, 0, 0.9, 0)); main.add(mesh(G.sph, belly, 1.5, 0.55, 1.5, 0, 0.35, 0.7));
   const jaw = new THREE.Group(); jaw.position.set(0, 0.5, 1.0); main.add(jaw);
   jaw.add(mesh(G.sph, body, 1.5, 0.5, 1.2, 0, -0.1, 0.2));
-  for (let i = 0; i < 9; i++) {
-    const a = -1.1 + i * 0.275, x = Math.sin(a) * 0.7, z = 0.35 + Math.cos(a) * 0.5;
-    jaw.add(mesh(G.cone, tooth, 0.08, 0.4, 0.08, x, 0.2, z));
-    const t2 = mesh(G.cone, tooth, 0.08, 0.35, 0.08, x, 1.0, 1.15 + Math.cos(a) * 0.45); t2.rotation.x = Math.PI; main.add(t2);
+  // dents : celles du haut sont posées sur la peau de la tête, celles du bas sur le bord de la mâchoire, qui avance sous la tête
+  const bHead = [0, 0.9, 0, 0.95, 0.8, 1.05], bJaw = [0, -0.1, 0.2, 0.75, 0.25, 0.6];
+  for (let i = 0; i < 11; i++) {
+    const a = -1.2 + i * 0.24, x = Math.sin(a) * 0.82, big = 1 - Math.abs(a) * 0.35;
+    fang(main, tooth, x, 0.78, ellZ(bHead, x, 0.78) - 0.05, 0.62 * big, 0.17, { down: true, lean: 0.12, roll: -x * 0.35 });
+    const jx = Math.sin(a) * 0.62, jz = 0.2 + Math.cos(a) * 0.47, jy = ellY(bJaw, jx, jz) ?? -0.06;
+    fang(jaw, tooth, jx, jy - 0.05, jz, 0.55 * big, 0.17, { lean: 0.14, roll: -jx * 0.4 });
   }
   eye(main, 0.5, 1.4, 0.75, 0.14); eye(main, -0.5, 1.4, 0.75, 0.14);
   const tailG = new THREE.Group(); tailG.position.z = -1.1; main.add(tailG);
   tailG.add(mesh(G.sph, body, 0.9, 0.8, 1.1, 0, 0.8, -0.3));
   const tf = mesh(G.cone, belly, 0.1, 1.1, 0.8, 0, 0.8, -1.1); tf.rotation.x = -Math.PI / 2 + 0.3; tailG.add(tf);
-  [[0, 1.75, 0.55, 0.5], [0, 2.08, 1.1, 1.0], [0, 2.02, 1.65, 1.5]].forEach(([x, y, z, tilt]) => { const c = mesh(G.cyl, belly, 0.07, 0.6, 0.07, x, y, z); c.rotation.x = tilt; main.add(c); });
+  // canne du leurre : un seul tube courbé, de la tête jusqu'à l'orbe (et non trois bâtons séparés)
+  main.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.6, 0.5), new THREE.Vector3(0, 2.3, 0.85), new THREE.Vector3(0, 2.55, 1.5), new THREE.Vector3(0, 2.14, 2.0)]), 18, 0.055, 6, false), belly));
   const orb = new THREE.Mesh(G.sph, lure); orb.scale.setScalar(0.4); orb.position.set(0, 1.95, 2.0); main.add(orb);
   const hl = halo(0xffe07a, 4.2, 0.9); hl.position.copy(orb.position); main.add(hl);
   g.scale.setScalar(0.95);
@@ -252,11 +316,19 @@ export function makeRequin() {
   const g = new THREE.Group(), top = skin(0x56707f, 'scale', 4, 0.6, 0.02), bel = skin(0xe4ecf0, 'scale', 4, 0.5, 0.02), tooth = std(0xffffff, { roughness: 0.3 });
   const main = new THREE.Group(); g.add(main);
   main.add(mesh(G.sph, top, 1.7, 1.5, 5.4, 0, 0, 0)); main.add(mesh(G.sph, bel, 1.45, 0.8, 4.6, 0, -0.38, 0.1));
-  const snout = mesh(G.cone, top, 1.35, 1.9, 1.2, 0, 0, 3.0); snout.rotation.x = Math.PI / 2; main.add(snout);
-  for (let i = 0; i < 11; i++) { const a = -1 + i * 0.2, t = mesh(G.cone, tooth, 0.08, 0.3, 0.08, Math.sin(a) * 0.55, -0.6, 2.3 + Math.cos(a) * 0.3 - Math.abs(a) * 0.2); t.rotation.x = Math.PI; main.add(t); }
+  const snout = mesh(G.cone, top, 1.1, 1.9, 1.0, 0, 0, 2.75); snout.rotation.x = Math.PI / 2; main.add(snout); // base cachée dans le corps : pas de collier à la jonction
+  // dents du haut : accrochées sous le museau, le long d'un arc qui suit sa pointe
+  for (let i = 0; i < 13; i++) {
+    const a = -1.1 + i * 0.1833, x = Math.sin(a) * 0.52, z = 2.0 + 0.95 * Math.cos(a) - Math.abs(a) * 0.15, y = -0.55 * Math.max(0.1, 1 - (z - 1.8) / 1.9) + 0.12;
+    fang(main, tooth, x, y, z, 0.5 - Math.abs(a) * 0.1, 0.14, { down: true, lean: 0.08, roll: -x * 0.5 });
+  }
   const jaw = new THREE.Group(); jaw.position.set(0, -0.5, 1.2); main.add(jaw);
   jaw.add(mesh(G.sph, bel, 0.95, 0.3, 2.3, 0, -0.12, 1.0));
-  for (let i = 0; i < 9; i++) { const a = -0.8 + i * 0.2, t = mesh(G.cone, tooth, 0.08, 0.28, 0.08, Math.sin(a) * 0.45, 0.06, 1.55 + Math.cos(a) * 0.45 - Math.abs(a) * 0.25); jaw.add(t); }
+  // dents du bas : sur le bord de la mâchoire
+  for (let i = 0; i < 11; i++) {
+    const a = -1.0 + i * 0.2, x = Math.sin(a) * 0.36, z = 1.0 + 0.95 * Math.cos(a) - Math.abs(a) * 0.12;
+    fang(jaw, tooth, x, -0.05, z, 0.42 - Math.abs(a) * 0.08, 0.13, { lean: 0.1, roll: -x * 0.5 });
+  }
   const mouth = new THREE.Object3D(); mouth.position.set(0, -0.4, 2.3); main.add(mouth);
   [-1, 1].forEach((s) => { eye(main, s * 0.62, 0.22, 2.1, 0.11); const f = mesh(G.cone, top, 0.14, 2.1, 1.0, s * 0.85, -0.55, 0.9); f.rotation.z = -s * 1.2; f.rotation.x = 0.2; main.add(f); });
   const dor = mesh(G.cone, top, 0.2, 1.7, 1.5, 0, 1.0, 0.3); dor.rotation.x = -0.35; main.add(dor);
@@ -289,7 +361,12 @@ export function makeHomard() {
     const up = mesh(G.cyl, leg, 0.2, 1.1, 0.2, s * 0.2, 0, 0.5); up.rotation.x = Math.PI / 2; arm.add(up);
     const pa = new THREE.Group(); pa.position.set(s * 0.2, 0, 1.1); arm.add(pa);
     pa.add(mesh(G.sph, cl, 0.6, 0.35, 0.9, 0, 0, 0.35));
-    const p1 = mesh(G.cone, cl, 0.22, 0.8, 0.14, 0.15, 0, 0.95), p2 = mesh(G.cone, cl, 0.22, 0.8, 0.14, -0.15, 0, 0.95); p1.rotation.x = Math.PI / 2; p2.rotation.x = Math.PI / 2; pa.add(p1, p2); claws.push([p1, p2, s]);
+    // pince : deux crocs courbés l'un vers l'autre, articulés à leur base (ordre YXZ : on les couche vers l'avant, puis on les écarte autour de la verticale)
+    const pince = (/** @type {number} */ k) => {
+      const pv = new THREE.Group(); pv.rotation.order = 'YXZ'; pv.rotation.x = Math.PI / 2; pv.position.set(k * 0.13, 0, 0.5);
+      const f = mesh(G.fang, cl, 0.24, 0.98, 0.24, 0, 0, 0); f.rotation.y = k * Math.PI / 2; pv.add(f); pa.add(pv); return pv;
+    };
+    const p1 = pince(1), p2 = pince(-1); claws.push([p1, p2, s]);
     eye(g, s * 0.25, 1.22, 1.15, 0.09);
   });
   const legs = [];
@@ -303,7 +380,7 @@ export function makeHomard() {
     const a = atk || NO_ATTACK;
     body.position.z = a.lunge * 1.6; body.rotation.x = -a.open * 0.1 + a.gulp * 0.06;
     legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(t * 7 + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.32 * mv; });
-    claws.forEach(([c1, c2, s]) => { const o = 0.22 + 0.16 * Math.sin(t * 1.8 + s) * (1 - a.open) + a.open * 0.7; c1.rotation.y = -o; c2.rotation.y = o; });
+    claws.forEach(([c1, c2, s]) => { const o = 0.22 + 0.16 * Math.sin(t * 1.8 + s) * (1 - a.open) + a.open * 0.7; c1.rotation.y = o; c2.rotation.y = -o; });
     arms.forEach(([arm, s]) => { arm.rotation.y = -s * (0.15 * a.open + 0.55 * Math.max(0, a.lunge) * (1 - 0.6 * a.gulp)); });
     abd.forEach((sg, i) => { sg.rotation.x = Math.sin(t * 1.6 - i * 0.5) * 0.06 + a.gulp * 0.05; });
     ants.forEach(([an, s]) => { an.rotation.z = s * 0.25 + Math.sin(t * 2.4 + s) * 0.12; });
@@ -417,7 +494,12 @@ export function makeBaleine() {
   main.add(mesh(G.sph, top, 5.8, 5.2, 8.4, 0, -0.2, 7.2));
   const jaw = new THREE.Group(); jaw.position.set(0, -2.1, 6.6); main.add(jaw);
   jaw.add(mesh(G.sph, belly, 5.2, 1.7, 9.2, 0, -0.2, 0.9));
-  for (let i = 0; i < 9; i++) { const z = -1.2 + i * 1.0; [-1, 1].forEach((s) => jaw.add(mesh(G.cone, bone, 0.25, 0.9, 0.25, s * 2.3, 0.6, z + 1.8))); }
+  // fanons : le long du bord de la mâchoire, sur sa surface (et pas au delà de son extrémité)
+  const wJaw = [0, -0.2, 0.9, 2.6, 0.85, 4.6];
+  for (let i = 0; i < 12; i++) {
+    const z = -2.6 + i * 0.62, u = (z - wJaw[2]) / wJaw[5], x = 2.6 * 0.8 * Math.sqrt(Math.max(0, 1 - u * u));
+    [-1, 1].forEach((s) => fang(jaw, bone, s * x, (ellY(wJaw, s * x, z) ?? 0) - 0.08, z, 1.3 - Math.abs(u) * 0.4, 0.42, { lean: 0.06, roll: -s * 0.1 }));
+  }
   [-1, 1].forEach((s) => eye(main, s * 3.1, 0.15, 9.4, 0.38));
   [[0, 3.1, 8.6, 0.9], [-1.2, 3.0, 7.0, 0.6], [1.3, 3.1, 7.4, 0.6]].forEach(([x, y, z, r]) => main.add(mesh(G.sph, top, r * 2, r * 1.4, r * 2, x, y, z)));
   const fins = [];

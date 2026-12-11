@@ -209,3 +209,22 @@ export function timeScale(state, speedIdx, benchOn) {
   if (state === 'menu' || state === 'edit' || state === 'atelier') return 1;
   return 0;
 }
+
+/** Vitesse de la caméra aux flèches, en fraction de la distance de vue par seconde. */
+export const PAN_RATE = 0.8;
+
+/**
+ * Déplacement de la cible de la caméra quand on tient des flèches : relatif à l'angle de la vue, plus rapide quand on est loin, normalisé en diagonale.
+ * @param {{up?:boolean,down?:boolean,left?:boolean,right?:boolean}} keys flèches tenues
+ * @param {number} yaw angle de la vue autour de la cible, en radians
+ * @param {number} dist distance de la caméra à sa cible
+ * @param {number} dt durée écoulée en secondes (temps réel, pas de jeu)
+ * @returns {{dx:number,dz:number}} déplacement sur le sol (x et z du monde)
+ */
+export function panStep(keys, yaw, dist, dt) {
+  const f = (keys.up ? 1 : 0) - (keys.down ? 1 : 0), r = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (!f && !r) return { dx: 0, dz: 0 };
+  const n = Math.hypot(f, r), k = PAN_RATE * dist * dt / n;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  return { dx: (fx * f + rx * r) * k, dz: (fz * f + rz * r) * k };
+}

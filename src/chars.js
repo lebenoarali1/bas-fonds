@@ -32,11 +32,35 @@ export const TRAITS = {
 /** Une couleur valide : # puis six chiffres hexadécimaux. */
 export const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
+/** Rôles dont l'espèce peut être cochée ou décochée « Ennemi » : gardes, sonar et PNJ neutres. Les héros et la faune d'ambiance (raies manta) n'ont pas la case. */
+export const ENEMY_ROLES = ['guard', 'sonar', 'neutral'];
+
 /**
- * Caractéristiques réglables d'une espèce, dans l'ordre d'affichage : la couleur pour toutes, puis selon le rôle.
- * Un héros règle vitesse, taille et altitude maximale ; un garde vitesse (sauf le poisson-globe, immobile), portée de vision et taille ; le reste la taille.
+ * Valeur d'origine de la case « Ennemi » d'une espèce : les gardes et le sonar sont ennemis, les PNJ neutres et la faune non.
  * @param {string} key clé d'espèce
- * @returns {string[]} noms de caractéristiques ('color', 'speed', 'size', 'vision', 'lvMax'), vide si l'espèce est inconnue
+ * @returns {boolean}
+ */
+export function defaultEnemy(key) { const sp = SPECIES[key]; return !!sp && (sp.role === 'guard' || sp.role === 'sonar'); }
+
+/**
+ * Une espèce est-elle ennemie avec ces réglages ? Un réglage explicite l'emporte sur la valeur d'origine.
+ * Ennemie : elle détecte les héros et les attaque. Pas ennemie : elle les ignore.
+ * @param {string} key clé d'espèce
+ * @param {Record<string, any>} [chars] réglages par espèce
+ * @returns {boolean}
+ */
+export function isEnemy(key, chars) {
+  const sp = SPECIES[key]; if (!sp || !ENEMY_ROLES.includes(sp.role)) return false;
+  const v = chars && chars[key] && chars[key].enemy;
+  return typeof v === 'boolean' ? v : defaultEnemy(key);
+}
+
+/**
+ * Caractéristiques réglables d'une espèce, dans l'ordre d'affichage : la couleur pour toutes, puis selon le rôle, puis la case Ennemi.
+ * Un héros règle vitesse, taille et altitude maximale ; un garde vitesse (sauf le poisson-globe, immobile), portée de vision et taille ; le reste la taille.
+ * Gardes, sonar et PNJ neutres ont en plus la case `enemy`.
+ * @param {string} key clé d'espèce
+ * @returns {string[]} noms de caractéristiques ('color', 'speed', 'size', 'vision', 'lvMax', 'enemy'), vide si l'espèce est inconnue
  */
 export function traitsOf(key) {
   const sp = SPECIES[key]; if (!sp) return [];
@@ -44,6 +68,7 @@ export function traitsOf(key) {
   if (sp.role === 'hero') t.push('speed', 'size', 'lvMax');
   else if (sp.role === 'guard') { if (key !== 'globe') t.push('speed'); t.push('vision', 'size'); }
   else t.push('size');
+  if (ENEMY_ROLES.includes(sp.role)) t.push('enemy');
   return t;
 }
 
@@ -71,6 +96,7 @@ export function cleanTraits(key, raw) {
   if (!raw || typeof raw !== 'object') return out;
   traitsOf(key).forEach((t) => {
     if (t === 'color') { if (typeof raw.color === 'string' && COLOR_RE.test(raw.color)) out.color = raw.color.toLowerCase(); }
+    else if (t === 'enemy') { if (typeof raw.enemy === 'boolean' && raw.enemy !== defaultEnemy(key)) out.enemy = raw.enemy; }
     else { const v = clampTrait(t, raw[t]); if (v != null) out[t] = v; }
   });
   return out;

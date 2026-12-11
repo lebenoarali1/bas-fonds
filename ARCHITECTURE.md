@@ -34,6 +34,10 @@ flowchart TD
   main --> keymap[keymap.js]
   main --> store[store.js]
   main --> lstore[levels-store.js]
+  main --> saves[saves.js]
+  ui --> saves
+  saves --> store
+  saves --> level
   viewer --> creatures
   viewer --> species
   viewer --> postfx
@@ -73,7 +77,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 | Zone | Fichiers | Contenu |
 | --- | --- | --- |
 | Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js` | Pur (sauf placePrey et placeVictim). Altitude, détection, brouillard de vision, temps, catalogue des espèces, touches, chronologie d'attaque |
-| Données | `level.js`, `levels-store.js`, `store.js`, `chars.js` | Format et validation des niveaux, falaises, failles et zone praticable, générateur à graine, enregistrement local, caractéristiques des personnages |
+| Données | `level.js`, `levels-store.js`, `saves.js`, `store.js`, `chars.js` | Format et validation des niveaux, falaises, failles et zone praticable, générateur à graine, enregistrement local, sauvegardes de partie, caractéristiques et case Ennemi des personnages |
 | Monde 3D | `main.js`, `creatures.js`, `materials.js`, `textures.js`, `geom.js` | Scène, terrain, décor, créatures, shaders |
 | Rendu | `main.js`, `postfx.js`, `highlight.js` | Qualité, post-traitement, contours des PNJ |
 | Interface | `ui.js`, `editor.js`, `debug.js`, `viewer.js`, `plan.js`, `dom.js` | Écrans, éditeur, debug, atelier des personnages, plan de carte en image |
@@ -128,6 +132,12 @@ Coraux dangereux. Une tête de corail (`bommie`) peut porter `hz`, le rayon d'un
 Relief infranchissable. Une bosse `[x, z, r, h, 1]` (5e valeur optionnelle, gardée seulement si `h > 0`, sinon le format à 4 valeurs reste identique) ajoute à `hazardsOf` un cercle `{x, z, r, o: -1, b}` couvrant tout le relief : détour, repoussement, accessibilité et validation s'appliquent sans autre code. `reliefCorals(L)` (pure, déterministe, plafonnée à `RELIEF_CORALS_MAX`) fournit les têtes de corail rouges de décor, que `main.js` ajoute aux `bommie` instanciés ; elles ne font pas partie de `L.objects` et ne sont pas enregistrées. L'éditeur règle le type par la valeur `imp` du pinceau Relief et par le champ Type d'un relief sélectionné.
 
 Autres ajouts. Clic molette : en mission seulement (dans l'éditeur le bouton central garde son rôle de déplacement de la vue), `main.js` suit le glissé du bouton central (`rotDrag`, `ROT_PX` radians par pixel) et déplace `camS.yaw` et `camS.yawT`, en plus des boutons de 90 degrés. Redescente automatique : `stepAlt` de `rules.js` (vitesse constante `DESCENT_SPEED`, la plongée manuelle reste exponentielle). Reflets des vagues : l'uniforme `uCaus` est multiplié par l'option `caus` (0 à 1, 0,4 par défaut). PNJ dans l'éditeur : élément `npc` de `editor.js`, avec sa trajectoire visible à la sélection (`api.npcPos` donne la position vivante).
+
+## Sauvegardes de partie et case Ennemi
+
+`saves.js` (pur) définit l'instantané, le valide (`cleanSnapshot` : champs connus, nombres bornés, listes plafonnées, vignette limitée à 40 000 caractères) et gère les onze emplacements dans `store.js` sous la clé `saves`. `main.js` prend l'instantané (`takeSnapshot`, `saveGame`) et le rejoue (`loadGame`) : le niveau est rechargé si besoin (`ensureLevel` pour une carte fournie ou générée, `loadLevel` pour un niveau embarqué, repéré par `loadedKey === 'save'` que `toMenu` remet à zéro), puis `resetMission` repart d'un état propre sur lequel on pose héros, gardes (par ordre de création, en vérifiant l'espèce), PNJ (par rang dans le niveau), déclencheurs, alarme et caméra. La vignette est copiée du canvas à l'image suivante (`thumbFor`, `attachThumb`) parce que le canvas WebGL n'est lisible que juste après le rendu. Les touches F6 et F7 sont des actions de `keymap.js` traitées avant le filtre sur l'état de jeu.
+
+La case Ennemi de l'atelier (`enemy` dans `chars.js`, `isEnemy`, `defaultEnemy`) fixe `harmless` sur le garde : un garde inoffensif ne détecte pas, ne mord pas et n'a ni cône ni zone affichés. Un PNJ neutre dont la case est cochée est créé par `spawnNPCs` comme un garde (`addEnemy`, fiche dans `ENEMY_DEF`) qui suit la trajectoire du PNJ.
 
 ## Typage
 

@@ -13,6 +13,7 @@ import { ACTIONS, FIXED, describe, labelOf, tokenOf, rebind, defaultMap, byKeyAc
 import { DIFFICULTY } from './rules.js';
 import { TRAITS } from './chars.js';
 import { store } from './store.js';
+import { describeSave, fmtTime as saveTime } from './saves.js';
 import { genParams, SIZES, SIZE_NAMES, GEN_RANGES } from './level.js';
 import { SPECIES, SPECIES_KEYS, colorOf, castsGroundShadow, speciesByRole } from './species.js';
 
@@ -34,7 +35,7 @@ const QUAL_SHORT = ['Le plus léger', 'Textures de base', 'Relief, décor comple
 /**
  * Construit toute l'interface HTML : écrans (titre, sélection de niveau, options, commandes, crédits, atelier, pause, fin), barre des héros, journal d'évènements et menu de qualité. Ne touche que le DOM : les actions du jeu passent par api.
  * @param {any} api services de main.js : game, HEROES, QUAL, opts, audio, atelier, start, pause, setQ, openEditor, levelInfo, saved, etc.
- * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,atelierTick:Function,capturing:boolean}} commandes de l'interface
+ * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,refreshSaves:Function,atelierTick:Function,capturing:boolean}} commandes de l'interface
  */
 export function createUI(api) {
   const { game, HEROES, QUAL, opts, audio } = api;
@@ -75,13 +76,15 @@ export function createUI(api) {
   const saveOpts = () => { store.set('opts', opts); };
 
   /* ---------- titre */
+  /** @type {HTMLButtonElement|null} */ let contBtn = null;
   const sMenu = screen('menu');
   {
     const inn = el('div', 'in');
     inn.appendChild(el('div', 'brand', '<small>Tactique furtive</small><h1>Bas Fonds</h1><p>Stealth tactique en temps réel. Version de test 0.9 : cartes générées, éditeur de niveaux avec export, atelier des personnages et attaques des gardes.</p>'));
     const list = el('div', 'mlist');
     list.appendChild(btn('Jouer', 'big', () => api.start()));
-    list.appendChild(btn('Continuer', '', null, 'aucune sauvegarde')).disabled = true;
+    contBtn = btn('Continuer', '', () => { const l = api.saves.latest(); if (l) api.saves.load(l.id); }, 'aucune sauvegarde'); contBtn.disabled = true; list.appendChild(contBtn);
+    list.appendChild(btn('Charger une partie', '', () => go('saves'), 'dix emplacements, sauvegarde rapide'));
     list.appendChild(btn('Cartes et éditeur', '', () => go('select'), 'choisir, créer, modifier'));
     list.appendChild(btn('Atelier des personnages', '', () => api.atelier.open()));
     list.appendChild(btn('Options', '', () => go('options')));
@@ -319,15 +322,16 @@ export function createUI(api) {
   /* ---------- atelier des personnages */
   const sAt = screen('atelier', 'atelier');
   /** @type {[string, string[]][]} */
-  const AT_GROUPS = [['Héros', ['hero']], ['Gardes', ['guard', 'sonar']], ['PNJ neutres', ['neutral']], ['Faune d\'ambiance', ['ambient']]];
+  const AT_GROUPS = [['Héros', ['hero']], ['PNJ, gardes et faune', ['guard', 'sonar', 'neutral', 'ambient']]];
   let atInfo = null;
   /** Reconstruit le panneau de l'atelier : espèces, animations, qualité, rotation. */
   function renderAtelier() {
     const A = api.atelier, st = A.state(), sp = SPECIES[st.key];
     sAt.innerHTML = '';
     const p = panel('Atelier des personnages');
-    const back = el('button', 'atb', 'Retour'); back.id = 'atBack'; back.addEventListener('click', () => A.close());
-    const head = /** @type {HTMLElement} */ (p.querySelector('h2')); head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px'; head.appendChild(back);
+    // bouton Retour bien visible : pleine largeur, en haut du panneau, qui reste en place quand on fait défiler
+    const back = el('button', 'atb back', '\u2190 Retour au menu'); back.id = 'atBack'; back.addEventListener('click', () => A.close());
+    p.insertBefore(back, p.firstChild);
     AT_GROUPS.forEach(([title, roles]) => {
       p.appendChild(el('h3', '', title));
       const row = el('div', 'atrow');
@@ -363,8 +367,12 @@ export function createUI(api) {
     };
     const tv = A.traits(st.key);
     tv.list.forEach((t) => {
-      const row = el('div', 'atr'), lab = el('label', '', t === 'color' ? 'Couleur' : TRAITS[t].label), inp = el('input');
-      if (t === 'color') {
+      const row = el('div', 'atr'), lab = el('label', '', t === 'color' ? 'Couleur' : t === 'enemy' ? 'Ennemi' : TRAITS[t].label), inp = el('input');
+      if (t === 'enemy') {
+        inp.type = 'checkbox'; inp.checked = !!tv.val.enemy; inp.id = 'atEnemy'; inp.dataset.t = 'enemy';
+        inp.addEventListener('change', () => { A.setTrait(st.key, 'enemy', inp.checked); refreshT(); renderEnemyNote(); });
+        row.append(lab, inp, el('span', 'gv', ''));
+      } else if (t === 'color') {
         inp.type = 'color'; inp.value = tv.val.color; inp.id = 'atColor'; inp.addEventListener('input', () => { A.setTrait(st.key, 'color', inp.value); refreshT(); });
         row.append(lab, inp, el('span', 'gv', ''));
       } else {
@@ -375,11 +383,18 @@ export function createUI(api) {
       }
       form.appendChild(row);
     });
+    /** Explication de la case Ennemi, selon l'espèce et son état actuel. */
+    const enemyNote = el('div', 'atstat'); enemyNote.id = 'atEnemyNote';
+    const renderEnemyNote = () => {
+      if (!tv.list.includes('enemy')) { enemyNote.textContent = sp.role === 'ambient' ? 'Faune d\'ambiance : décor, jamais ennemie' : ''; return; }
+      const on = (/** @type {HTMLInputElement|null} */ (form.querySelector('#atEnemy')) || { checked: false }).checked;
+      enemyNote.textContent = on ? (sp.role === 'neutral' ? 'Ennemi : sur son parcours, détecte les héros et les attaque' : 'Ennemi : détecte les héros et les attaque') : 'Pas ennemi : ignore les héros, ni détection ni attaque';
+    };
     bSave.addEventListener('click', () => { A.save(st.key); renderAtelier(); });
     bRev.addEventListener('click', () => { A.revert(st.key); renderAtelier(); });
     bRes.addEventListener('click', () => { A.reset(st.key); renderAtelier(); });
     const tb = el('div', 'atrow'); tb.append(bSave, bRev, bRes);
-    p.append(form, stat, tb); refreshT();
+    p.append(form, enemyNote, stat, tb); refreshT(); renderEnemyNote();
     p.appendChild(el('h3', '', 'Qualité du rendu'));
     const qr = el('div', 'atrow');
     QUAL.forEach((qq, i) => { const b = el('button', 'atb' + (A.quality() === i ? ' on' : ''), qq.name); b.dataset.q = String(i); b.title = qq.desc; b.addEventListener('click', () => { A.setQuality(i); renderAtelier(); }); if (i < api.nq()) qr.appendChild(b); });
@@ -398,8 +413,62 @@ export function createUI(api) {
   const pBox = panel('Pause'); pBox.style.width = 'min(380px,100%)'; sPause.appendChild(pBox);
   const pl = el('div', 'mlist');
   const pEd = btn('Retour à l\'éditeur', '', () => api.backToEditor());
-  pl.append(btn('Reprendre', 'big', () => api.resume()), pEd, btn('Options', '', () => go('options')), btn('Commandes', '', () => go('keys')), btn('Recommencer la mission', '', () => api.restart()), btn('Menu principal', '', () => api.toMenu()));
+  pl.append(btn('Reprendre', 'big', () => api.resume()), pEd, btn('Sauvegarder et charger', '', () => go('saves'), 'F6 sauvegarde rapide, F7 chargement rapide'), btn('Options', '', () => go('options')), btn('Commandes', '', () => go('keys')), btn('Recommencer la mission', '', () => api.restart()), btn('Menu principal', '', () => api.toMenu()));
   pBox.appendChild(pl);
+
+  /* ---------- sauvegardes */
+  const sSaves = screen('saves', 'dim');
+  const svBox = panel('Sauvegardes', true); sSaves.appendChild(svBox);
+  const svNote = el('div', 'note'), svList = el('div', 'svlist'), svMsg = el('div', 'note svmsg');
+  svBox.append(svNote, svList, svMsg, btn('Retour', '', () => go(backTarget())));
+  /** Action en attente de confirmation (écraser ou supprimer) : { id, kind } ou null. */
+  let svPending = null;
+  /**
+   * Date courte d'une sauvegarde.
+   * @param {number} t date en millisecondes
+   * @returns {string}
+   */
+  const svDate = (t) => new Date(t).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  /**
+   * Met à jour le bouton Continuer du titre : la sauvegarde la plus récente, ou grisé s'il n'y en a pas.
+   */
+  function refreshContinue() {
+    if (!contBtn) return;
+    const l = api.saves.latest(), sub = contBtn.querySelector('i');
+    contBtn.disabled = !l; if (sub) sub.textContent = l ? describeSave(l.snap).title + ', ' + saveTime(l.snap.time) + ', ' + svDate(l.snap.t) : 'aucune sauvegarde';
+  }
+  /**
+   * Reconstruit la liste des onze emplacements : sauvegarde rapide, puis 1 à 10, avec vignette, résumé et boutons.
+   */
+  function renderSaves() {
+    const inGame = game.state === 'paused' || game.state === 'play', why = inGame ? api.saves.why() : 'Lancez une partie pour pouvoir sauvegarder';
+    svNote.textContent = 'F6 sauvegarde rapide, F7 chargement rapide. Sauvegarder se fait depuis le menu de pause ou avec F6, charger depuis le titre ou la pause.';
+    svMsg.textContent = why; svMsg.style.display = why ? '' : 'none';
+    svList.innerHTML = '';
+    api.saves.list().forEach((e) => {
+      const q = e.id === 'q', r = el('div', 'svrow' + (e.snap ? '' : ' empty')); r.dataset.slot = e.id;
+      const th = e.snap && e.snap.thumb ? el('img', 'svth') : el('div', 'svth none');
+      if (th instanceof HTMLImageElement) { th.src = e.snap.thumb; th.alt = ''; }
+      const d = e.snap ? describeSave(e.snap) : null;
+      const tx = el('div', 'svtx', '<b>' + (q ? 'Sauvegarde rapide' : 'Emplacement ' + e.id) + '</b>' + (d ? '<span>' + d.title + ', ' + svDate(e.snap.t) + '</span><i>' + d.detail + '</i>' : '<span>Vide</span>'));
+      const bt = el('div', 'svbt');
+      const pend = (k) => !!svPending && svPending.id === e.id && svPending.kind === k;
+      const bs = btn(pend('save') ? 'Écraser ?' : 'Sauvegarder', 'svSave', () => {
+        if (e.snap && !pend('save')) { svPending = { id: e.id, kind: 'save' }; renderSaves(); return; }
+        svPending = null; const w = api.saves.save(e.id); if (!w.ok) svMsg.textContent = w.error || ''; renderSaves();
+      }); bs.disabled = !!why;
+      const bl = btn('Charger', 'svLoad', () => { svPending = null; api.saves.load(e.id); }); bl.disabled = !e.snap;
+      const bd = btn(pend('del') ? 'Confirmer ?' : 'Supprimer', 'svDel', () => {
+        if (!pend('del')) { svPending = { id: e.id, kind: 'del' }; renderSaves(); return; }
+        svPending = null; api.saves.remove(e.id); renderSaves(); refreshContinue();
+      }); bd.disabled = !e.snap;
+      bt.append(bs, bl, bd); r.append(th, tx, bt); svList.appendChild(r);
+    });
+  }
+  /**
+   * Redessine l'écran des sauvegardes s'il est affiché (une vignette vient d'arriver) et le bouton Continuer.
+   */
+  function refreshSaves() { if (game.screen === 'saves') renderSaves(); refreshContinue(); }
 
   /* ---------- fin de mission */
   const sEnd = screen('end', 'dim center');
@@ -439,6 +508,8 @@ export function createUI(api) {
     if (name === 'select') { api.levelChanged(); renderSelect(); }
     if (name === 'options') renderOptions();
     if (name === 'keys') renderKeys();
+    if (name === 'saves') renderSaves();
+    if (name === 'menu') refreshContinue();
     if (name === 'atelier') renderAtelier();
     if (name && scr[name]) scr[name].classList.add('on');
     closeQuality();
@@ -459,7 +530,7 @@ export function createUI(api) {
     if (!s) { if (game.state === 'play') api.pause(); return; }
     if (s === 'pause') api.resume();
     else if (s === 'select' || s === 'credits') go('menu');
-    else if (s === 'options' || s === 'keys') go(backTarget());
+    else if (s === 'options' || s === 'keys' || s === 'saves') go(backTarget());
     else if (s === 'atelier') api.atelier.close();
   }
 
@@ -565,7 +636,7 @@ export function createUI(api) {
 
   return {
     show, go, escape, menuNote, log, clearLog, buildHeroBar, refreshHeroBar, setSelected, refreshHint, hintHtml, toggleQuality, closeQuality, updateQualityLabel,
-    renderEnd, renderSelect, fillQuality, notice, renderAtelier, atelierTick,
+    renderEnd, renderSelect, fillQuality, notice, renderAtelier, atelierTick, refreshSaves,
     get capturing() { return !!capture; },
   };
 }

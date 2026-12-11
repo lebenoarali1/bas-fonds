@@ -24,6 +24,8 @@ export const ACTIONS = [
   { id: 'hero2', label: 'Héros 2', group: 'Héros', def: ['code:F2'] },
   { id: 'hero3', label: 'Héros 3', group: 'Héros', def: ['code:F3'] },
   { id: 'hero4', label: 'Héros 4', group: 'Héros', def: ['code:F4'] },
+  { id: 'quicksave', label: 'Sauvegarde rapide', group: 'Sauvegarde', def: ['code:F6'] },
+  { id: 'quickload', label: 'Chargement rapide', group: 'Sauvegarde', def: ['code:F7'] },
   { id: 'debug', label: 'Panneau de debug', group: 'Outils', def: ['code:F9'] },
   { id: 'mute', label: 'Couper le son', group: 'Outils', def: ['code:KeyM'] },
 ];
@@ -34,7 +36,7 @@ export const FIXED = [
   ['Courir', 'Double clic'],
   ['Sélectionner un héros', 'Clic sur le héros ou sa carte'],
   ['Afficher ou masquer la zone d\'un garde', 'Clic sur le garde'],
-  ['Déplacer la vue', 'Glisser, ou clic sur la minicarte'],
+  ['Déplacer la vue', 'Glisser, flèches du clavier, ou clic sur la minicarte'],
   ['Zoom', 'Molette ou pincement'],
   ['Menu de pause', 'Échap'],
 ];

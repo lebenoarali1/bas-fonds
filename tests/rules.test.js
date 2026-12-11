@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LV_H, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
+import { panStep, PAN_RATE, LV_H, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, a + ' vs ' + b);
 
@@ -155,4 +155,19 @@ test('brouillard de vision : clair près des héros, sombre au loin, gardes cach
   assert.equal(fowVisible(seers, 60, 0, false), false);
   assert.equal(fowVisible(seers, 60, 0, true), true, 'un garde en alerte reste visible');
   assert.equal(fowVisible([], 0, 0, false), false);
+});
+
+test('flèches de caméra : relatives à la vue, normalisées, proportionnelles à la distance', () => {
+  const z = panStep({}, 0.3, 40, 0.1); assert.deepEqual(z, { dx: 0, dz: 0 });
+  // vue à yaw 0 : la caméra est au sud de sa cible, haut = vers -z
+  const up = panStep({ up: true }, 0, 40, 0.1); near(up.dx, 0); near(up.dz, -PAN_RATE * 40 * 0.1);
+  const right = panStep({ right: true }, 0, 40, 0.1); near(right.dx, PAN_RATE * 40 * 0.1); near(right.dz, 0);
+  // opposées : rien
+  assert.deepEqual(panStep({ up: true, down: true }, 1, 40, 0.1), { dx: 0, dz: 0 });
+  // diagonale : même vitesse qu'un axe seul
+  const d = panStep({ up: true, right: true }, 0.7, 40, 0.1); near(Math.hypot(d.dx, d.dz), PAN_RATE * 40 * 0.1);
+  // la vue tourne de 90 degrés : le haut devient un autre axe
+  const q = panStep({ up: true }, Math.PI / 2, 40, 0.1); near(q.dx, -PAN_RATE * 40 * 0.1); near(q.dz, 0, 1e-9);
+  // plus loin, plus vite
+  assert.ok(Math.hypot(panStep({ up: true }, 0, 80, 0.1).dz, 0) > Math.hypot(up.dz, 0));
 });

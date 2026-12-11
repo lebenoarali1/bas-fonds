@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TRAITS, COLOR_RE, traitsOf, clampTrait, cleanTraits, cleanChars, loadChars, saveChars, sameTraits, accentOf } from '../src/chars.js';
+import { TRAITS, COLOR_RE, ENEMY_ROLES, defaultEnemy, isEnemy, traitsOf, clampTrait, cleanTraits, cleanChars, loadChars, saveChars, sameTraits, accentOf } from '../src/chars.js';
 import { SPECIES, SPECIES_KEYS } from '../src/species.js';
 
 /** Lumière HSL (0 à 1) d'une couleur '#rrggbb'. */
@@ -14,9 +14,9 @@ test('chaque espèce a une couleur d\'origine valide', () => {
 
 test('caractéristiques réglables selon le rôle', () => {
   assert.deepEqual(traitsOf('murene'), ['color', 'speed', 'size', 'lvMax']);
-  assert.deepEqual(traitsOf('requin'), ['color', 'speed', 'vision', 'size']);
-  assert.deepEqual(traitsOf('globe'), ['color', 'vision', 'size'], 'le poisson-globe est immobile : pas de vitesse');
-  assert.deepEqual(traitsOf('meduse'), ['color', 'size']); assert.deepEqual(traitsOf('tortue'), ['color', 'size']); assert.deepEqual(traitsOf('manta'), ['color', 'size']);
+  assert.deepEqual(traitsOf('requin'), ['color', 'speed', 'vision', 'size', 'enemy']);
+  assert.deepEqual(traitsOf('globe'), ['color', 'vision', 'size', 'enemy'], 'le poisson-globe est immobile : pas de vitesse');
+  assert.deepEqual(traitsOf('meduse'), ['color', 'size', 'enemy']); assert.deepEqual(traitsOf('tortue'), ['color', 'size', 'enemy']); assert.deepEqual(traitsOf('manta'), ['color', 'size'], 'la faune d\'ambiance n\'a pas la case Ennemi');
   assert.deepEqual(traitsOf('inconnu'), []);
 });
 
@@ -32,6 +32,10 @@ test('les réglages d\'une espèce sont nettoyés : rôle, bornes, couleur', () 
   const c = cleanTraits('murene', { color: '#FFAA00', speed: 50, size: 1.2, lvMax: 3, vision: 1.5, junk: 1 });
   assert.deepEqual(c, { color: '#ffaa00', speed: 8, size: 1.2, lvMax: 3 }, 'la vision n\'existe pas pour un héros');
   assert.deepEqual(cleanTraits('requin', { color: 'rouge', speed: '2', vision: 1.5, lvMax: 3 }), { speed: 2, vision: 1.5 });
+  // la case Ennemi : seulement un booléen, et seulement si elle diffère de la valeur d'origine
+  assert.deepEqual(cleanTraits('requin', { enemy: false }), { enemy: false }); assert.deepEqual(cleanTraits('requin', { enemy: true }), {});
+  assert.deepEqual(cleanTraits('tortue', { enemy: true }), { enemy: true }); assert.deepEqual(cleanTraits('tortue', { enemy: false }), {});
+  assert.deepEqual(cleanTraits('requin', { enemy: 'non' }), {}); assert.deepEqual(cleanTraits('murene', { enemy: true }), {}); assert.deepEqual(cleanTraits('manta', { enemy: true }), {});
   assert.deepEqual(cleanTraits('globe', { speed: 3 }), {});
   assert.deepEqual(cleanTraits('murene', null), {}); assert.deepEqual(cleanTraits('murene', 'x'), {});
 });
@@ -63,4 +67,16 @@ test('couleur d\'accent : éclaircie si sombre, intacte si claire, blanche si in
   ['#000000', '#101010', '#2d2540', '#0a1a6a', '#6b0000'].forEach((c) => { const a = accentOf(c); assert.match(a, COLOR_RE, c); assert.ok(lightness(a) >= 0.54, c + ' devient ' + a); });
   assert.equal(accentOf('rouge'), '#ffffff');
   assert.ok(accentOf('#6b0000').slice(1, 3) > accentOf('#6b0000').slice(3, 5), 'la teinte rouge est conservée');
+});
+
+test('la case Ennemi : valeur d\'origine par rôle, réglage explicite prioritaire', () => {
+  assert.deepEqual(ENEMY_ROLES, ['guard', 'sonar', 'neutral']);
+  ['baudroie', 'requin', 'homard', 'globe', 'baleine', 'meduse'].forEach((k) => assert.equal(defaultEnemy(k), true, k));
+  ['tortue', 'raie', 'hippo', 'manta', 'murene', 'crabe', 'inconnu'].forEach((k) => assert.equal(defaultEnemy(k), false, k));
+  assert.equal(isEnemy('requin'), true); assert.equal(isEnemy('tortue'), false);
+  assert.equal(isEnemy('requin', { requin: { enemy: false } }), false);
+  assert.equal(isEnemy('tortue', { tortue: { enemy: true } }), true);
+  assert.equal(isEnemy('tortue', { requin: { enemy: false } }), false, 'un autre réglage ne compte pas');
+  assert.equal(isEnemy('manta', { manta: { enemy: true } }), false, 'la faune d\'ambiance n\'est jamais ennemie');
+  assert.equal(isEnemy('murene', { murene: { enemy: true } }), false, 'un héros non plus');
 });
