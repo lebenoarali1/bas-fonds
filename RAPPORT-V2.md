@@ -32,18 +32,29 @@ Branche `v2/mission-1`. Journal tenu à jour à la fin de chaque lot.
 | Lot | Lignes | Commit |
 | --- | --- | --- |
 | 0 | TEC10 (état de `main`, marqueurs des onze lignes v13 et v14, ce rapport) | `b247bed` |
-| 1 | DET07 (jauge de détection), IA03 (trois états de garde), DET08 (bruit), IA02 (enquête), DET14 (camouflage de la Seiche, rayon de 2 m) | `LOT123` |
-| 2 | MOV06 (altitude et obstacles), NIV15 (objet mur et outil Mur de l'éditeur), DET06 (le mur coupe la vue), MOV03 (ordres qui contournent les murs) | `LOT123` |
-| 3 | OBJ06 (capture, blessure sur place, secours, défaite, mode attaque à trois valeurs) ; remplace OBJ05 | `LOT123` |
-| 4 | SCN01 (boîte de dialogue, scènes, file de répliques), NIV18 (événements nommés, tables `events` et `scenes`, panneaux de l'éditeur) | `LOT4` |
-| 5 | ACT11 (objets interactifs), ACT12 (herses), ACT13 (actions réservées par héros et par altitude), NIV16 (départ par héros, héros enfermés), OBJ07 (victoire à quatre), OBJ08 (filet) | `LOT5` |
-| 6 | NIV17 (points d'apparition, coût de l'alerte, champ `alertCost`), IA04 (renforts de l'alerte : arrivée, chasse, repli ; l'appel de voisinage est un trou, voir ci dessous), IA05 (renforts et gardes à lanterne : plafond, groupes), ACT14 (treuil et lampe : effet de vision sur un groupe), ANI02 (Lampion) | `LOT6` |
-| 7 | UI05 (puces : compétence, touche, recharge, états, anneau de secours), ACT15 Éclair, ACT16 Fracas, ACT17 Encre, ACT18 Mirage | `LOT7` |
-| 8 | NIV19 (carte Bagne de la Vase), SCN02 (carte-titre, caméra guidée, épilogue), DBG08 (11 scénarios Debug de la mission 1), TEC11 (e2e mission 1), TEC12 (documentation), TEC13 (raccord v13 et v14, sauvegarde étendue, plantes-poissons en mode capture) | `LOT8` |
+| 1 | DET07 (jauge de détection), IA03 (trois états de garde), DET08 (bruit), IA02 (enquête), DET14 (camouflage de la Seiche, rayon de 2 m) | `0e5763f` |
+| 2 | MOV06 (altitude et obstacles), NIV15 (objet mur et outil Mur de l'éditeur), DET06 (le mur coupe la vue), MOV03 (ordres qui contournent les murs) | `0e5763f` |
+| 3 | OBJ06 (capture, blessure sur place, secours, défaite, mode attaque à trois valeurs) ; remplace OBJ05 | `0e5763f` |
+| 4 | SCN01 (boîte de dialogue, scènes, file de répliques), NIV18 (événements nommés, tables `events` et `scenes`, panneaux de l'éditeur) | `0e5763f` |
+| 5 | ACT11 (objets interactifs), ACT12 (herses), ACT13 (actions réservées par héros et par altitude), NIV16 (départ par héros, héros enfermés), OBJ07 (victoire à quatre), OBJ08 (filet) | `0e5763f` |
+| 6 | NIV17 (points d'apparition, coût de l'alerte, champ `alertCost`), IA04 (renforts de l'alerte : arrivée, chasse, repli ; l'appel de voisinage est un trou, voir ci dessous), IA05 (renforts et gardes à lanterne : plafond, groupes), ACT14 (treuil et lampe : effet de vision sur un groupe), ANI02 (Lampion) | `0e5763f` |
+| 7 | UI05 (puces : compétence, touche, recharge, états, anneau de secours), ACT15 Éclair, ACT16 Fracas, ACT17 Encre, ACT18 Mirage | `0e5763f` |
+| 8 | NIV19 (carte Bagne de la Vase), SCN02 (carte-titre, caméra guidée, épilogue), DBG08 (11 scénarios Debug de la mission 1), TEC11 (e2e mission 1), TEC12 (documentation), TEC13 (raccord v13 et v14, sauvegarde étendue, plantes-poissons en mode capture) | `0e5763f` |
 
 Les lots 1 à 8 sont dans un seul commit : le code de `main.js` (jauge, bruit, altitude, capture, dialogues, objets) est entremêlé et chaque état intermédiaire n'aurait pas été vérifié. La consigne « OBJ06 en deux commits, états puis secours » n'est donc pas suivie à la lettre (voir le journal).
 
 Tests ajoutés : `tests/detection.test.js` (13), `tests/walls.test.js` (11), `tests/capture.test.js` (9) ; lot 4 : `tests/dialog.test.js` (6), `tests/events.test.js` (6), e2e `dialog` ; lot 8 : `tests/mission1.test.js` (11), `tests/scenarios1.test.js` (4), `tests/cinema.test.js` (7), trois tests de sauvegarde, e2e `mission1` ; e2e `detection`, `walls` (éditeur et jeu), `capture` (10 étapes). Tests existants adaptés : `store` (mode attaque à trois valeurs), `chars`, `ui` et scénarios Debug (le repérage est maintenant progressif), `vision` (le mode d'attaque ancien s'appelle `mort`).
+
+## Critère de sortie de la v2 (atteint avant le lot 9)
+
+Vérifié sur le commit `0e5763f` (lots 1 à 8), en rendu logiciel sous Linux :
+
+* Tests unitaires : `npm run check` passe (types 0 erreur, 251 tests, construction 1068 Ko).
+* Tests de bout en bout : la suite complète (`node scripts/e2e.mjs`, 21 fichiers) donne 210 réussis, 0 échec.
+* Scénarios du panneau Debug (DBG08) : les 26 scénarios (15 d'origine, 11 de la mission 1) sont PASS (`e2e/scenarios.e2e.mjs` exige zéro échec ; `tests/scenarios1.test.js` les rejoue sous Node).
+* La carte `bagne` s'ouvre dans l'éditeur sans erreur de validation, avec ses 91 objets, 16 objets interactifs, 17 zones, 22 scènes, 13 gardes et 4 départs (`e2e/bagne-editeur.e2e.mjs`).
+* Parcours automatique du départ à la sortie, quatre héros, sans garde : victoire à quatre (`e2e/mission1.e2e.mjs`, dernière étape). Le tracé suivi fait 365 m et non 318 m : celui de l'annexe coupe les murs (décision 59). Crabe est blessé par le filet de l'acte III comme prévu ; Seiche le relève avant la sortie (décision 70).
+* Commit étiqueté « Atteindre le critère de sortie de la v2 » : celui qui ajoute cette section (son numéro est dans `git log`).
 
 ## Lignes non livrées et cause
 
