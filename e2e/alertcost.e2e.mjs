@@ -301,9 +301,10 @@ test('éditeur : point d\'apparition, groupe d\'un garde, Lampion, coût de l\'a
     await step('Lampion : un seul par carte, champ Caché jusqu\'à l\'événement', async () => {
       await tool('Ennemis et PNJ');
       await page.click('#ed-right button:has-text("Lampion")'); await wait(200);
-      await clickAt(sx - 20, sz - 10);
+      // points au milieu de l'écran : plus haut, la barre du haut de l'éditeur peut recouvrir le clic selon la hauteur de la vue
+      await clickAt(sx - 20, sz + 12);
       assert.equal(await ev(`${ED}.L.npcs.filter((n) => n.k === 'lampion').length`), 1);
-      await clickAt(sx - 25, sz - 15);
+      await clickAt(sx - 26, sz + 16);
       assert.equal(await ev(`${ED}.L.npcs.filter((n) => n.k === 'lampion').length`), 1, 'un seul');
       await ev(`${ED}.sel = { kind: 'npc', i: ${ED}.L.npcs.findIndex((n) => n.k === 'lampion'), wp: 0 }`); await wait(300);
       const inp = await page.$('#ed-right input[aria-label^="Caché jusqu"]');

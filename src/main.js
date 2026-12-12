@@ -10,6 +10,7 @@
  * (boîte `#dlg`, `emitEvent`, table de gestionnaires `EV_DO`), objets interactifs et herses (`buildProps`, `stepProps`, `useProp`, `stepUse`, `unlockHero`),
  * coût de l'alerte (renforts, repli, effets de vision, Lampion : `stepReinforce`, `addVision`, `stopCost`, règles pures d'alertcost.js),
  * compétences des héros (`useSkill`, `castSkill`, `stepDash`, `stepSkills`, nuages, leurres, règles pures de skills.js),
+ * scènes figées (`cinemaTick`, cartes-titres et caméra guidée, règles pures de cinema.js), ordres en pause et lancement synchronisé (`queueOrder`, `launchOrders`, `stepOrders`, marqueurs, règles pures d'orders.js),
  * état du jeu et mission,
  * chargement d'un niveau, boucle.
  * Manipule : THREE.Scene, caméras, matériaux et créatures (creatures.js, materials.js), l'éditeur, l'interface, le son, la visionneuse de l'atelier.
@@ -53,6 +54,7 @@ import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCra
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
 import { createDialog, SPEAKERS } from './dialog.js';
 import { sceneKind, cardText, cinemaStart, cinemaStep, createQueue, busy as cinemaBusy } from './cinema.js';
+import { ORDERS, createOrders, enqueue, clearHero, clearAll, takeNext, launch, startGap, markers, count as orderCount, describe as describeOrder } from './orders.js';
 import { evName } from './level.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits, isEnemy, defaultEnemy } from './chars.js';
 
@@ -1375,8 +1377,14 @@ function onTap(cx, cy) {
   const hit = pickGround(rc.ray);
   if (hit) {
     if (game.tp) { const [tx, tz] = WALK.clampTo(hit.x, hit.z, WPAD); teleport(selected, tx, tz); return; }
-    if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
     const [x, z] = WALK.clampTo(hit.x, hit.z, WPAD), dbl = !!lastTap && now - lastTap.t < 360 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 30;
+    if (speedIdx === 0) {
+      // en pause : l'ordre part en file ; un double clic sur le même point fait courir le dernier ordre au lieu d'en ajouter un
+      const l = ORD[selected], last = l[l.length - 1];
+      if (dbl && last && last.k === 'move' && Math.hypot(last.x - x, last.z - z) < 3) { last.run = true; ui.log(HEROES[selected].name + ' : ordre ' + l.length + ', ' + describeOrder(last), 'info'); }
+      else queueOrder(selected, { k: 'move', x, z, run: false });
+      lastTap = { t: now, x: cx, y: cy }; return;
+    }
     orderMove(selected, x, z, dbl); audio.play('order'); lastTap = { t: now, x: cx, y: cy };
   }
 }
@@ -1447,10 +1455,130 @@ let speedIdx = 1;
  * @param {number} i index de vitesse
  */
 function setSpeed(i) {
-  speedIdx = i;
+  const was = speedIdx; speedIdx = i;
   document.querySelectorAll('#speed .tb').forEach((b) => b.classList.toggle('on', +/** @type {HTMLElement} */ (b).dataset.s === i));
-  $('#pauseTag').classList.toggle('on', i === 0 && game.state === 'play');
+  updatePauseTag();
+  if (was === 0 && i > 0) launchOrders();
 }
+
+/* ------------------------------------------------------------ ordres en pause (TPS03) et lancement synchronisé (TPS04) */
+/** Files d'ordres des héros (orders.js) : remplies en pause, vidées au lancement. Ni enregistrées ni gardées d'une partie à l'autre. */
+const ORD = createOrders(4);
+/** Dernier lancement : instant du temps de jeu, genre d'ordre et héros de chaque départ, écart entre le premier et le dernier départ. */
+let lastLaunch = { t: 0, starts: /** @type {{ i: number, t: number, k: string }[]} */ ([]), gap: 0 };
+/** Marqueurs numérotés des ordres en file : un sprite par héros et par rang, créé à la demande. */
+const ordMk = HEROES.map(() => /** @type {any[]} */ ([]));
+/**
+ * Dessine la pastille d'un marqueur : disque de la couleur du héros, numéro au centre, liseré blanc épais pour une compétence.
+ * @param {string} css couleur du héros
+ * @param {number} n rang de l'ordre, à partir de 1
+ * @param {boolean} skill vrai pour une compétence
+ * @returns {THREE.CanvasTexture}
+ */
+function orderTexture(css, n, skill) {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.fillStyle = css; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.fill();
+  g.lineWidth = skill ? 7 : 3; g.strokeStyle = skill ? '#ffffff' : 'rgba(6,30,44,.85)'; g.stroke();
+  g.fillStyle = '#06202c'; g.font = 'bold 34px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 32, 35);
+  return new THREE.CanvasTexture(c);
+}
+/**
+ * Met les marqueurs à jour : un par ordre en file, numéroté de 1 à 3 de la couleur de son héros, posé sur le point visé (sur le héros pour l'Encre) ; tous cachés hors partie.
+ */
+function refreshOrderMarkers() {
+  const show = game.state === 'play' || game.state === 'paused';
+  ordMk.forEach((l) => l.forEach((s) => { s.visible = false; }));
+  if (!show) return;
+  markers(ORD).forEach(({ i, n, o }) => {
+    const h = HEROES[i], skill = o.k === 'skill', key = n + (skill ? 's' : 'm');
+    let s = ordMk[i][n - 1];
+    if (!s || s.userData.key !== key) {
+      if (s) { s.material.map.dispose(); s.material.dispose(); scene.remove(s); }
+      s = new THREE.Sprite(new THREE.SpriteMaterial({ map: orderTexture(h.css, n, skill), transparent: true, depthTest: false, toneMapped: false, fog: false }));
+      s.scale.set(2.2, 2.2, 1); s.renderOrder = 9; s.userData.key = key; scene.add(s); ordMk[i][n - 1] = s;
+    }
+    const x = o.x == null ? h.pos.x : o.x, z = o.z == null ? h.pos.y : o.z;
+    s.position.set(x, H(x, z) + 2.4, z); s.visible = true;
+  });
+}
+/**
+ * Étiquette de la pause : « Pause » seule, ou le nombre d'ordres en file et la façon de les lancer ou de les vider.
+ */
+function updatePauseTag() {
+  const t = $('#pauseTag'), n = orderCount(ORD), on = game.state === 'play' && speedIdx === 0;
+  t.classList.toggle('on', on);
+  t.textContent = 'Pause';
+  if (n) { const s = document.createElement('small'); s.textContent = n + (n > 1 ? ' ordres' : ' ordre') + ' en file : touche 1, 2 ou 3 ou L pour lancer, Retour arrière pour vider'; t.appendChild(s); }
+}
+/**
+ * Met un ordre en file pour un héros pendant la pause (3 ordres au plus, une compétence au plus) et le journalise.
+ * @param {number} i index du héros
+ * @param {any} order ordre brut (`{k:'move', x, z, run}` ou `{k:'skill', x, z}`)
+ * @returns {boolean} faux si l'ordre est refusé (hors pause, héros pris, file pleine)
+ */
+function queueOrder(i, order) {
+  const h = HEROES[i];
+  if (!h || !isFree(h) || game.state !== 'play' || speedIdx !== 0 || cinemaDeny()) return false;
+  const r = enqueue(ORD, i, order);
+  if (!r.ok) {
+    toast(h.name + ' : ' + (r.why === 'full' ? ORDERS.max + ' ordres en file au plus' : r.why === 'skill' ? 'une compétence est déjà en file' : 'ordre refusé'), true); audio.play('denied'); return false;
+  }
+  ui.log(h.name + ' : ordre ' + r.n + ', ' + describeOrder(ORD[i][r.n - 1]), 'info'); audio.play('order');
+  refreshOrderMarkers(); updatePauseTag(); return true;
+}
+/**
+ * Fait partir un ordre de la file : déplacement ou compétence. Une compétence que la recharge refuse est abandonnée avec un message.
+ * @param {number} i index du héros
+ * @param {import('./orders.js').Order} o ordre
+ */
+function startOrder(i, o) {
+  const h = HEROES[i]; if (!isFree(h)) return;
+  h.ordT = T;
+  if (o.k === 'move') orderMove(i, o.x, o.z, o.run);
+  else if (!castSkill(i, o.x == null ? null : { x: o.x, z: /** @type {number} */ (o.z) }, true)) ui.log(h.name + ' : compétence impossible, ordre abandonné', 'info');
+}
+/**
+ * Lancement synchronisé : le premier ordre de chaque héros part dans la même image, au même instant du temps de jeu ; les suivants partent un par un (`stepOrders`).
+ */
+function launchOrders() {
+  if (game.state !== 'play' || cinemaOn()) return;
+  HEROES.forEach((h, i) => { if (!isFree(h)) clearHero(ORD, i); });
+  const r = launch(ORD, T);
+  lastLaunch = { t: r.t, starts: r.starts.map((s) => ({ i: s.i, t: s.t, k: s.o.k })), gap: startGap(r.starts) };
+  r.starts.forEach((s) => startOrder(s.i, s.o));
+  if (r.starts.length) { ui.log('Lancement : ' + r.starts.length + (r.starts.length > 1 ? ' ordres partent' : ' ordre part') + ' en même temps', 'info'); toast('Lancement : ' + r.starts.length + (r.starts.length > 1 ? ' héros agissent' : ' héros agit') + ' ensemble', true); }
+  refreshOrderMarkers(); updatePauseTag();
+}
+/**
+ * Fait avancer les files : un héros libre qui a fini son ordre (ni déplacement, ni élan, ni action d'objet) lance le suivant. Les héros pris (blessé, capturé, mort, enfermé) perdent leur file.
+ */
+function stepOrders() {
+  if (speedIdx === 0 || cinemaOn()) return;
+  HEROES.forEach((h, i) => {
+    if (!ORD[i].length) return;
+    if (!isFree(h)) { clearHero(ORD, i); refreshOrderMarkers(); return; }
+    if (h.target || (h.queue && h.queue.length) || h.dash || h.useP || h.act) return;
+    const o = takeNext(ORD, i); if (o) { startOrder(i, o); refreshOrderMarkers(); }
+  });
+}
+/**
+ * Vide les files de tous les héros (touche Retour arrière) et dit combien d'ordres sont retirés.
+ */
+function clearOrders() {
+  const n = clearAll(ORD); refreshOrderMarkers(); updatePauseTag();
+  toast(n ? n + (n > 1 ? ' ordres retirés' : ' ordre retiré') : 'Aucun ordre en file', true); if (n) audio.play('denied');
+}
+/**
+ * Touche Lancer : reprend le jeu à la vitesse 1, ce qui lance les ordres en file ; sans ordre, le dit.
+ */
+function launchKey() {
+  if (!orderCount(ORD)) { toast('Aucun ordre en file : en pause, cliquez pour en donner', true); return; }
+  if (speedIdx === 0) setSpeed(1);
+}
+/**
+ * Remet les files à zéro pour une nouvelle partie ou un chargement : aucun ordre, aucun marqueur, aucun lancement mémorisé.
+ */
+function resetOrders() { clearAll(ORD); lastLaunch = { t: 0, starts: [], gap: 0 }; HEROES.forEach((h) => { h.ordT = -1; }); refreshOrderMarkers(); updatePauseTag(); }
 /**
  * Multiplie la distance de la caméra, bornée par le mode courant.
  * @param {number} f facteur, inférieur à 1 pour zoomer
@@ -1486,6 +1614,8 @@ window.addEventListener('keydown', (e) => {
     case 'dive': if (!rep) dive(selected); hideHint(); break;
     case SKILL_ACTION: if (!rep) useSkill(selected); hideHint(); break;
     case 'skip': if (!rep) cinemaSkip(); break;
+    case 'clearOrders': if (!rep) clearOrders(); break;
+    case 'launch': if (!rep) launchKey(); break;
     case 'pause': setSpeed(0); break;
     case 'speed1': setSpeed(1); break;
     case 'speed2': setSpeed(2); break;
@@ -2296,7 +2426,6 @@ function useSkill(i) {
   const h = HEROES[i], s = h && skillOf(h.id); if (!h || !s || game.state !== 'play' || cinemaDeny()) return false;
   const r = canCast(h, h.cd);
   if (!r.ok) { toast(s.name + ' : ' + r.msg, true); ui.log(h.name + ' : ' + s.name + ' impossible (' + r.msg.toLowerCase() + ')', 'info'); audio.play('denied'); return false; }
-  if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return false; }
   if (aim && aim.i === i) { cancelAim(); return false; }
   if (s.aim === 'self') return castSkill(i, null);
   aim = { i }; document.body.classList.add('aiming'); select(i);
@@ -2306,12 +2435,14 @@ function useSkill(i) {
  * Exécute la compétence d'un héros vers le point cliqué : élan de Murène, claquement du Crabe, nuage de Calamar, leurre de la Seiche. Lance la recharge.
  * @param {number} i index du héros
  * @param {{x:number,z:number}|null} to point cliqué (null pour l'Encre)
- * @returns {boolean} faux si le clic ne donne pas de direction exploitable (la visée continue)
+ * @param {boolean} [queued] vrai quand l'ordre sort d'une file : la compétence part pour de bon, même si le jeu vient de reprendre
+ * @returns {boolean} faux si le clic ne donne pas de direction exploitable (la visée continue) ; en pause, vrai si l'ordre est mis en file
  */
-function castSkill(i, to) {
+function castSkill(i, to, queued = false) {
   /** @type {any} */
   const h = HEROES[i], s = h && skillOf(h.id); if (!h || !s) return false;
   const r = canCast(h, h.cd); if (!r.ok) { aim = null; document.body.classList.remove('aiming'); return false; }
+  if (speedIdx === 0 && !queued) { aim = null; document.body.classList.remove('aiming'); return queueOrder(i, { k: 'skill', x: to ? to.x : null, z: to ? to.z : null }); }
   const from = { x: h.pos.x, z: h.pos.y };
   if (h.id === 'murene') {
     const p = to && aimPoint('dir', from, to, SKILL_RULES.dashDist); if (!p) { toast('Trop près : cliquez plus loin', true); return false; }
@@ -2393,7 +2524,7 @@ function setState(st, screen) {
   if (st === 'menu' && prev !== 'menu') enterMenuCam();
   applyViewOffset(); cam.updateProjectionMatrix();
   if (st !== 'play') { ptrs.clear(); tapStart = null; game.tp = false; dbg.disarm(); }
-  $('#pauseTag').classList.toggle('on', st === 'play' && speedIdx === 0);
+  updatePauseTag(); refreshOrderMarkers();
   ui.show(game.screen);
 }
 /**
@@ -2440,7 +2571,7 @@ function resetMission(keepCam) {
   const f = HEROES.findIndex((h) => isFree(h)); select(f < 0 ? 0 : f);
   if (!keepCam) { camS.tx = SPAWN.x + 4; camS.tz = SPAWN.z - 4; camS.yaw = camS.yawT = Math.PI / 4; camS.pitch = 0.95; camS.dist = coarse ? 50 : 42; camGoto = null; }
   ui.clearLog(); ui.refreshHeroBar();
-  firedEv.clear(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema();
+  firedEv.clear(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema(); resetOrders();
 }
 /**
  * Lance une partie sur le niveau choisi et passe à l'état play.
@@ -3299,7 +3430,8 @@ function frame(now) {
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
     if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + (h.fish ? 1 : clamp(h.lvT / HOVER_T, 0, 1)).toFixed(3) + ')';
   });
-  if (live) { updateTriggers(dt); stepProps(dt); stepReinforce(dt); stepSkills(dt); }
+  if (live) { updateTriggers(dt); stepProps(dt); stepReinforce(dt); stepSkills(dt); stepOrders(); }
+  if (orderCount(ORD)) refreshOrderMarkers();
   if (live && !game.ended && !LV.triggers.some((t) => t.t === 'win' && t.all)) { const w = HEROES.find((h) => isFree(h) && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
   const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && isFree(sh); selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
   if (rippleT < 0.9) { rippleT += rdt; const k = rippleT / 0.9; ripple.scale.setScalar(1 + k * 3); ripple.material.opacity = 0.9 * (1 - k); }
@@ -3465,6 +3597,7 @@ requestAnimationFrame(frame);
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
   get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   get ambushes() { return AMBUSHES; },
+  get ORD() { return ORD; }, queueOrder, launchOrders, clearOrders, get lastLaunch() { return lastLaunch; }, get orderMarkers() { return ordMk.map((l) => l.filter((s) => s.visible).map((s) => s.userData.key)); },
   get objView() { return objParts.map((o) => ({ cat: o.userData.cat, vis: o.visible, n: /** @type {any} */ (o).count || 0 })); }, get editView() { return editView; },
   setDifficulty, saveGame, loadGame, takeSnapshot, atelier, viewer, toggleHighlight, get hl() { return hl; }, mantas, blobs, SPECIES,
   measureSpecies(key) { const make = { ...MAKERS }[key]; const c = buildCreature(make); c.update(0.7, 1, false); c.g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(c.g), v = b.getSize(new THREE.Vector3()); dropCreature(c); return Math.max(v.x, v.y, v.z); },

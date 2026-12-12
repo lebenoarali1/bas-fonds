@@ -40,6 +40,7 @@ Branche `v2/mission-1`. Journal tenu à jour à la fin de chaque lot.
 | 6 | NIV17 (points d'apparition, coût de l'alerte, champ `alertCost`), IA04 (renforts de l'alerte : arrivée, chasse, repli ; l'appel de voisinage est un trou, voir ci dessous), IA05 (renforts et gardes à lanterne : plafond, groupes), ACT14 (treuil et lampe : effet de vision sur un groupe), ANI02 (Lampion) | `0e5763f` |
 | 7 | UI05 (puces : compétence, touche, recharge, états, anneau de secours), ACT15 Éclair, ACT16 Fracas, ACT17 Encre, ACT18 Mirage | `0e5763f` |
 | 8 | NIV19 (carte Bagne de la Vase), SCN02 (carte-titre, caméra guidée, épilogue), DBG08 (11 scénarios Debug de la mission 1), TEC11 (e2e mission 1), TEC12 (documentation), TEC13 (raccord v13 et v14, sauvegarde étendue, plantes-poissons en mode capture) | `0e5763f` |
+| 9 | TPS03 (ordres donnés en pause : file de trois par héros, marqueurs numérotés, touche pour vider, exécution à la reprise), TPS04 (lancement synchronisé : le premier ordre de chaque héros part dans la même image, écart mesuré sous 0,1 s) | `LOT9` |
 
 Les lots 1 à 8 sont dans un seul commit : le code de `main.js` (jauge, bruit, altitude, capture, dialogues, objets) est entremêlé et chaque état intermédiaire n'aurait pas été vérifié. La consigne « OBJ06 en deux commits, états puis secours » n'est donc pas suivie à la lettre (voir le journal).
 
@@ -58,7 +59,7 @@ Vérifié sur le commit `0e5763f` (lots 1 à 8), en rendu logiciel sous Linux :
 
 ## Lignes non livrées et cause
 
-(aucune pour l'instant)
+Aucune ligne du périmètre de la v2 (lots 0 à 9) n'a été abandonnée ni ramenée à un commit vert. Deux contenus restent des trous de la spécification plutôt que des lignes manquantes : l'appel de voisinage d'IA04 (hors périmètre) et la mesure des fenêtres de traversée (hypothèses, section suivante).
 
 ## Journal des décisions prises seul
 
@@ -141,6 +142,17 @@ Vérifié sur le commit `0e5763f` (lots 1 à 8), en rendu logiciel sous Linux :
 69. Lot 8, panneau gauche de l'éditeur : avec les outils et les cases Affichage ajoutés par les lots 1 à 7, il dépassait 768 px de haut et la rubrique Affichage devenait inaccessible (trouvé par le test de bout en bout de l'éditeur, qui ne pouvait plus cliquer la case Piliers). Le panneau défile maintenant (`max-height`, `overflow-y: auto`, blocs qui ne rétrécissent pas). Je n'ai pas touché au reste de la mise en page.
 70. Lot 8, parcours automatique du critère de sortie : sur la carte sans garde ni sonar, le filet de l'acte III blesse Crabe sur place comme prévu (piège scripté). Le test envoie donc Seiche le relever (immobile à moins de 1,5 m, 3 s, règle du lot 3), puis les deux repartent vers la sortie : la victoire à quatre arrive, le compteur d'alertes vaut 1 (l'alarme scriptée de l'acte III, qui compte comme une alerte) et les quatre héros sont en vie.
 
+71. Lot 9, TPS03, ce qu'on peut mettre en file : un déplacement (clic sur le sol) ou la compétence du héros (touche E, puce du héros, puis clic de visée si la compétence en demande une). Monter, descendre et les objets interactifs restent refusés en pause, avec le message d'avant : la ligne ne parle que de « déplacement ou compétence ». Option écartée : tout mettre en file (monter, redescendre, utiliser un objet), qui aurait demandé de suivre l'altitude et la portée à venir de chaque héros pendant la pause.
+72. Lot 9, limites de la file : trois ordres au plus par héros (chiffre de la spécification), dont une seule compétence (la recharge n'avance pas en pause, une deuxième compétence ne pourrait jamais partir ; constante `ORDERS.skillMax`). Un clic en trop dit « 3 ordres en file au plus », une deuxième compétence dit « une compétence est déjà en file », avec le son de refus.
+73. Lot 9, exécution : à la reprise (touches 1, 2 ou 3, boutons de vitesse, ou la touche L ajoutée par moi), le premier ordre de chaque héros part dans la même image avec le même instant du temps de jeu (`launch` dans `orders.js`) ; les ordres suivants partent un par un quand le héros n'a plus ni déplacement, ni élan, ni action d'objet (`stepOrders`). Pas de décalage temporel entre les ordres, comme demandé pour la première phase. Le premier ordre d'un héros qui marchait déjà avant la pause remplace son déplacement en cours. Si une scène figée est en cours au moment de la reprise, rien ne part ; tous les héros étant alors au repos, les premiers ordres partent ensemble à la fin de la scène.
+74. Lot 9, vidage : la touche Retour arrière (action `clearOrders`, réaffectable dans Commandes) vide les files de tous les héros, pas seulement celle du héros choisi. Options écartées : vider seulement le héros choisi (la ligne dit « les files » au pluriel) ; Suppr. Un héros blessé, capturé, mort ou enfermé perd sa file tout seul.
+75. Lot 9, marqueurs : un sprite par ordre en file, numéroté de 1 à 3, de la couleur du héros, posé sur le point visé (sur le héros pour l'Encre, qui n'a pas de point) ; liseré blanc épais pour une compétence, fin pour un déplacement ; sans brouillard et à travers le décor pour rester lisible. L'étiquette Pause indique le nombre d'ordres en file et les touches. Un double clic sur le point du dernier ordre le fait courir au lieu d'ajouter un ordre.
+76. Lot 9, compétence en file : elle est vérifiée deux fois, à la mise en file (recharge prête, héros libre) puis au départ ; si la recharge ou la visée l'interdit alors (élan à moins de 0,5 m du point, par exemple), l'ordre est abandonné avec une ligne de journal, sans arrêter la suite de la file. La visée d'un élan ou d'un claquement se calcule au départ, depuis la position que le héros a alors, pas depuis celle de la mise en file.
+77. Lot 9, sauvegarde : les files ne sont pas enregistrées (TEC13 ne le demande pas) et sont vidées à chaque départ et à chaque chargement ; sauvegarder en pause avec des ordres en file les perd donc. Option écartée : étendre le format de sauvegarde une deuxième fois pour une file qui ne vit que quelques secondes de pause.
+78. Lot 9, TPS04, première phase : le « lancement » est la reprise du jeu ; l'instant de départ commun est gardé dans `lastLaunch` (instant, héros, genre d'ordre, écart) et la date de départ de chaque héros dans `h.ordT`. Le test de bout en bout mesure l'écart sur le mouvement réel des deux héros (sous 0,1 s) en plus de l'écart de lancement (0). Les actions coopérées (ACT06) et tout décalage entre les ordres restent hors v2.
+79. Lot 9, état : le lot est livré, pas ramené au dernier commit vert. Le critère de sortie a son propre commit (`71c4137`) avant le lot 9, comme demandé. Vérification du lot : types 0 erreur, 261 tests unitaires ; suite complète de bout en bout lancée sur le code du lot (215 réussis, 2 fichiers en échec : `skills` et `alertcost`, voir décision 80), ces deux fichiers corrigés puis relancés seuls (12 et 19 réussis), `orders` (7 étapes) et `mission1` verts dans la suite. La suite complète n'a pas été relancée une seconde fois après ces deux corrections de tests.
+80. Lot 9, tests existants à jour : `e2e/skills.e2e.mjs` attendait qu'en pause la touche E n'ouvre pas la visée ; elle l'ouvre maintenant pour mettre l'ordre en file (l'étape vérifie la visée, Échap et l'absence d'ordre en file). `e2e/alertcost.e2e.mjs` posait le Lampion à un point que la barre du haut de l'éditeur recouvre selon la hauteur de la vue (clic reçu par `#ed-top`, constaté par une trace) : points déplacés plus bas dans la vue, sans changement du jeu ni de l'éditeur.
+
 ## Hypothèses de réglage
 
 Tout est à régler en jouant ; les valeurs sont des constantes nommées.
@@ -155,6 +167,7 @@ Tout est à régler en jouant ; les valeurs sont des constantes nommées.
 * `SKILLS` et `SKILL_RULES` (`skills.js`) : recharges 15, 20, 25 et 20 s, élan 10 m en 0,8 s, claquement 6 m et 25 m, nuage 6 m et 8 s, leurre 10 m et 6 s (tous chiffrés par la spécification) ; pas de sondage de l'élan 0,25 m, marge de 5 cm devant un obstacle et clic minimal de 0,5 m (hypothèses).
 * `LAMPION_SCALE` 1,6, lanterne dorée `0xffc23a`, halo `0xffa81c` (`creatures.js`) ; hauteur de vol = niveau 1.
 * `WINDOWS` (`mission1.js`) : fenêtres de traversée gardée de la cour et de la herse, 14 s pour Crabe et 11 s pour Seiche (hypothèse de départ de la spécification, jamais mesurée en jeu : aucune règle du moteur ne s'en sert, le scénario Debug vérifie seulement qu'elles couvrent la même distance à 3 m près) ; `CINEMA` (`cinema.js`) : carte de 4 s, trajet de caméra de 1,2 s, séjour de 3 s au moins ; `LIGHT_FX` : chiffres de la spécification.
+* `ORDERS` (`orders.js`) : 3 ordres au plus par héros (chiffre de la spécification), 1 compétence au plus (hypothèse) ; touches Lancer (L) et Vider (Retour arrière), réaffectables dans Commandes.
 * `HERO_LV_MAX` (`props.js`) : Murène 4, Calamar 3, Seiche 2, Crabe 1 ; avertissement `prop-lv-high` si un objet exige plus que le meilleur héros autorisé.
 
 ## Trous de la spécification
@@ -176,13 +189,19 @@ Tout est à régler en jouant ; les valeurs sont des constantes nommées.
 * Lot 8 : « la scène A1 s'immobilise devant un garde » n'a pas de notion de garde en jeu (rien ne dit « immobile devant un garde ») ; elle est rattachée à une zone près du poste (décision 57). B2 « les trois gardes détournés » se joue à l'arrivée au nord de la cour, sans que les gardes soient réellement détournés.
 * Lot 8 : l'annexe donne la porte nord de la herse centrée en z = 40 et le tracé passe en z = 36 : ce tracé de 318 m est non praticable (décision 59).
 
+* Lot 9 : en pause, monter, descendre et les objets restent refusés ; une carte qui voudrait un ordre d'objet en file devra rouvrir ce choix (décision 71). La spécification ne dit pas si un ordre en file doit survivre à une sauvegarde (décision 77).
+
 ## Non vérifié
 
 * Rendu sur une vraie carte graphique (en rendu logiciel, les images par seconde ne veulent rien dire), sons jamais entendus (dont les quatre sons de compétence et le son d'arrivée des renforts), Windows, autres navigateurs, écran tactile, ressenti du jeu, durée de la mission (28 minutes visées, jamais chronométrées).
 * Lot 8 : lisibilité de la carte-titre et de la caméra guidée à l'écran (lues seulement par leurs états, pas regardées sur une vraie carte graphique) ; la morsure des plantes-poissons en mode capture (code écrit, vérifié par la compilation et le test des règles, pas rejoué en jeu) ; la reprise d'une sauvegarde avec des renforts en vie (testée sur le format, pas en jeu) ; les fenêtres de traversée de 14 s et 11 s (hypothèses, aucun garde réel mesuré) ; l'équilibre de la mission (les gardes ne sont pas réglés, le parcours automatique se fait sans garde).
 
+* Lot 9 : lisibilité des marqueurs numérotés et de l'étiquette Pause sur une vraie carte graphique et sur petit écran (vue seulement en rendu logiciel, sur une capture) ; les clics en pause à l'écran tactile ; les sons des ordres (réutilisation des sons existants, jamais entendus).
+
 ## À jouer par Benoît
 
+* Mission 1 (lot 8) : ouvrir « Mission 1 : le Bagne de la Vase » dans Cartes et éditeur, jouer de la carte-titre à l'épilogue en chronométrant trois parties (28 minutes visées, jamais mesurées) ; lire la carte-titre et la caméra guidée sur la vraie carte graphique ; la fenêtre de traversée de la cour et de la grande herse (14 s Crabe, 11 s Seiche : hypothèses) ; la montée de Seiche au niveau 2 jusqu'au levier dans le temps d'altitude dont elle dispose ; la fluidité avec les murs de 28 m, les lanternes et les nuages d'encre ; le piège du filet de l'acte III et le secours de Crabe ; ouvrir la carte dans l'éditeur et régler les gardes (aucun parcours n'a été joué avec eux).
+* Lot 9 : en pause (0), cliquer trois points pour un héros puis un pour un autre, E pour une compétence ; lire les marqueurs numérotés, l'étiquette Pause, le refus du quatrième ordre ; L ou 1 pour lancer (tous partent ensemble), Retour arrière pour vider. À tester surtout à la cour aux lanternes de la mission 1, où le départ simultané sert.
 * Détection : traverser le champ d'un garde en marchant, en courant, immobile ; la jauge doit se remplir plus vite en courant (arc jaune au dessus du garde, zone jaune puis rouge).
 * Seiche immobile à 3 m d'un garde (invisible) puis à moins de 2 m (vue).
 * Bruit : courir à 10 m d'un garde calme (il vient voir, reste 4 s, repart) ; à 14 m rien ; derrière une paroi rien.

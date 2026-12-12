@@ -40,6 +40,7 @@ flowchart TD
   main --> alertcost[alertcost.js]
   main --> skills[skills.js]
   main --> cinema[cinema.js]
+  main --> orders[orders.js]
   main --> mission1[mission1.js]
   level --> mission1
   debug --> scenarios1[scenarios1.js]
@@ -95,7 +96,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 
 | Zone | Fichiers | Contenu |
 | --- | --- | --- |
-| Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js`, `ambush.js`, `dialog.js`, `props.js`, `alertcost.js`, `skills.js`, `cinema.js`, `mission1.js`, `scenarios1.js` | Pur (sauf placePrey et placeVictim). Altitude, détection, brouillard de vision, temps, catalogue des espèces, touches, chronologie d'attaque |
+| Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js`, `ambush.js`, `dialog.js`, `props.js`, `alertcost.js`, `skills.js`, `cinema.js`, `orders.js`, `mission1.js`, `scenarios1.js` | Pur (sauf placePrey et placeVictim). Altitude, détection, brouillard de vision, temps, catalogue des espèces, touches, chronologie d'attaque |
 | Données | `level.js`, `levels-store.js`, `saves.js`, `store.js`, `chars.js` | Format et validation des niveaux, falaises, failles et zone praticable, générateur à graine, enregistrement local, sauvegardes de partie, caractéristiques et case Ennemi des personnages |
 | Monde 3D | `main.js`, `creatures.js`, `propmesh.js`, `materials.js`, `textures.js`, `geom.js` | Scène, terrain, décor, créatures, shaders |
 | Rendu | `main.js`, `postfx.js`, `highlight.js` | Qualité, post-traitement, contours des PNJ |
@@ -183,6 +184,12 @@ Moteur. `playScene` envoie les scènes `talk` à la boîte de dialogue et les au
 `mission1.js` est pur et ne dépend de rien : `bagneData()` renvoie les objets bruts (6 murs épais, piliers des murs fins posés par `pillarLine` avec leurs portes, pilier du phare, huit têtes de corail, 9 baudroies, 4 globes, 1 sonar, 5 PNJ dont Lampion caché, 16 objets interactifs, 17 zones, 22 scènes, 27 liaisons, 4 départs, 2 points d'apparition). `level.js` l'importe, le pose sur un niveau vide et le normalise (`bagne()`, entrée `bagne` de `BUILTIN_LEVELS`) ; `ui.js` le range dans le menu Cartes. Constantes : `WINDOWS` (fenêtres de traversée, hypothèses), `LIGHT_FX` (treuil et lampe), `BAGNE_ROUTE_SPEC` (tracé de l'annexe, 318 m, non praticable) et `BAGNE_ROUTE` (tracé praticable, 365 m).
 
 `scenarios1.js` (pur) fournit les 11 scénarios Debug de la mission 1 sous forme de triplets nom, fonction, résultat attendu. `debug.js` les ajoute aux 15 d'origine et écrit le résultat attendu sous chaque réponse ; `tests/scenarios1.test.js` les lance sous Node avec des héros de test.
+
+## Ordres en pause et lancement synchronisé (v2)
+
+`orders.js` est pur. `ORDERS` fixe trois ordres au plus par héros dont une seule compétence ; un ordre est `{k:'move', x, z, run}` ou `{k:'skill', x, z}` (x et z nuls pour l'Encre), remis en forme par `cleanOrder`. `enqueue` met un ordre dans la file d'un héros (refus : héros inconnu, ordre invalide, file pleine, deuxième compétence), `clearHero` et `clearAll` vident, `takeNext` rend le suivant, `markers` numérote les ordres en file de 1 à 3 pour chaque héros, `launch(files, t)` retire le premier ordre de chaque file et les date tous du même instant `t`, `startGap` mesure l'écart de départ.
+
+Moteur. `main.js` tient les files (`ORD`), les marqueurs (sprites numérotés, `refreshOrderMarkers`) et l'étiquette de pause (`updatePauseTag`). En pause (vitesse 0, partie en cours), `onTap` et `castSkill` appellent `queueOrder` au lieu de refuser ; les autres actions (monter, descendre, objets) restent refusées. `setSpeed` appelle `launchOrders` quand on quitte la pause : `launch` date tous les premiers ordres du même `T`, `startOrder` les exécute dans la même image (`orderMove`, ou `castSkill` avec le drapeau `queued`), et `lastLaunch` garde l'instant et l'écart pour les tests. `stepOrders`, après la boucle des héros, fait partir le suivant quand un héros n'a plus ni déplacement, ni élan, ni action d'objet ; un héros qui n'est plus libre perd sa file. Les touches `launch` (L) et `clearOrders` (Retour arrière) sont des actions de `keymap.js`. `resetMission` vide les files ; la sauvegarde ne les enregistre pas.
 
 ## Brouillard de vision, mode attaque, coraux dangereux
 

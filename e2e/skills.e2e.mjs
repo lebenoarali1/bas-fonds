@@ -114,8 +114,12 @@ test('en jeu : Éclair, recharge, refus, visée, puces de la barre des héros', 
       await ev(`__sea.setSpeed(3); __sea.select(${K.murene})`);
       await put(K.murene, s.x - 10, s.z + 20);
       await ev(`__sea.HEROES[${K.murene}].cd = 0`);
+      // lot 9 : en pause la visée s'ouvre pour mettre l'ordre en file ; Échap l'annule sans rien lancer ni mettre en file
       await ev('__sea.setSpeed(0)'); await page.keyboard.press('KeyE'); await page.waitForTimeout(300);
-      assert.equal(await ev('__sea.aim'), null, 'en pause : pas de visée'); await ev('__sea.setSpeed(3)');
+      assert.equal(await ev('__sea.aim && __sea.aim.i'), K.murene, 'en pause : la visée s\'ouvre');
+      await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+      assert.equal(await ev('__sea.aim'), null, 'Échap annule la visée en pause');
+      assert.equal(await ev('__sea.ORD.reduce((n, l) => n + l.length, 0)'), 0, 'rien en file'); await ev('__sea.setSpeed(3)');
       await page.keyboard.press('KeyE'); await settle(page, 0.5);
       assert.equal(await ev('__sea.aim && __sea.aim.i'), K.murene, 'visée en cours');
       assert.equal(await ev('document.body.classList.contains("aiming")'), true);

@@ -22,6 +22,8 @@ export const ACTIONS = [
   { id: 'nextHero', label: 'Héros suivant', group: 'Héros', def: ['code:Tab'] },
   { id: 'skill', label: 'Compétence du héros choisi', group: 'Héros', def: ['code:KeyE'] },
   { id: 'skip', label: 'Passer la carte-titre ou la scène', group: 'Temps', def: ['code:Enter'] },
+  { id: 'launch', label: 'Lancer les ordres en file (en pause)', group: 'Temps', def: ['code:KeyL'] },
+  { id: 'clearOrders', label: 'Vider les ordres en file', group: 'Temps', def: ['code:Backspace'] },
   { id: 'hero1', label: 'Héros 1', group: 'Héros', def: ['code:F1'] },
   { id: 'hero2', label: 'Héros 2', group: 'Héros', def: ['code:F2'] },
   { id: 'hero3', label: 'Héros 3', group: 'Héros', def: ['code:F3'] },
