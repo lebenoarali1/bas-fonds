@@ -40,7 +40,7 @@ Branche `v2/mission-1`. Journal tenu à jour à la fin de chaque lot.
 | 6 | NIV17 (points d'apparition, coût de l'alerte, champ `alertCost`), IA04 (renforts de l'alerte : arrivée, chasse, repli ; l'appel de voisinage est un trou, voir ci dessous), IA05 (renforts et gardes à lanterne : plafond, groupes), ACT14 (treuil et lampe : effet de vision sur un groupe), ANI02 (Lampion) | `0e5763f` |
 | 7 | UI05 (puces : compétence, touche, recharge, états, anneau de secours), ACT15 Éclair, ACT16 Fracas, ACT17 Encre, ACT18 Mirage | `0e5763f` |
 | 8 | NIV19 (carte Bagne de la Vase), SCN02 (carte-titre, caméra guidée, épilogue), DBG08 (11 scénarios Debug de la mission 1), TEC11 (e2e mission 1), TEC12 (documentation), TEC13 (raccord v13 et v14, sauvegarde étendue, plantes-poissons en mode capture) | `0e5763f` |
-| 9 | TPS03 (ordres donnés en pause : file de trois par héros, marqueurs numérotés, touche pour vider, exécution à la reprise), TPS04 (lancement synchronisé : le premier ordre de chaque héros part dans la même image, écart mesuré sous 0,1 s) | `LOT9` |
+| 9 | TPS03 (ordres donnés en pause : file de trois par héros, marqueurs numérotés, touche pour vider, exécution à la reprise), TPS04 (lancement synchronisé : le premier ordre de chaque héros part dans la même image, écart mesuré sous 0,1 s) | `48f8f1d` |
 
 Les lots 1 à 8 sont dans un seul commit : le code de `main.js` (jauge, bruit, altitude, capture, dialogues, objets) est entremêlé et chaque état intermédiaire n'aurait pas été vérifié. La consigne « OBJ06 en deux commits, états puis secours » n'est donc pas suivie à la lettre (voir le journal).
 
