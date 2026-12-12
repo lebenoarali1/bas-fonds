@@ -45,7 +45,8 @@ export function attackPose(p) {
   const rear = smooth(0.05, 0.26, q) * (1 - smooth(0.26, 0.34, q)) * -0.18;
   const strike = smooth(0.3, 0.5, q) * (1 - smooth(0.62, 0.92, q));
   const gulp = Math.sin(Math.PI * clamp((q - 0.58) / 0.3, 0, 1));
-  return { open: clamp(wide + chew, 0, 1), lunge: rear + strike, gulp };
+  const spit = smooth(SPIT_FROM - 0.05, SPIT_FROM, q) * (1 - smooth(SPIT_FROM + 0.1, SPIT_FROM + 0.16, q)) * 0.8;
+  return { open: clamp(wide + chew + spit, 0, 1), lunge: rear + strike, gulp };
 }
 
 /**
@@ -63,9 +64,19 @@ export function attackPose(p) {
  */
 export function preyState(p) {
   const q = clamp(p, 0, 1);
-  if (q < 0.9) return { reach: smooth(0.36, 0.54, q), scale: 1 - smooth(0.5, 0.62, q), struggle: smooth(0.3, 0.45, q) * (1 - smooth(0.5, 0.6, q)) };
-  return { reach: 0, scale: smooth(0.9, 1, q), struggle: 0 };
+  if (q < SPIT_FROM) return { reach: smooth(0.36, 0.54, q), scale: 1 - smooth(0.5, 0.62, q), struggle: smooth(0.3, 0.45, q) * (1 - smooth(0.5, 0.6, q)) };
+  // recrachée avec dégoût : elle ressort de la gueule, tourne sur elle même et retombe au point de départ, groggy
+  return { reach: 1 - smooth(SPIT_FROM + 0.02, 0.97, q), scale: smooth(SPIT_FROM, SPIT_FROM + 0.05, q), struggle: 0.7 * (1 - smooth(SPIT_FROM + 0.05, 0.97, q)) };
 }
+
+/** Progression de l'attaque à laquelle la proie est recrachée. */
+export const SPIT_FROM = 0.78;
+/**
+ * Intensité du « Beurk » du garde : un pic au moment où il recrache la proie, puis il retombe.
+ * @param {number} p progression de l'attaque, de 0 à 1
+ * @returns {number} de 0 à 1
+ */
+export function beurk(p) { const q = clamp(p, 0, 1); return smooth(SPIT_FROM - 0.01, SPIT_FROM + 0.04, q) * (1 - smooth(0.93, 1, q)); }
 
 /**
  * Distance entre la gueule au repos et la proie à son point de départ, selon la taille du garde.

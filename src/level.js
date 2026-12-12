@@ -22,6 +22,27 @@ export const SIZES = { S: 70, M: 90, L: 110 };
 export const SIZE_NAMES = { S: 'Petite', M: 'Moyenne', L: 'Grande' };
 export const ENEMY_KINDS = ['baudroie', 'requin', 'homard', 'globe', 'baleine'];
 export const OBJECT_KINDS = ['pillar', 'bommie', 'arch'];
+/**
+ * Formes de corail que l'on peut poser (champ facultatif `k` d'un objet `bommie`, absent pour la tête ronde d'origine) :
+ * `r` multiplie la taille `s` pour donner le rayon d'encombrement, `top` la hauteur au dessus du sol.
+ */
+export const CORAL = {
+  head: { name: 'Tête', r: 1.1, top: 1.6 }, branch: { name: 'Branchu', r: 0.9, top: 1.3 }, table: { name: 'Table', r: 1.3, top: 1.0 },
+  brain: { name: 'Cerveau', r: 1.2, top: 0.9 }, fan: { name: 'Éventail', r: 0.9, top: 1.7 }, tube: { name: 'Orgue', r: 0.7, top: 1.4 },
+};
+export const CORAL_KINDS = Object.keys(CORAL);
+/**
+ * Équipe de départ d'un niveau : un drapeau par héros (murène, crabe, calamar, seiche). Tous présents quand le niveau ne dit rien.
+ * @param {any} L niveau
+ * @returns {boolean[]} quatre drapeaux, au moins un vrai
+ */
+export const teamOf = (L) => (Array.isArray(L && L.team) && L.team.length === 4 && L.team.some(Boolean) ? L.team.map(Boolean) : [true, true, true, true]);
+/**
+ * Rayon d'encombrement d'un corail posé.
+ * @param {{s:number,k?:string}} b corail (objet `bommie`)
+ * @returns {number} mètres
+ */
+export const coralRadius = (b) => b.s * (CORAL[/** @type {keyof typeof CORAL} */ (b.k || 'head')] || CORAL.head).r;
 export const ZONE_KINDS = ['kelp', 'reef', 'vent', 'grass', 'rock'];
 export const TRIGGER_TYPES = ['msg', 'alarm', 'win'];
 export const NPC_KINDS = ['tortue', 'raie', 'hippo'];
@@ -127,6 +148,8 @@ export function normalizeLevel(src) {
   const Z = src.zones || {};
   ZONE_KINDS.forEach((k) => { L.zones[k] = listOf(Z[k], 4, (p) => [r2(num(p[0])), r2(num(p[1])), r2(clamp(num(p[2], 10), 3, 60)), r2(clamp(num(p[3], 1), 0.05, 1))], LIMITS.zones); });
   L.decor.density = r2(clamp(num(src.decor && src.decor.density, 1), 0, 2));
+  // équipe de départ : quatre drapeaux, au moins un vrai ; absente tant que les quatre héros sont là (anciennes cartes inchangées)
+  if (Array.isArray(src.team) && src.team.length === 4 && src.team.every((v) => typeof v === 'boolean') && src.team.some(Boolean) && !src.team.every(Boolean)) L.team = [...src.team];
   const s = src.start || {}, o = src.objective || {};
   L.start = { x: r2(num(s.x, L.start.x)), z: r2(num(s.z, L.start.z)) };
   L.objective = { x: r2(num(o.x, L.objective.x)), z: r2(num(o.z, L.objective.z)) };
@@ -135,7 +158,7 @@ export function normalizeLevel(src) {
     if (!b || !OBJECT_KINDS.includes(b.t)) return null;
     const x = r2(num(b.x)), z = r2(num(b.z)), yaw = r2(num(b.yaw));
     if (b.t === 'pillar') return { t: 'pillar', x, z, r: r2(clamp(num(b.r, 2), 0.6, 6)), h: r2(clamp(num(b.h, 7), 2, 16)), yaw };
-    if (b.t === 'bommie') { const hz = num(b.hz, 0) > 0 ? r2(clamp(num(b.hz), HAZARD_MIN, HAZARD_MAX)) : 0; return { t: 'bommie', x, z, s: r2(clamp(num(b.s, 2), 0.6, 6)), sy: r2(clamp(num(b.sy, 1), 0.5, 1.6)), yaw, ...(hz ? { hz } : {}) }; }
+    if (b.t === 'bommie') { const hz = num(b.hz, 0) > 0 ? r2(clamp(num(b.hz), HAZARD_MIN, HAZARD_MAX)) : 0; return { t: 'bommie', x, z, s: r2(clamp(num(b.s, 2), 0.6, 6)), sy: r2(clamp(num(b.sy, 1), 0.5, 1.6)), yaw, ...(CORAL_KINDS.includes(b.k) && b.k !== 'head' ? { k: b.k } : {}), ...(hz ? { hz } : {}) }; }
     return { t: 'arch', x, z, s: r2(clamp(num(b.s, 1.2), 0.6, 2.4)), yaw };
   }).filter(Boolean);
   L.enemies = arr(src.enemies).slice(0, LIMITS.enemies).map((e) => {
@@ -474,7 +497,7 @@ export function obstaclesOf(L) {
   const out = [];
   L.objects.forEach((b, i) => {
     if (b.t === 'pillar') out.push({ x: b.x, z: b.z, r: b.r * 0.95, o: i, t: 'pillar', top: b.h });
-    else if (b.t === 'bommie') out.push({ x: b.x, z: b.z, r: b.s * 1.1, o: i, t: 'bommie', top: b.s * 1.6 * (b.sy || 1) });
+    else if (b.t === 'bommie') out.push({ x: b.x, z: b.z, r: coralRadius(b), o: i, t: 'bommie', top: b.s * CORAL[b.k || 'head'].top * (b.sy || 1) });
     else { [-1, 1].forEach((k) => out.push({ x: b.x + k * 3.6 * b.s * Math.cos(b.yaw), z: b.z - k * 3.6 * b.s * Math.sin(b.yaw), r: 1.15 * b.s, o: i, t: 'arch', top: 3.4 * b.s })); }
   });
   return out;

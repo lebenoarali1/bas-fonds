@@ -20,13 +20,14 @@ import { clamp } from './math.js';
 import { SPECIES } from './species.js';
 import { MAKERS, buildCreature, dropCreature, styleCreature } from './creatures.js';
 import { GrainShader } from './postfx.js';
-import { ATTACK_PERIOD, attackPose, placePrey, preyScale, stageDistance } from './attack.js';
+import { ATTACK_PERIOD, SPIT_FROM, beurk, attackPose, placePrey, preyScale, stageDistance } from './attack.js';
 
 /**
  * Contexte fourni par main.js.
  * @typedef {object} ViewerCtx
  * @property {THREE.WebGLRenderer} renderer rendu partagé avec le jeu
  * @property {() => void} refreshLod rappelle le niveau de détail des formes sur les créatures nouvellement construites
+ * @property {() => void} [onBeurk] appelé quand le garde recrache sa proie (son de dégoût)
  * @property {(key: string) => {color?: string, size?: number}|null} [styleOf] couleur et taille personnalisées d'une espèce (réglages de l'atelier, brouillon compris)
  */
 
@@ -42,6 +43,7 @@ import { ATTACK_PERIOD, attackPose, placePrey, preyScale, stageDistance } from '
 
 /**
  * @typedef {object} ViewerApi
+ * @property {() => boolean} beurkVisible vrai tant que la bulle « Beurk ! » est affichée
  * @property {(key: string) => void} select affiche l'espèce `key`
  * @property {(id: string) => void} setAnim choisit l'animation par son identifiant
  * @property {(key: string) => void} setPrey choisit le héros que le garde dévore pendant l'attaque
@@ -81,6 +83,14 @@ export function createViewer(ctx) {
   const fill = new THREE.HemisphereLight(0x4a6078, 0x05080c, 0.55);
   scene.add(key, key.target, rim, fill);
   const pivot = new THREE.Group(); scene.add(pivot);
+  // bulle « Beurk ! » qui jaillit quand le garde recrache sa proie
+  const beurkSprite = (() => {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const g = cv.getContext('2d');
+    if (g) { g.font = '800 64px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 12; g.strokeStyle = '#173a12'; g.strokeText('Beurk !', 128, 50); g.fillStyle = '#b6ef4a'; g.fillText('Beurk !', 128, 50); }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, opacity: 0 })); sp.renderOrder = 20; sp.visible = false; scene.add(sp); return sp;
+  })();
+  let lastAttackP = 0;
 
   /** @type {any} */ let cur = null;
   /** @type {any} */ let prey = null;
@@ -214,7 +224,12 @@ export function createViewer(ctx) {
           prey.update(clock, 1, false);
           placePrey(prey.g, stage, mouthW, attackP, clock, Math.PI, preyScale(SPECIES[curKey].size, SPECIES[preyKey].size));
         }
-      } else cur.update(clock, an.mv, an.flag);
+        if (!paused && lastAttackP < SPIT_FROM && attackP >= SPIT_FROM && ctx.onBeurk) ctx.onBeurk();
+        lastAttackP = attackP;
+        cur.g.updateMatrixWorld(true); cur.mouth.getWorldPosition(mouthW);
+        const bk = beurk(attackP), sz = SPECIES[curKey].size; beurkSprite.visible = bk > 0.02; beurkSprite.material.opacity = bk;
+        beurkSprite.position.set(mouthW.x, mouthW.y + sz * 0.3, mouthW.z); const w = sz * 0.55 * (0.75 + 0.25 * bk); beurkSprite.scale.set(w, w * 96 / 256, 1);
+      } else { cur.update(clock, an.mv, an.flag); beurkSprite.visible = false; lastAttackP = 0; }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
       cam.position.set(Math.sin(orbit.yaw) * cp * orbit.dist, sp * orbit.dist, Math.cos(orbit.yaw) * cp * orbit.dist); cam.lookAt(0, 0, 0);
       cam.aspect = w / h; if (w > 900) cam.setViewOffset(w, h, -w * 0.15, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix();
@@ -232,6 +247,7 @@ export function createViewer(ctx) {
       } else renderer.render(scene, cam);
       triangles = renderer.info.render.triangles;
     },
+    beurkVisible() { return beurkSprite.visible; },
     state() { return { key: curKey, anim: animId, spin, paused, prey: preyKey, attackP }; },
     measure() { return { size, triangles }; },
   };

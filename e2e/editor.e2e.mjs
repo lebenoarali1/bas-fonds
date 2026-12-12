@@ -19,7 +19,7 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
   try {
     await step('même graine, même carte', async () => {
       await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
-      await page.click('.scr.on .lc:has-text("Carte générée")'); await wait(1500);
+      await page.click('.scr.on button[data-tab="gen"]'); await wait(1500);
       const sig = () => ev('JSON.stringify([__sea.level.objects.length, __sea.level.start, __sea.level.objective, __sea.level.enemies.length])');
       const seed = async (v) => { await page.fill('.scr.on .genbox input.num', String(v)); await page.press('.scr.on .genbox input.num', 'Enter'); await wait(1500); };
       await seed(777); const a = await sig();
@@ -30,6 +30,7 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
     });
 
     await step('création d\'un niveau vide dans l\'éditeur', async () => {
+      await page.click('.scr.on button[data-tab="maps"]'); await wait(1500);
       await page.click('.scr.on button:has-text("Nouvelle carte vierge")'); await wait(2500);
       assert.equal(await ev('__sea.state'), 'edit');
       const c = await counts(); assert.equal(c.o, 0); assert.equal(c.en, 0);
@@ -94,6 +95,41 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       assert.equal((await hz()).length, 1, 'annuler rend la zone');
       await page.keyboard.press('Delete'); await wait(500);
       assert.equal((await counts()).o, 0, 'corail supprimé');
+    });
+
+    await step('coraux variés, affichage par famille, historique et équipe', async () => {
+      const { x: sx, z: sz } = await ev(`${ED}.L.start`);
+      await tool('Objets'); await page.click('#ed-right .seg3 button:text-is("Corail")');
+      for (let i = 0; i < 8; i++) await clickAt(sx + 8 + (i % 4) * 5, sz - 6 - Math.floor(i / 4) * 5);
+      const kinds = await ev(`[...new Set(${ED}.L.objects.map((o) => o.k || 'head'))].length`);
+      assert.ok(kinds >= 3, 'la pose variée donne plusieurs formes : ' + kinds);
+      await page.click('#ed-right .seg3 button:text-is("Corail dangereux")'); await clickAt(sx + 8, sz + 6);
+      await page.click('#ed-right .seg3 button:text-is("Pilier")'); await clickAt(sx + 8, sz + 16);
+      const cats = () => ev("[...new Set(__sea.objView.filter((o) => o.vis).map((o) => o.cat))].sort().join()");
+      assert.equal(await cats(), 'coral,hazard,pillar', JSON.stringify(await ev(`${ED}.L.objects.map((o) => [o.t, o.k, o.hz])`)) + JSON.stringify(await ev('__sea.objView')));
+      await page.click('#ed-left input[data-view="coral"]'); assert.equal(await cats(), 'hazard,pillar', 'coraux masqués');
+      await page.click('#ed-left input[data-view="hazard"]'); await page.click('#ed-left input[data-view="pillar"]'); assert.equal(await cats(), '');
+      for (const k of ['coral', 'hazard', 'pillar']) await page.click(`#ed-left input[data-view="${k}"]`);
+      assert.equal(await cats(), 'coral,hazard,pillar');
+      await clickAt(sx + 18, sz + 16); // un nouvel objet reste affiché selon les cases
+      await page.click('#ed-left input[data-view="heroes"]'); await wait(300);
+      assert.equal(await ev('__sea.HEROES.every((h) => !h.g.visible)'), true, 'héros masqués');
+      await page.click('#ed-left input[data-view="heroes"]');
+      await page.selectOption('#ed-left select[aria-label="Qualité d\'affichage"]', '1'); await wait(500);
+      assert.equal(await ev('__sea.qi'), 1);
+      // historique : revenir à une étape
+      const n0 = await ev(`${ED}.hist.length`);
+      await page.selectOption('#ed-hist', '0'); await wait(600);
+      assert.equal(await ev(`${ED}.hi`), 0); assert.ok(n0 > 3);
+      assert.equal((await counts()).o, 0, 'retour à l\'ouverture : plus d\'objets');
+      await page.keyboard.press('Control+y'); await wait(400);
+      assert.equal(await ev(`${ED}.hi`), 1);
+      // équipe de départ, réglée dans le niveau
+      await page.click('#ed-right input[data-hero="2"]'); await wait(300);
+      assert.deepEqual(await ev(`${ED}.L.team`), [true, true, false, true]);
+      await page.click('#ed-right input[data-hero="2"]'); await wait(300);
+      assert.equal(await ev(`'team' in ${ED}.L`), false, 'équipe complète : champ omis');
+      await page.selectOption('#ed-hist', '0'); await wait(500);
     });
 
     await step('relief : deux types, franchissable ou infranchissable, réglables sur un relief posé', async () => {
@@ -253,7 +289,7 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       assert.deepEqual(await ev("[...document.querySelectorAll('.scr.on .sv .svn b')].map((e) => e.textContent)"), ['Essai e2e']);
       await page.click('.scr.on .sv .svn'); await wait(1800);
       assert.equal(await ev('__sea.level.name'), 'Essai e2e');
-      await page.click('.scr.on button:has-text("Lancer la mission")'); await wait(2500);
+      await page.click('.scr.on button:has-text("Jouer cette carte")'); await wait(2500);
       assert.equal(await ev('__sea.state'), 'play'); assert.equal(await ev('__sea.game.fromEditor'), false);
     });
 

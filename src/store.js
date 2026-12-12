@@ -62,7 +62,7 @@ export function loadOpts() {
   return o;
 }
 
-export const DEFAULT_SEL = { level: 'recif', heroes: [true, true, true, true], diff: 'normal', gen: { ...GEN_DEFAULTS } };
+export const DEFAULT_SEL = { level: 'recif', diff: 'normal', gen: { ...GEN_DEFAULTS } };
 
 /**
  * Dernier choix de niveau, de héros et de difficulté, vérifié champ par champ.
@@ -70,10 +70,9 @@ export const DEFAULT_SEL = { level: 'recif', heroes: [true, true, true, true], d
  */
 export function loadSel() {
   const s = store.get('sel', {}) || {};
-  const o = { ...DEFAULT_SEL, heroes: [...DEFAULT_SEL.heroes], gen: { ...GEN_DEFAULTS } };
+  const o = { ...DEFAULT_SEL, gen: { ...GEN_DEFAULTS } };
   if (s.level === 'recif' || s.level === 'grotte' || s.level === 'gen' || (typeof s.level === 'string' && /^slot:\w+$/.test(s.level))) o.level = s.level;
   if (s.gen && typeof s.gen === 'object') o.gen = genParams(s.gen);
-  if (Array.isArray(s.heroes) && s.heroes.length === 4 && s.heroes.every((v) => typeof v === 'boolean') && s.heroes.some(Boolean)) o.heroes = [...s.heroes];
   if (['facile', 'normal', 'difficile'].includes(s.diff)) o.diff = s.diff;
   return o;
 }

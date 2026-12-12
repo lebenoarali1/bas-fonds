@@ -24,10 +24,14 @@ test('coraux dangereux : les héros contournent la zone et n\'y entrent jamais',
       await ev('__sea.setSpeed(3)');
     });
 
-    await step('un héros placé dans la zone en est repoussé jusqu\'au bord', async () => {
+    await step('un héros placé dans la zone est dévoré par la plante-poisson, puis la partie repart', async () => {
       await ev('__sea.HEROES[1].pos.set(2, 1)'); await settle(page, 0.5);
-      const d = await ev('Math.hypot(__sea.HEROES[1].pos.x, __sea.HEROES[1].pos.y)');
-      assert.ok(d >= R - 0.01 && d < R + 1.5, 'repoussé au bord : ' + d);
+      assert.equal(await ev('__sea.HEROES[1].dead'), true, 'dévoré');
+      assert.equal(await ev('__sea.ambushes.length'), 1);
+      await settle(page, 6);
+      assert.equal(await ev('__sea.ambushes.length'), 0, 'la créature est repartie sous terre');
+      await ev('__sea.game.fromEditor = true; __sea.startMission(); __sea.setSpeed(3)'); await settle(page, 0.4);
+      assert.equal(await ev('__sea.HEROES[1].dead'), false, 'nouvelle partie : le héros est de retour');
     });
 
     await step('un ordre à travers la zone est contourné : aucun point du trajet n\'entre dans la zone', async () => {
@@ -89,10 +93,14 @@ test('relief infranchissable : une bosse déclarée infranchissable est une zone
       await ev('__sea.setSpeed(3)');
     });
 
-    await step('un héros placé sur la bosse infranchissable en est repoussé jusqu\'au bord', async () => {
+    await step('un héros placé sur la bosse infranchissable est dévoré par la plante-poisson, puis la partie repart', async () => {
       await ev('__sea.HEROES[1].pos.set(2, 1)'); await settle(page, 0.5);
-      const d = await ev('Math.hypot(__sea.HEROES[1].pos.x, __sea.HEROES[1].pos.y)');
-      assert.ok(d >= R - 0.01 && d < R + 1.5, 'repoussé au bord : ' + d);
+      assert.equal(await ev('__sea.HEROES[1].dead'), true, 'dévoré');
+      assert.equal(await ev('__sea.ambushes.length'), 1);
+      await settle(page, 6);
+      assert.equal(await ev('__sea.ambushes.length'), 0, 'la créature est repartie sous terre');
+      await ev('__sea.game.fromEditor = true; __sea.startMission(); __sea.setSpeed(3)'); await settle(page, 0.4);
+      assert.equal(await ev('__sea.HEROES[1].dead'), false, 'nouvelle partie : le héros est de retour');
     });
 
     await step('un ordre à travers la bosse est contourné, un ordre vers la bosse ordinaire passe dessus', async () => {

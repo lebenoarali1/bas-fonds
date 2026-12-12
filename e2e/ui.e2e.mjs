@@ -11,9 +11,9 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
     await step('démarrage sur le menu principal', async () => { assert.equal(await ev('__sea.state'), 'menu'); });
 
     await step('difficulté facile appliquée aux cônes', async () => {
+      await ev('__sea.setDifficulty("facile")');
       await page.click('.mb:has-text("Cartes et éditeur")');
-      await page.click('button.tb:has-text("Facile")');
-      await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
+      await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
       await page.waitForFunction('__sea.state === "play"');
       const r = await ev('(() => { const e = __sea.ENEMIES.find((x) => x.kind === "baudroie"); return e.fan.range / e.d.range; })()');
       assert.ok(Math.abs(r - 0.8) < 1e-6, String(r));
@@ -101,8 +101,11 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
       await page.click('#menuBtn'); await page.click('.scr.on .mb:has-text("Menu principal")');
       assert.equal(await ev('__sea.state'), 'menu');
       await page.click('.mb:has-text("Cartes et éditeur")');
-      for (const i of [1, 2, 3]) await page.click(`.hc >> nth=${i}`);
-      await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
+      assert.equal(await page.locator('.scr.on:has-text("Équipe")').count(), 0, 'plus de rubrique Équipe dans le menu');
+      assert.equal(await page.locator('.scr.on:has-text("Difficulté")').count(), 0, 'plus de rubrique Difficulté dans le menu');
+      await page.click('.scr.on .acts button:has-text("Modifier une copie")'); await page.waitForFunction('__sea.state === "edit"');
+      for (const i of [1, 2, 3]) await page.click(`#ed input[data-hero="${i}"]`);
+      await page.click('#ed button:has-text("Tester")'); await page.waitForFunction('__sea.state === "play"');
       await settle(page, 0.3);
       assert.equal(await ev('__sea.HEROES.filter((h) => h.active).length'), 1);
       assert.equal(await ev('[...document.querySelectorAll("#chips .chip")].filter((c) => c.style.display !== "none").length'), 1);

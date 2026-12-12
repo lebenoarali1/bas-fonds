@@ -427,6 +427,57 @@ export function makeGlobe() {
 }
 
 /**
+ * Plante-poisson des coraux dangereux : une tige de plante qui sort du sol, des feuilles et des vrilles ternes, et une tête de poisson à grande gueule
+ * pleine de dents. Couleurs sourdes (vert d'eau terni, prune, os) pour trancher avec la vivacité du corail ordinaire.
+ * Hors normes des autres fabriques : `mv` est l'excitation (0 calme, 1 aux aguets) et `atk` donne l'ouverture de la gueule, l'élan et la déglutition.
+ * La tige part du sol en y = 0 et pointe vers le haut ; la tête regarde vers +z.
+ * @returns {Creature}
+ */
+export function makeLurker() {
+  const g = new THREE.Group(), stalk = skin(0x4d5c46, 'scale', 3, 0.8, 0.03), head = skin(0x5d4552, 'scale', 3.4, 0.6, 0.03), leafM = std(0x3d5646, { roughness: 0.75 }), inner = std(0x3a1419, { roughness: 0.5 }), tooth = std(0xd9d3bf, { roughness: 0.45 });
+  const lureM = std(0xb98a3c, { roughness: 0.4, emissive: 0x6a4513, emissiveIntensity: 0.9 });
+  [tooth, lureM].forEach((m) => { m.userData.noTint = true; });
+  // tige en trois segments emboîtés
+  const segs = [], lens = [1.9, 1.6, 1.3], rads = [0.5, 0.4, 0.32];
+  let parent = g, py = 0;
+  lens.forEach((L, i) => {
+    const s = new THREE.Group(); s.position.y = py; parent.add(s); s.add(mesh(G.cyl, stalk, rads[i] * 2, L, rads[i] * 2, 0, L / 2, 0));
+    s.add(mesh(G.sph, stalk, rads[i] * 2.1, rads[i] * 1.5, rads[i] * 2.1, 0, L, 0)); segs.push(s); parent = s; py = L;
+  });
+  // feuilles plates le long de la tige, vrilles à la base
+  const leaves = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, h = 0.4 + (i % 4) * 0.8, f = new THREE.Group(); f.position.set(0, h, 0); f.rotation.y = a; (h < 1.9 ? segs[0] : segs[1]).add(f);
+    const lf = mesh(G.cone, leafM, 0.7, 1.9 - (i % 3) * 0.3, 0.07, 0.62, 0.5, 0); lf.rotation.z = -1.0; f.add(lf); leaves.push([f, i]);
+  }
+  const vines = [];
+  for (let i = 0; i < 5; i++) {
+    const v = new THREE.Group(); v.rotation.y = i * 1.26 + 0.3; v.position.y = 0.1; g.add(v);
+    const a = mesh(G.cyl, leafM, 0.2, 1.6, 0.2, 0.7, 0.2, 0); a.rotation.z = -1.25; v.add(a); vines.push(v);
+  }
+  // tête de poisson : crâne, mâchoire basse articulée, dents, yeux, leurre
+  const hd = new THREE.Group(); hd.position.y = py; parent.add(hd);
+  hd.add(mesh(G.sph, head, 1.5, 1.15, 2.1, 0, 0.1, 0.55));
+  const jaw = new THREE.Group(); jaw.position.set(0, -0.25, 0.15); hd.add(jaw);
+  jaw.add(mesh(G.sph, head, 1.25, 0.45, 1.9, 0, -0.1, 0.7)); jaw.add(mesh(G.sph, inner, 0.95, 0.12, 1.5, 0, 0.1, 0.72));
+  for (let i = 0; i < 9; i++) { const a = -1.0 + i * 0.25, x = Math.sin(a) * 0.5, z = 0.35 + 0.95 * Math.cos(a); fang(hd, tooth, x, -0.3, z, 0.55 - Math.abs(a) * 0.15, 0.16, { down: true, lean: 0.12, roll: -x * 0.4 }); }
+  for (let i = 0; i < 7; i++) { const a = -0.85 + i * 0.285, x = Math.sin(a) * 0.4, z = 0.35 + 0.8 * Math.cos(a); fang(jaw, tooth, x, 0.1, z, 0.45 - Math.abs(a) * 0.12, 0.14, { lean: 0.1, roll: -x * 0.4 }); }
+  [-1, 1].forEach((s) => eye(hd, s * 0.62, 0.45, 0.95, 0.13));
+  const lure = new THREE.Group(); lure.position.set(0, 0.62, 0.5); hd.add(lure);
+  const lureArm = mesh(G.cyl, stalk, 0.07, 1.5, 0.07, 0, 0.75, 0); lure.add(lureArm); lure.add(mesh(G.sph, lureM, 0.26, 0.26, 0.26, 0, 1.5, 0)); lure.rotation.x = 0.7;
+  const mouth = new THREE.Object3D(); mouth.position.set(0, -0.15, 1.5); hd.add(mouth);
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK, k = 0.25 + mv * 0.5;
+    segs.forEach((s, i) => { s.rotation.x = 0.18 * (i + 1) * (0.5 + a.lunge * 2.2) + Math.sin(t * 1.3 + i) * 0.06 * k; s.rotation.z = Math.sin(t * 0.9 + i * 0.8) * 0.07 * k; });
+    hd.rotation.x = 0.35 + a.lunge * 0.55 + Math.sin(t * 1.7) * 0.04 * k;
+    jaw.rotation.x = 0.1 + a.open * 0.95; hd.scale.setScalar(1 + 0.12 * a.gulp);
+    lure.rotation.x = 0.7 + Math.sin(t * 2.1) * 0.25 * (1 - a.open); lure.rotation.z = Math.sin(t * 1.6) * 0.2;
+    leaves.forEach(([f, i]) => { f.rotation.x = Math.sin(t * 1.4 + i) * 0.1 * k; });
+    vines.forEach((v, i) => { v.children[0].rotation.z = -1.25 + Math.sin(t * 1.8 + i * 1.3) * 0.18 * k; });
+  } };
+}
+
+/**
  * PNJ Tortue : carapace bombée, quatre palettes qui battent, tête avancée.
  * @returns {Creature}
  */

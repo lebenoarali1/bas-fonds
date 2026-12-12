@@ -25,6 +25,7 @@ flowchart TD
   main --> highlight[highlight.js]
   main --> viewer[viewer.js]
   main --> attack[attack.js]
+  main --> ambush[ambush.js]
   main --> plan[plan.js]
   main --> postfx[postfx.js]
   main --> editor[editor.js]
@@ -76,7 +77,7 @@ Seul `main.js` connaît tous les autres. Les modules d'interface (`ui.js`, `edit
 
 | Zone | Fichiers | Contenu |
 | --- | --- | --- |
-| Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js` | Pur (sauf placePrey et placeVictim). Altitude, détection, brouillard de vision, temps, catalogue des espèces, touches, chronologie d'attaque |
+| Règles | `rules.js`, `species.js`, `keymap.js`, `attack.js`, `ambush.js` | Pur (sauf placePrey et placeVictim). Altitude, détection, brouillard de vision, temps, catalogue des espèces, touches, chronologie d'attaque |
 | Données | `level.js`, `levels-store.js`, `saves.js`, `store.js`, `chars.js` | Format et validation des niveaux, falaises, failles et zone praticable, générateur à graine, enregistrement local, sauvegardes de partie, caractéristiques et case Ennemi des personnages |
 | Monde 3D | `main.js`, `creatures.js`, `materials.js`, `textures.js`, `geom.js` | Scène, terrain, décor, créatures, shaders |
 | Rendu | `main.js`, `postfx.js`, `highlight.js` | Qualité, post-traitement, contours des PNJ |
@@ -128,6 +129,10 @@ Mode attaque. `startAttack(e, h)` de `main.js` marque le héros mort et lance l'
 Baleine au ciel. `species.js` marque la baleine `sky`. `guardY` la place à `SKY_Y` (60 m, plus haut que les falaises de 46 m) et `guardSphere` lui garde son rayon sans portée au sol : elle ne voit personne. `validateLevel` ne contrôle ses points de passage que contre les bords de la carte.
 
 Coraux dangereux. Une tête de corail (`bommie`) peut porter `hz`, le rayon d'une zone interdite (2 à 16 m ; absent pour un corail ordinaire, ce qui garde intacte la sortie des anciens niveaux). `level.js` fournit `hazardsOf`, `inHazard`, `outOfHazards` (repousse un point au bord) et `detour` (contourne les cercles : recherche A* sur une grille de 1,5 m puis lissage en lignes droites, qui tient aussi quand plusieurs zones se touchent). `main.js` bâtit pour chaque zone un anneau et un disque qui suivent le relief, avec des matériaux pulsés partagés, repousse les héros qui s'y trouvent et passe chaque ordre de déplacement par `outOfHazards` puis `detour`. `reachability` traite les zones comme des obstacles et `validateLevel` signale `hazard-start` (départ à moins de 3,5 m) et `hazard-goal` (objectif dans une zone). `plan.js` les dessine en rouge, l'éditeur les pose depuis la palette Objets.
+
+Plantes-poissons. `ambush.js` (pur) décrit l'embuscade : `ambushTarget(zone, proies)` choisit la proie la plus proche du centre parmi celles à moins de `AMBUSH.reach` (0,8 m) du bord, `ambushSpot` place la base de la tige à `AMBUSH.stage` (3,4 m) de la proie vers le centre, `ambushPhase(t)` donne la sortie du sol (`up`) et la progression `p` de la morsure sur la chronologie de `attack.js` (`attackPose`, `victimState`, `placeVictim`). `main.js` (`startAmbush`, `stepAmbush`, `clearAmbushes`) crée la créature `makeLurker` de `creatures.js`, tue le héros (même état que `startAttack`, avec `h.atk = {t}` pour que la boucle des héros ne le déplace pas) ou fige puis cache le PNJ (`n.amb`, `n.eaten`, rendus à `resetMission`). Les marges de contournement des ordres sont `AMBUSH.reach + 0.5`. La défaite attend la fin des embuscades en cours. Le sol de la zone est un disque sombre (mélange normal) et l'anneau rouge terni ; `hazardZone` ne dessine pas les parties recouvertes par une autre zone, ce qui donne le contour de l'union.
+
+Variétés de corail et reconstruction rapide. `CORAL` de `level.js` décrit les six formes (`k` optionnel sur un `bommie`, absent pour la tête) et `coralRadius`. `buildObjects` de `main.js` crée une `InstancedMesh` par forme et par famille (corail ou dangereux ; `userData.cat` sert à l'affichage de l'éditeur : `editView`, `applyEditView`) et range tout ce qu'il ajoute dans `objParts`. `rebuildObjects(L)` retire seulement ces objets et les reconstruit : l'éditeur l'appelle (`afterChange` de `editor.js`) quand seuls les objets ont changé depuis la dernière reconstruction complète (`ed.baseStr`). La mini carte est reconstruite à la demande (`ensureMini`).
 
 Relief infranchissable. Une bosse `[x, z, r, h, 1]` (5e valeur optionnelle, gardée seulement si `h > 0`, sinon le format à 4 valeurs reste identique) ajoute à `hazardsOf` un cercle `{x, z, r, o: -1, b}` couvrant tout le relief : détour, repoussement, accessibilité et validation s'appliquent sans autre code. `reliefCorals(L)` (pure, déterministe, plafonnée à `RELIEF_CORALS_MAX`) fournit les têtes de corail rouges de décor, que `main.js` ajoute aux `bommie` instanciés ; elles ne font pas partie de `L.objects` et ne sont pas enregistrées. L'éditeur règle le type par la valeur `imp` du pinceau Relief et par le champ Type d'un relief sélectionné.
 

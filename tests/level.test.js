@@ -571,3 +571,27 @@ test('coraux de décor d\'un relief infranchissable : rouges, dans le disque, to
   assert.ok(L.reliefCorals(L.normalizeLevel(big)).length <= L.RELIEF_CORALS_MAX);
   assert.equal(L.RELIEF_CORALS_MAX, 600);
 });
+
+test('formes de corail : k facultatif, rayon, encombrement', async () => {
+  const { CORAL, CORAL_KINDS, coralRadius, normalizeLevel, emptyLevel, obstaclesOf } = await import('../src/level.js');
+  assert.deepEqual([...CORAL_KINDS].sort(), Object.keys(CORAL).sort());
+  assert.equal(CORAL_KINDS.length, 6);
+  assert.equal(coralRadius({ s: 2 }), 2 * CORAL.head.r, 'sans forme : une tête');
+  assert.equal(coralRadius({ s: 2, k: 'fan' }), 2 * CORAL.fan.r);
+  const L = emptyLevel('k');
+  L.objects = [{ t: 'bommie', x: 0, z: 0, s: 2, sy: 1, yaw: 0, k: 'table' }, { t: 'bommie', x: 9, z: 0, s: 2, sy: 1, yaw: 0, k: 'inconnue' }, { t: 'bommie', x: 18, z: 0, s: 2, sy: 1, yaw: 0, k: 'head' }];
+  const N = normalizeLevel(L);
+  assert.equal(N.objects[0].k, 'table'); assert.equal('k' in N.objects[1], false, 'forme inconnue ignorée'); assert.equal('k' in N.objects[2], false, 'tête : champ omis');
+  assert.equal(obstaclesOf(N)[0].r, coralRadius(N.objects[0]));
+});
+
+test('équipe de départ : champ facultatif, au moins un héros, omis quand tous sont là', async () => {
+  const { teamOf, normalizeLevel, emptyLevel } = await import('../src/level.js');
+  assert.deepEqual(teamOf(null), [true, true, true, true]);
+  assert.deepEqual(teamOf({ team: [false, false, false, false] }), [true, true, true, true], 'équipe vide refusée');
+  const L = emptyLevel('t'); L.team = [true, false, true, false];
+  assert.deepEqual(normalizeLevel(L).team, [true, false, true, false]);
+  L.team = [true, true, true, true]; assert.equal('team' in normalizeLevel(L), false);
+  L.team = [false, false, false, false]; assert.equal('team' in normalizeLevel(L), false);
+  L.team = [true, 'x', true, true]; assert.equal('team' in normalizeLevel(L), false);
+});

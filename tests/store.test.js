@@ -10,7 +10,7 @@ test('réglages par défaut sans stockage', async () => {
   delete /** @type {any} */ (globalThis).localStorage;
   const { loadOpts, loadSel, DEFAULT_OPTS } = await import(/** @type {string} */ ('../src/store.js?a'));
   assert.deepEqual(loadOpts(), DEFAULT_OPTS);
-  assert.deepEqual(loadSel().heroes, [true, true, true, true]);
+  assert.equal(loadSel().level, 'recif');
 });
 
 test('lecture, écriture et valeurs invalides', async () => {
@@ -26,7 +26,7 @@ test('lecture, écriture et valeurs invalides', async () => {
   assert.equal(o.quality, 4);
   assert.equal(o.autoQ, 2);
   const s = loadSel();
-  assert.deepEqual(s.heroes, [true, true, true, true]); // aucun héros actif : refusé
+  assert.equal('heroes' in s, false, 'l\'équipe est un réglage de la carte, plus du choix de partie');
   assert.equal(s.diff, 'normal');
   assert.equal(store.set('x', { a: 1 }), true);
   assert.deepEqual(store.get('x'), { a: 1 });

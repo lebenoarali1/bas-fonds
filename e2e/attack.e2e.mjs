@@ -34,6 +34,15 @@ test('attaque des gardes : atelier et démonstration en jeu', { timeout: 900000 
       await ev('__sea.atelier.pause(false)');
     });
 
+    await step('atelier : la proie est recrachée avec une bulle Beurk', async () => {
+      await page.click('#s-atelier .atb[data-k="requin"]'); await page.click('#s-atelier .atb[data-a="attack"]');
+      await ev('__sea.atelier.pause(true)');
+      await ev('__sea.atelier.seek(0.5)'); await settle(page, 0.3); assert.equal(await ev('__sea.viewer.beurkVisible()'), false, 'pas de bulle pendant la morsure');
+      await ev('__sea.atelier.seek(0.83)'); await settle(page, 0.3); assert.equal(await ev('__sea.viewer.beurkVisible()'), true, 'la bulle apparaît quand la proie est recrachée');
+      await ev('__sea.atelier.seek(0.9999)'); await settle(page, 0.3); assert.equal(await ev('__sea.viewer.beurkVisible()'), false, 'elle disparaît');
+      await ev('__sea.atelier.pause(false)');
+    });
+
     await step('atelier : choix de la proie et pause', async () => {
       await page.click('#s-atelier .atb[data-k="requin"]'); await page.click('#s-atelier .atb[data-a="attack"]');
       await page.click('#atPrey .atb[data-p="calamar"]');
@@ -59,7 +68,7 @@ test('attaque des gardes : atelier et démonstration en jeu', { timeout: 900000 
 
     await step('en jeu : un garde posé dévore le héros sélectionné, sans effet sur la partie', async () => {
       await page.click('.mb:has-text("Cartes et éditeur")');
-      await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
+      await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
       await page.waitForFunction('__sea.state === "play"'); await settle(page, 0.4);
       const before = await ev('({ n: __sea.ENEMIES.length, alerts: __sea.game.alerts, s: __sea.HEROES[0].g.scale.x, a: __sea.HEROES.filter((h) => h.active).length })');
       assert.equal(await ev('__sea.startEat("requin", 0)'), true);

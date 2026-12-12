@@ -89,7 +89,6 @@ export function createUI(api) {
     list.appendChild(btn('Atelier des personnages', '', () => api.atelier.open()));
     list.appendChild(btn('Options', '', () => go('options')));
     list.appendChild(btn('Commandes', '', () => go('keys')));
-    list.appendChild(btn('Crédits', '', () => go('credits')));
     list.appendChild(btn('Plein écran', '', () => api.fullscreen()));
     inn.appendChild(list);
     foot = el('div', 'foot', footTxt); inn.appendChild(foot);
@@ -99,12 +98,15 @@ export function createUI(api) {
   /* ---------- sélection */
   const sSel = screen('select', 'dim');
   const selBox = panel('Cartes et éditeur', true); sSel.appendChild(selBox);
-  const selLevels = el('div', 'cards'), selGen = el('div', 'genbox'), selSaved = el('div', 'acts'), selTools = el('div', 'acts'), selHeroes = el('div', 'cards hz'), selDiff = el('div', 'seg'), selNote = el('div', 'note'), selRecap = el('div', 'lvinfo');
+  const selLevels = el('div', 'cards'), selGen = el('div', 'genbox'), selTools = el('div', 'acts'), selNote = el('div', 'note'), selRecap = el('div', 'lvinfo');
   const pvCv = el('canvas', 'pv'); pvCv.width = pvCv.height = 180;
   const selFile = el('input'); selFile.type = 'file'; selFile.accept = '.json,application/json'; selFile.style.display = 'none';
   const selMid = el('div', 'selmid'); const selRight = el('div', 'selright'); selRight.append(selRecap, selTools); selMid.append(el('div', 'selpv', ''), selRight); selMid.firstChild.appendChild(pvCv);
-  selBox.append(el('h3', '', '1. Choisir une carte'), selLevels, selMid, selGen, el('h3', '', '2. Créer ou importer une carte'), selSaved, el('h3', '', '3. Équipe (au moins un héros)'), selHeroes, el('h3', '', '4. Difficulté'), selDiff, selNote, selFile);
-  const selActs = el('div', 'acts'); selActs.append(btn('Retour', '', () => go('menu')), btn('Lancer la mission', 'big', () => api.start()));
+  // trois rubriques : Cartes (choisir, modifier ou copier), Génération (carte tirée d'une graine), Importer et exporter
+  const selTabs = el('div', 'seg'), selIo = el('div', 'acts'), selPlay = el('div', 'acts');
+  /** @type {'maps'|'gen'|'io'} */ let selTab = 'maps';
+  selBox.append(selTabs, selLevels, selGen, selIo, selMid, selNote, selFile);
+  const selActs = el('div', 'acts'); selActs.append(btn('Retour', '', () => go('menu')), btn('Jouer cette carte', 'big', () => api.start()));
   selBox.appendChild(selActs);
   /**
    * Affiche un message dans la sélection de niveau et au bas du menu titre.
@@ -117,7 +119,7 @@ export function createUI(api) {
    * Choisit un niveau dans la sélection, enregistre le choix et le charge.
    * @param {string} id 'recif', 'grotte', 'gen' ou 'slot:identifiant'
    */
-  function changeLevel(id) { game.sel.level = id; api.saveSel(); api.levelChanged(); selNote.textContent = ''; renderSelect(); }
+  function changeLevel(id) { selTab = id === 'gen' ? 'gen' : 'maps'; game.sel.level = id; api.saveSel(); api.levelChanged(); selNote.textContent = ''; renderSelect(); }
   /**
    * Dessine l'aperçu du niveau choisi : relief, gardes colorés par espèce, objectif et départ.
    */
@@ -132,7 +134,7 @@ export function createUI(api) {
    * Affiche ou masque les réglages de la carte générée (graine, taille, densité, ennemis, zones, canyon).
    */
   function renderGen() {
-    selGen.innerHTML = ''; selGen.style.display = game.sel.level === 'gen' ? '' : 'none'; if (game.sel.level !== 'gen') return;
+    selGen.innerHTML = ''; selGen.style.display = selTab === 'gen' ? '' : 'none'; if (selTab !== 'gen') return;
     const g = genParams(game.sel.gen), upd = (patch) => { game.sel.gen = genParams({ ...game.sel.gen, ...patch }); api.saveSel(); api.levelChanged(); renderSelect(); };
     /** Construit une ligne de réglage : libellé, contrôle et valeur affichée facultative. */
     const row = (label, ctl, val) => { const r = el('div', 'r2'); r.appendChild(el('span', 'lb', label)); const w = el('div', 'gc'); w.appendChild(ctl); if (val != null) w.appendChild(el('span', 'gv', val)); r.appendChild(w); return r; };
@@ -166,8 +168,8 @@ export function createUI(api) {
     selTools.innerHTML = '';
     const slot = cur.startsWith('slot:') ? list.find((x) => 'slot:' + x.id === cur) : null;
     selTools.appendChild(btn(slot ? 'Modifier cette carte' : 'Modifier une copie', '', () => api.openEditor('copy')));
+    if (selTab === 'maps') selTools.appendChild(btn('Nouvelle carte vierge', '', () => api.openEditor('blank')));
     if (slot) {
-      selTools.appendChild(btn('Exporter', '', () => { if (!api.saved.exportOne(slot.id)) notice('Export impossible dans ce navigateur.'); }));
       const rm = btn('Supprimer', '', null); let armed = false;
       rm.addEventListener('click', () => {
         if (!armed) { armed = true; rm.textContent = 'Confirmer'; rm.classList.add('on'); setTimeout(() => { armed = false; rm.textContent = 'Supprimer'; rm.classList.remove('on'); }, 3000); return; }
@@ -175,10 +177,10 @@ export function createUI(api) {
       });
       selTools.appendChild(rm);
     }
-    selSaved.innerHTML = '';
-    const imp = btn('Importer un fichier', '', () => selFile.click());
-    const expAll = btn('Exporter toutes mes cartes', '', () => { const n = api.saved.exportAll(); notice(n ? n + ' carte(s) exportée(s) dans un seul fichier.' : 'Aucune carte enregistrée à exporter, ou export impossible dans ce navigateur.'); });
-    selSaved.append(btn('Nouvelle carte vierge', '', () => api.openEditor('blank')), imp, expAll);
+    selIo.innerHTML = '';
+    const expOne = btn('Exporter la carte choisie', '', () => { const ok = slot ? api.saved.exportOne(slot.id) : api.saved.exportCurrent(); if (!ok) notice('Export impossible dans ce navigateur.'); });
+    selIo.append(btn('Importer un fichier', '', () => selFile.click()), expOne, btn('Exporter toutes mes cartes', '', () => { const n = api.saved.exportAll(); notice(n ? n + ' carte(s) exportée(s) dans un seul fichier.' : 'Aucune carte enregistrée à exporter, ou export impossible dans ce navigateur.'); }));
+    selIo.style.display = selTab === 'io' ? '' : 'none';
   }
   selFile.addEventListener('change', async () => {
     const f = selFile.files && selFile.files[0]; selFile.value = ''; if (!f) return;
@@ -189,8 +191,14 @@ export function createUI(api) {
    */
   function renderSelect() {
     const sel = game.sel;
-    selLevels.innerHTML = '';
-    LEVELS.forEach((lv) => {
+    selTabs.innerHTML = '';
+    [['maps', 'Cartes'], ['gen', 'Génération'], ['io', 'Importer et exporter']].forEach(([k, n]) => {
+      const b = el('button', 'tb' + (selTab === k ? ' on' : ''), n); b.dataset.tab = k; b.style.minWidth = '110px';
+      b.addEventListener('click', () => { selTab = /** @type {any} */ (k); if (k === 'gen' && sel.level !== 'gen') changeLevel('gen'); else { if (k !== 'gen' && sel.level === 'gen') { changeLevel('recif'); return; } renderSelect(); } });
+      selTabs.appendChild(b);
+    });
+    selLevels.innerHTML = ''; selLevels.style.display = selTab === 'maps' ? '' : 'none';
+    LEVELS.filter((lv) => lv.id !== 'gen').forEach((lv) => {
       const b = el('button', 'lc' + (sel.level === lv.id ? ' on' : ''), '<b>' + lv.name + '</b>' + lv.desc);
       b.addEventListener('click', () => changeLevel(lv.id));
       selLevels.appendChild(b);
@@ -201,24 +209,6 @@ export function createUI(api) {
     selRecap.firstChild.textContent = c.name;
     selRecap.lastChild.textContent = c.errors ? c.errors + ' erreur(s) : ' + c.issues.find((i) => i.sev === 'error').msg : c.warns ? 'Valide, ' + c.warns + ' avertissement(s) : ' + c.issues.find((i) => i.sev === 'warn').msg : 'Niveau valide : l\'objectif est atteignable.';
     drawPreview();
-    selHeroes.innerHTML = '';
-    HEROES.forEach((h, i) => {
-      const on = !!sel.heroes[i];
-      const b = el('button', 'hc' + (on ? ' on' : ''), '<img alt="" src="' + (h.portrait || '') + '"><div class="tx"><span class="ck">' + (on ? 'Dans l\'équipe' : 'Absent') + '</span><b>' + h.name + '</b><span>' + h.role + '</span><span>Monte jusqu\'au niveau ' + h.lvMax + (h.fish ? ', sans limite de durée' : '') + '</span></div>');
-      b.style.setProperty('--c', h.css);
-      b.addEventListener('click', () => {
-        if (on && sel.heroes.filter(Boolean).length === 1) { selNote.textContent = 'Il faut au moins un héros dans l\'équipe.'; audio.play('denied'); return; }
-        sel.heroes[i] = !on; selNote.textContent = ''; api.saveSel(); renderSelect();
-      });
-      selHeroes.appendChild(b);
-    });
-    selDiff.innerHTML = '';
-    Object.entries(DIFFICULTY).forEach(([k, d]) => {
-      const b = el('button', 'tb' + (sel.diff === k ? ' on' : ''), d.label); b.style.minWidth = '110px';
-      b.addEventListener('click', () => { sel.diff = k; api.saveSel(); renderSelect(); }); selDiff.appendChild(b);
-    });
-    if (!selNote.textContent) selNote.textContent = DIFFICULTY[sel.diff].note;
-    else if (selNote.textContent.startsWith('Champs')) selNote.textContent = DIFFICULTY[sel.diff].note;
   }
 
   /* ---------- options */
@@ -312,11 +302,6 @@ export function createUI(api) {
     keysMsg = r.displaced.length ? labelOf(token) + ' retirée de : ' + r.displaced.map((id) => ACTIONS.find((a) => a.id === id).label).join(', ') + '.' : null;
     renderKeys();
   }, true);
-
-  /* ---------- crédits */
-  const sCred = screen('credits', 'dim');
-  const credBox = panel('Crédits'); sCred.appendChild(credBox);
-  credBox.append(el('p', '', 'Prototype conçu et construit avec Claude. Moteur 3D : Three.js. Formes, textures, lumières et sons sont tous générés par le code : aucun fichier image ou audio n\'est chargé.'), el('p', '', 'Inspiration de jeu : Desperados III et Shadow Tactics. Univers : sous la mer, camaraderie et panache.'), btn('Retour', '', () => go('menu')));
 
   /* ---------- pause */
   /* ---------- atelier des personnages */
@@ -505,7 +490,7 @@ export function createUI(api) {
     Object.values(scr).forEach((s) => s.classList.remove('on'));
     document.body.dataset.screen = name || '';
     if (name === 'pause') pEd.style.display = game.fromEditor ? '' : 'none';
-    if (name === 'select') { api.levelChanged(); renderSelect(); }
+    if (name === 'select') { api.levelChanged(); selTab = game.sel.level === 'gen' ? 'gen' : 'maps'; renderSelect(); }
     if (name === 'options') renderOptions();
     if (name === 'keys') renderKeys();
     if (name === 'saves') renderSaves();
@@ -529,7 +514,7 @@ export function createUI(api) {
     if (capture) return;
     if (!s) { if (game.state === 'play') api.pause(); return; }
     if (s === 'pause') api.resume();
-    else if (s === 'select' || s === 'credits') go('menu');
+    else if (s === 'select') go('menu');
     else if (s === 'options' || s === 'keys' || s === 'saves') go(backTarget());
     else if (s === 'atelier') api.atelier.close();
   }

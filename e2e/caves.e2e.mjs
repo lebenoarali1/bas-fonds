@@ -38,7 +38,7 @@ test('menu : la Grande grotte se choisit et se lance, le générateur propose la
     assert.match(await page.evaluate("document.querySelector('.scr.on .lvinfo').innerText"), /valide/i);
     assert.equal(await page.evaluate('__sea.level.terrain.cave.rooms.length >= 6'), true);
     // le générateur : forme de la carte
-    await page.click('.scr.on .lc:has-text("Carte générée")'); await page.waitForTimeout(1500);
+    await page.click('.scr.on button[data-tab="gen"]'); await page.waitForTimeout(1500);
     assert.match(await page.evaluate("document.querySelector('.scr.on .genbox').innerText"), /Forme de la carte/);
     await page.click('.scr.on .genbox button:has-text("Grotte à salles")'); await page.waitForTimeout(2500);
     assert.equal(await page.evaluate('!!(__sea.level.terrain.cave && __sea.level.terrain.cave.rooms.length >= 3)'), true);
@@ -56,7 +56,7 @@ test('grotte : les héros restent dans la grotte, vont de salle en salle par les
     await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
     await page.click('.scr.on .lc:has-text("Grande grotte")');
     await page.waitForFunction('__sea.level && __sea.level.name === "Grande grotte"', null, { timeout: 60000 });
-    await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
+    await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
     await page.waitForFunction('__sea.state === "play"', null, { timeout: 120000 });
     await page.evaluate('__sea.setSpeed(3)');
     const inside = (x, z, m) => page.evaluate(`${INSIDE}(${x}, ${z}, ${m})`);
@@ -215,7 +215,7 @@ test('grotte : entrée et sortie ouvertes sur la mer, les héros ne quittent pas
     await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
     await page.click('.scr.on .lc:has-text("Grande grotte")');
     await page.waitForFunction('__sea.level && __sea.level.name === "Grande grotte"', null, { timeout: 60000 });
-    await page.click('.scr.on .mb.big:has-text("Lancer la mission")');
+    await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
     await page.waitForFunction('__sea.state === "play"', null, { timeout: 120000 });
     await page.evaluate('__sea.setSpeed(3)');
     const info = await page.evaluate('({ M: __sea.level.terrain.cave.mouths, half: __sea.level.half, obj: __sea.level.objective, s: { x: __sea.HEROES[0].pos.x, z: __sea.HEROES[0].pos.y } })');

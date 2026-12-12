@@ -137,7 +137,7 @@ export function ambientPlan(scene, t0, t1, st, rng, o = {}) {
 
 /** Liste des sons jouables par nom, rangés par famille, pour le banc d'essai du debug. */
 export const SOUND_NAMES = {
-  interface: ['click', 'zone', 'denied', 'order', 'select', 'alert', 'climb', 'dive', 'win'],
+  interface: ['click', 'zone', 'denied', 'beurk', 'order', 'select', 'alert', 'climb', 'dive', 'win'],
   monde: ['notice-baudroie', 'notice-requin', 'notice-homard', 'notice-globe', 'notice-baleine', 'sonar', 'devour'],
   ambiance: ['bubble', 'drip', 'crackle', 'whale', 'groan', 'pluck', 'beat'],
 };
@@ -283,6 +283,13 @@ export function createEngine(c, o = {}) {
     click: ['fx', 0, (d, t) => note(d, 'sine', 1100, 900, t, 0.004, 0.04, 0.07)],
     zone: ['fx', 0.05, (d, t) => note(d, 'sine', 520, 720, t, 0.008, 0.09, 0.09)],
     denied: ['fx', 0, (d, t) => note(d, 'triangle', 190, 150, t, 0.008, 0.12, 0.12)],
+    // « beurk » : un grognement de dégoût qui chute en tremblant, plus un glouglou de bave
+    beurk: ['fx', 0.25, (d, t) => {
+      const m = c.createOscillator(), mg = c.createGain(), os = note(d, 'sawtooth', 210, 80, t, 0.02, 0.5, 0.16);
+      m.frequency.value = 23; mg.gain.value = 18; m.connect(mg); mg.connect(os.frequency); m.start(t); m.stop(t + 0.6);
+      note(d, 'square', 140, 70, t + 0.05, 0.02, 0.4, 0.05); puff(d, t, 0.03, 0.45, 0.22, 900, 260, 1.2, 'lowpass');
+      for (let i = 0; i < 3; i++) note(d, 'sine', 320 + i * 60, 140 + i * 30, t + 0.32 + i * 0.07, 0.005, 0.07, 0.09);
+    }],
     order: ['fx', 0.06, (d, t) => { note(d, 'sine', 660, 990, t, 0.005, 0.07, 0.06); note(d, 'sine', 1320, 1320, t + 0.03, 0.004, 0.05, 0.03); }],
     select: ['fx', 0.05, (d, t) => { note(d, 'sine', 880, 880, t, 0.004, 0.05, 0.05); note(d, 'sine', 1320, 1320, t + 0.04, 0.004, 0.06, 0.03); }],
     alert: ['fx', 0.12, (d, t) => { note(d, 'triangle', 880, 880, t, 0.01, 0.13, 0.2); note(d, 'triangle', 660, 660, t + 0.14, 0.01, 0.18, 0.2); note(d, 'sine', 70, 45, t, 0.01, 0.25, 0.25); }],

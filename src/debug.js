@@ -82,6 +82,13 @@ export function createDebug(A) {
   mkOpt('Mode attaque (un héros repéré est dévoré)', () => game.attack, (v) => A.setOpt('attack', v));
   mkOpt('Son coupé', () => A.opts.muted, (v) => A.setOpt('muted', v));
   mkOpt('Gardes figés', () => game.freeze, (v) => { game.freeze = v; });
+  const diffL = el('span', '', 'Difficulté : ' + DIFFICULTY[game.diff].label + ' (' + DIFFICULTY[game.diff].note.toLowerCase() + ')'), diffRow = el('div', 'g');
+  Object.keys(DIFFICULTY).forEach((k) => {
+    const b = el('button', 'sb', DIFFICULTY[k].label); b.dataset.diff = k; b.classList.toggle('on', game.diff === k);
+    b.addEventListener('click', () => { A.setDifficulty(k); diffRow.querySelectorAll('button').forEach((x) => x.classList.toggle('on', /** @type {HTMLElement} */ (x).dataset.diff === k)); diffL.textContent = 'Difficulté : ' + DIFFICULTY[k].label + ' (' + DIFFICULTY[k].note.toLowerCase() + ')'; A.toast('Difficulté : ' + DIFFICULTY[k].label, true); });
+    diffRow.appendChild(b);
+  });
+  optBox.append(diffL, diffRow);
   const causL = el('span', '', 'Reflets des vagues ' + Math.round(A.opts.caus * 100) + ' %'), caus = el('input'); caus.type = 'range'; caus.min = '0'; caus.max = '100'; caus.value = String(Math.round(A.opts.caus * 100)); caus.title = 'Opacité des reflets d\'eau sur le sol';
   caus.addEventListener('input', () => { causL.textContent = 'Reflets des vagues ' + caus.value + ' %'; A.setOpt('caus', +caus.value / 100); });
   optBox.append(causL, caus); sec('Options', optBox);
@@ -169,6 +176,7 @@ export function createDebug(A) {
   function update(force) {
     if (!open) return; const now = performance.now(); if (!force && now - lastUp < 250) return; lastUp = now;
     const i = A.info(), q = A.QUAL[A.qi()];
+    diffRow.querySelectorAll('button').forEach((x) => x.classList.toggle('on', /** @type {HTMLElement} */ (x).dataset.diff === game.diff)); diffL.textContent = 'Difficulté : ' + DIFFICULTY[game.diff].label + ' (' + DIFFICULTY[game.diff].note.toLowerCase() + ')';
     perfEl.textContent = ['Images par seconde : ' + Math.round(i.fps) + ' (' + f1(i.ms) + ' ms)', 'Triangles : ' + Math.round(i.triangles / 1000) + ' k · appels : ' + i.calls, 'Qualité : ' + q.name + ' · ' + i.w + 'x' + i.h + ' · densité ' + i.pr.toFixed(1), 'GPU : ' + i.gpu].join('\n');
     const cones = ENEMIES.filter((e) => e.fan).length, sph = ENEMIES.filter((e) => e.zone).length, son = ENEMIES.filter((e) => e.kind === 'meduse').length, posed = ENEMIES.filter((e) => e.spawned).length;
     simEl.textContent = ['État : ' + game.state + (game.screen ? ' (' + game.screen + ')' : '') + ' · vitesse ' + A.speedIdx(), 'Temps de jeu : ' + f1(game.time) + ' s · alertes : ' + game.alerts, 'Difficulté : ' + game.diff + ' · vision x' + game.vision,

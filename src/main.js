@@ -26,7 +26,7 @@ import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, hazardsOf, reliefCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, hazardsOf, reliefCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
 import { SAVE_VERSION, QUICK, listSaves, getSave, putSave, deleteSave, latestSave } from './saves.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
@@ -41,7 +41,8 @@ import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
 import { SPECIES, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
-import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, MAKERS, styleCreature } from './creatures.js';
+import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
+import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits, isEnemy, defaultEnemy } from './chars.js';
 
 let R = mulberry32(20261205);
@@ -238,6 +239,8 @@ function resetTerrain() {
 
 /* ------------------------------------------------------------ décor instancié */
 const qualityMeshes = [], lodDecor = [], worldObjs = [];
+/** Parties du monde que construit buildObjects (piliers, coraux, arches, zones dangereuses) : de quoi les refaire seules. */
+const objParts = [];
 const CELL = 55;
 const ONCE = {};
 /**
@@ -286,8 +289,11 @@ function inst(geo, mat, base, fn, o = {}) {
 const obstacles = [];
 /** Zones de corail dangereux du niveau : disques où aucun héros n'entre, à aucune altitude (voir hazardsOf). */
 const hazards = [];
+/** Marge de sécurité que prennent les ordres des héros autour d'une zone dangereuse : plus que la portée de l'embuscade, car le trajet coupe les angles. */
+const HAZ_MARGIN = AMBUSH.reach + 1;
 /** Matériaux partagés par les anneaux des zones dangereuses, pulsés à chaque image. */
-const hazMats = { ring: new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), fill: new THREE.MeshBasicMaterial({ color: 0xff2a20, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) };
+// zone des plantes-poissons : un sol vaseux et sombre (mélange normal qui assombrit) et un anneau rouge terni, bien moins vif que le corail ordinaire
+const hazMats = { ring: new THREE.MeshBasicMaterial({ color: 0x9a3340, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), fill: new THREE.MeshBasicMaterial({ color: 0x1a0c14, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }) };
 
 // géométries communes à tous les niveaux (créées une seule fois)
 const rockLod = [2, 3, 5].map((d, i) => jitterGeo(new THREE.IcosahedronGeometry(1, d), [0.42, 0.4, 0.38][i]));
@@ -498,56 +504,98 @@ function buildDecor() {
  * @param {{x:number,z:number,r:number}} z zone (centre et rayon, en mètres)
  * @returns {THREE.Group} groupe ajouté à la scène
  */
-function hazardZone(z) {
+function hazardZone(z, all = [], self = 0) {
   const grp = new THREE.Group(), seg = 72, rings = Math.max(3, Math.round(z.r / 2.5));
   /** Disque ou anneau dont chaque sommet est posé sur le relief : de r0 à r1, en n anneaux. */
-  const skin = (r0, r1, n) => {
+  const skin = (r0, r1, n, ring) => {
     const pos = [], idx = [];
+    // zones qui se recouvrent : le sol sombre n'est dessiné qu'une fois et l'anneau suit le contour de l'ensemble (pas de trait au milieu)
+    const inside = (x, zz) => all.some((o, j) => o !== z && (ring || j < self) && Math.hypot(x - o.x, zz - o.z) < o.r - (ring ? 0.3 : 0));
     for (let k = 0; k <= n; k++) for (let i = 0; i < seg; i++) { const a = i / seg * TAU, r = r0 + (r1 - r0) * k / n, x = z.x + Math.cos(a) * r, zz = z.z + Math.sin(a) * r; pos.push(x, H(x, zz) + 0.22, zz); }
-    for (let k = 0; k < n; k++) for (let i = 0; i < seg; i++) { const a = k * seg + i, b = k * seg + (i + 1) % seg, c = (k + 1) * seg + i, d = (k + 1) * seg + (i + 1) % seg; idx.push(a, c, b, b, c, d); }
+    for (let k = 0; k < n; k++) for (let i = 0; i < seg; i++) { const a = k * seg + i, b = k * seg + (i + 1) % seg, c = (k + 1) * seg + i, d = (k + 1) * seg + (i + 1) % seg; { const cx = (pos[a * 3] + pos[b * 3] + pos[c * 3] + pos[d * 3]) / 4, cz = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2] + pos[d * 3 + 2]) / 4; if (!inside(cx, cz)) idx.push(a, c, b, b, c, d); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
   };
-  const fill = new THREE.Mesh(skin(0.01, z.r, rings), hazMats.fill), edge = new THREE.Mesh(skin(Math.max(0.1, z.r - 0.5), z.r, 1), hazMats.ring);
+  const fill = new THREE.Mesh(skin(0.01, z.r, rings), hazMats.fill), edge = new THREE.Mesh(skin(Math.max(0.1, z.r - 0.5), z.r, 1, true), hazMats.ring);
   fill.renderOrder = edge.renderOrder = 4; fill.frustumCulled = edge.frustumCulled = false; grp.add(fill, edge); scene.add(grp); return grp;
 }
+/**
+ * Rendu des formes de corail posées à la main : géométrie à trois niveaux de détail, matériau, placement d'une instance et couleur.
+ * Les matériaux et les formes sont partagés avec le décor d'ambiance (même clé dans `once`).
+ * @type {Record<string, {geo: () => THREE.BufferGeometry[], mat: () => THREE.Material, place: (d: THREE.Object3D, x: number, z: number, s: number, sy: number, yaw: number) => void, color: (i: number, c: THREE.Color, x: number, z: number) => void}>}
+ */
+const CORAL_RENDER = {
+  head: {
+    geo: () => once('gBommie', () => lod3(bommieGeo)), mat: () => once('mBommie', () => env(0xffffff, 'pore', 0.5, 0.85, 0.2, { emissive: 0x2a1020 })),
+    place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) + s * 0.35, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s * sy, s); },
+    color: (i, c, x, z) => c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.06, 0.5, 0.4 + hv(x, z, 4) * 0.14, THREE.SRGBColorSpace),
+  },
+  branch: {
+    geo: () => once('gBranch', () => lod3(branchCoralGeo)), mat: () => once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x3a1230 })),
+    place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.1, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 0.8, s * 0.8 * sy, s * 0.8); },
+    color: (i, c, x, z) => c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.05, 0.6, 0.44 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
+  },
+  table: {
+    geo: () => once('gTable', () => lod3(tableCoralGeo)), mat: () => once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x1a2a00 })),
+    place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.1, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 0.7, s * 0.7 * sy, s * 0.7); },
+    color: (i, c, x, z) => c.setHSL([0.52, 0.13, 0.07, 0.9][i % 4] + (hv(x, z, 3) - 0.5) * 0.04, 0.5, 0.42 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
+  },
+  brain: {
+    geo: () => rockLod, mat: () => once('mBrain', () => env(0xffffff, 'pore', 0.8, 0.8, 0.18, { emissive: 0x2a2a00 })),
+    place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) + s * 0.1, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 1.05, s * 0.65 * sy, s * 1.05); },
+    color: (i, c, x, z) => c.setHSL([0.14, 0.2, 0.04][i % 3] + (hv(x, z, 3) - 0.5) * 0.03, 0.55, 0.4 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
+  },
+  fan: {
+    geo: () => once('gFan', () => lod3(fanCoralGeo)), mat: () => once('mFan', () => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: TX.fanA, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x2a0a20 }); smoothMats.push(m); return m; }),
+    place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.15, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 0.9, s * 0.9 * sy, s * 0.9); },
+    color: (i, c, x, z) => c.setHSL([0.78, 0.02, 0.1, 0.92][i % 4] + (hv(x, z, 3) - 0.5) * 0.04, 0.6, 0.45 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
+  },
+  tube: {
+    geo: () => once('gTube', () => lod3(tubeGeo)), mat: () => once('mTube', () => env(0xffffff, 'spot', 1.6, 0.7, 0.04, { emissive: 0x143a7a, side: THREE.DoubleSide })),
+    place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.05, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 1.1, s * 1.1 * sy, s * 1.1); },
+    color: (i, c, x, z) => c.setHSL(0.52 + hv(x, z, 3) * 0.2, 0.8, 0.5 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
+  },
+};
 /**
  * Construit les objets posés du niveau (piliers, têtes de corail, arches) et remplit la liste des obstacles utilisée par les règles.
 
  * @param {any} L niveau au format de level.js
  */
 function buildObjects(L) {
+  objParts.length = 0;
   obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o));
-  hazards.length = 0; hazardsOf(L).forEach((o) => hazards.push(o)); hazards.forEach((z) => worldObjs.push(hazardZone(z)));
+  hazards.length = 0; hazardsOf(L).forEach((o) => hazards.push(o)); hazards.forEach((z, zi) => { const hz = hazardZone(z, hazards, zi); hz.userData.cat = 'hazard'; worldObjs.push(hz); objParts.push(hz); });
   const d = new THREE.Object3D(), c = new THREE.Color();
   const P = L.objects.filter((b) => b.t === 'pillar');
   if (P.length) {
     const m = new THREE.InstancedMesh(pilLod[0], once('mPil', () => env(0xffffff, 'rock', 0.4, 0.95, 0.14)), P.length);
     P.forEach(({ x, z, r, h, yaw }, i) => {
       d.position.set(x, H(x, z) + h / 2 - 0.4, z); d.scale.set(r, h, r); d.rotation.set(0, yaw, 0); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
-      c.setHSL(0.56 + (hv(x, z, 1) - 0.5) * 0.04, 0.1, 0.38 + hv(x, z, 2) * 0.12); m.setColorAt(i, c); aoSpots.push({ x, z, r: r * 1.1, core: true });
+      c.setHSL(0.56 + (hv(x, z, 1) - 0.5) * 0.04, 0.1, 0.38 + hv(x, z, 2) * 0.12); m.setColorAt(i, c); aoSpots.push({ x, z, r: r * 1.1, core: true, obj: true });
     });
-    m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, pilLod]); worldObjs.push(m);
+    m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'pillar'; scene.add(m); lodDecor.push([m, pilLod]); worldObjs.push(m); objParts.push(m);
   }
-  const B = L.objects.filter((b) => b.t === 'bommie').concat(reliefCorals(L));
-  if (B.length) {
-    const bg = once('gBommie', () => lod3(bommieGeo)), m = new THREE.InstancedMesh(bg[0], once('mBommie', () => env(0xffffff, 'pore', 0.5, 0.85, 0.2, { emissive: 0x2a1020 })), B.length);
+  // coraux : une série d'instances par forme (tête, branchu, table, cerveau, éventail, orgue), les dangereux à part pour pouvoir les masquer ; ceux d'un relief infranchissable sont des têtes dangereuses
+  const BK = {};
+  L.objects.filter((o) => o.t === 'bommie').concat(reliefCorals(L)).forEach((o) => { const key = (o.k || 'head') + (o.hz > 0 ? ':h' : ''); (BK[key] = BK[key] || []).push(o); });
+  Object.keys(BK).forEach((key) => {
+    const kind = key.split(':')[0], B = BK[key], cr = CORAL_RENDER[kind], bg = cr.geo(), m = new THREE.InstancedMesh(bg[0], cr.mat(), B.length);
     B.forEach(({ x, z, s, sy, yaw, hz }, i) => {
-      d.position.set(x, H(x, z) + s * 0.35, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s * sy, s); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
-      if (hz > 0) c.setHSL(0.995 + (hv(x, z, 3) - 0.5) * 0.02, 0.88, 0.45 + hv(x, z, 4) * 0.08, THREE.SRGBColorSpace);
-      else c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.06, 0.5, 0.4 + hv(x, z, 4) * 0.14, THREE.SRGBColorSpace);
-      m.setColorAt(i, c); aoSpots.push({ x, z, r: s * 1.4, core: true });
+      cr.place(d, x, z, s, sy, yaw); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      if (hz > 0) c.setHSL(0.96 + (hv(x, z, 3) - 0.5) * 0.04, 0.34, 0.26 + hv(x, z, 4) * 0.07, THREE.SRGBColorSpace);
+      else cr.color(i, c, x, z);
+      m.setColorAt(i, c); aoSpots.push({ x, z, r: s * CORAL[kind].r * 1.3, core: true, obj: true });
     });
-    m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, bg]); worldObjs.push(m);
-  }
+    m.castShadow = kind !== 'fan'; m.receiveShadow = true; m.userData.cat = key.endsWith(':h') ? 'hazard' : 'coral'; scene.add(m); lodDecor.push([m, bg]); worldObjs.push(m); objParts.push(m);
+  });
   const A = L.objects.filter((b) => b.t === 'arch');
   if (A.length) {
     const ag = once('gArch', () => lod3(archGeoF)), m = new THREE.InstancedMesh(ag[0], once('mArch', () => env(0xffffff, 'pore', 0.45, 0.85, 0.2, { emissive: 0x2a1020 })), A.length);
     A.forEach(({ x, z, s, yaw }, i) => {
       d.position.set(x, H(x, z) - 0.4, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s, s); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
       c.setHSL(REEFHUE[(i + 2) % 6], 0.42, 0.5, THREE.SRGBColorSpace); m.setColorAt(i, c);
-      [-1, 1].forEach((k) => aoSpots.push({ x: x + k * 3.6 * s * Math.cos(yaw), z: z - k * 3.6 * s * Math.sin(yaw), r: 1.8 * s, core: true }));
+      [-1, 1].forEach((k) => aoSpots.push({ x: x + k * 3.6 * s * Math.cos(yaw), z: z - k * 3.6 * s * Math.sin(yaw), r: 1.8 * s, core: true, obj: true }));
     });
-    m.castShadow = true; m.receiveShadow = true; scene.add(m); lodDecor.push([m, ag]); worldObjs.push(m);
+    m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'arch'; scene.add(m); lodDecor.push([m, ag]); worldObjs.push(m); objParts.push(m);
   }
 }
 
@@ -1230,8 +1278,8 @@ let lastTap = null;
  */
 function orderMove(i, x, z, run) {
   if (!HEROES[i] || HEROES[i].dead) return;
-  [x, z] = outOfHazards(hazards, x, z, 0.6);
-  const h = HEROES[i], wp = detour([[h.pos.x, h.pos.y], ...WALK.route(h.pos.x, h.pos.y, x, z)], hazards, 0.5).slice(1); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
+  [x, z] = outOfHazards(hazards, x, z, HAZ_MARGIN);
+  const h = HEROES[i], wp = detour([[h.pos.x, h.pos.y], ...WALK.route(h.pos.x, h.pos.y, x, z)], hazards, HAZ_MARGIN).slice(1); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
   h.mkM.color.set(run ? 0xfff2a8 : h.css); h.mk2.visible = !!run;
   h.mk.position.set(x, H(x, z) + 0.16, z); h.mk.visible = true;
   ripple.position.set(x, H(x, z) + 0.15, z); rippleT = 0; ripple.material.color.set(run ? 0xfff2a8 : h.css);
@@ -1464,7 +1512,7 @@ async function exportPlan(L) {
   try {
     const side = 1024, { w, h } = planSize(side), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const g = cv.getContext('2d'); if (!g) return false;
-    drawPlan(g, side, normalizeLevel(L), miniBase, MW);
+    drawPlan(g, side, normalizeLevel(L), ensureMini(), MW);
     const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
     return blob ? download('plan-' + slug(L.name) + '.png', blob) : false;
   } catch (e) { return false; }
@@ -1481,6 +1529,9 @@ function blankLevel() {
 const editor = createEditor({
   scene, canvas, camS, getH: () => H, getLevel: () => LV, game,
   ground: (cx, cy) => { const r = canvas.getBoundingClientRect(); v2.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); rc.setFromCamera(v2, cam); const hit = pickGround(rc.ray); return hit ? { x: hit.x, z: hit.z } : null; },
+  setView: (v) => { Object.assign(editView, v); applyEditView(); },
+  quality: () => qi, qualityNames: () => QUAL.map((q) => q.name), setQuality: (i) => { opts.quality = i; store.set('opts', opts); setQ(i); },
+  rebuildObjects: (L) => { rebuildObjects(L); loadedKey = 'editor'; },
   rebuild: (L, o = {}) => { loadLevel(L, { keepCam: !!o.keepCam }); loadedKey = 'editor'; if (!o.keepCam && game.state === 'edit') { camS.dist = 88; camS.pitch = 1.05; } },
   pan: (f, r) => { const k = camS.dist * 0.035, fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw); camS.tx = clamp(camS.tx + (fx * f + rx * r) * k, -PAN, PAN); camS.tz = clamp(camS.tz + (fz * f + rz * r) * k, -PAN, PAN); camGoto = null; },
   rotate: (d) => { camS.yawT += d * Math.PI / 2; }, zoom: (f) => zoomBy(f), focus: (x, z) => { camGoto = { x, z }; },
@@ -1531,7 +1582,7 @@ function backToEditor() {
 
 /* ------------------------------------------------------------ interface */
 /** Atelier des personnages : visionneuse sur fond noir (viewer.js). */
-const viewer = createViewer({ renderer, refreshLod: () => { curLod = -1; applyLod(QUAL[qi].lod); }, styleOf: (k) => charsOf(k) });
+const viewer = createViewer({ onBeurk: () => audio.play('beurk'), renderer, refreshLod: () => { curLod = -1; applyLod(QUAL[qi].lod); }, styleOf: (k) => charsOf(k) });
 let atelierPrevQ = -1;
 /** Actions de l'atelier appelées par l'interface (ui.js). */
 const atelier = {
@@ -1566,8 +1617,8 @@ const ui = createUI({
   nq: () => NQ, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
   saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k),
-  levelChanged: () => { ensureLevel(); }, previewCanvas: () => miniBase, levelGeom: () => levelGeom(),
-  saved: { list: () => listLevels(), remove: (id) => deleteLevel(id), importText: (t) => importLevelText(t), exportOne: (id) => exportSaved(id), exportAll: () => exportSavedAll() },
+  levelChanged: () => { ensureLevel(); }, previewCanvas: () => ensureMini(), levelGeom: () => levelGeom(),
+  saved: { list: () => listLevels(), remove: (id) => deleteLevel(id), importText: (t) => importLevelText(t), exportOne: (id) => exportSaved(id), exportCurrent: () => download('niveau-' + slug(LV.name) + '.json', JSON.stringify(LV, null, 1)), exportAll: () => exportSavedAll() },
   openEditor: (m) => openEditor(m), backToEditor: () => backToEditor(),
   saves: { list: () => listSaves(), latest: () => latestSave(), save: (id) => saveGame(id), load: (id) => loadGame(id), remove: (id) => deleteSave(id), canSave: () => !takeSnapshot().error, why: () => takeSnapshot().error || '' },
 });
@@ -1589,10 +1640,18 @@ $('#dbgBtn').addEventListener('click', () => dbg.toggle());
 // mini-carte
 const mini = /** @type {HTMLCanvasElement} */ ($('#mini')), MS = 160; mini.width = mini.height = MS; const mctx = mini.getContext('2d');
 const miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = MS;
+/** Vrai quand le fond de la mini carte ne correspond plus au niveau chargé : il est refait au premier besoin (mini carte, aperçu, export), pas à chaque modification de l'éditeur. */
+let miniDirty = true;
+/**
+ * Refait le fond de la mini carte s'il est périmé.
+ * @returns {HTMLCanvasElement} le fond à jour
+ */
+function ensureMini() { if (miniDirty) buildMiniBase(); return miniBase; }
 /**
  * Dessine le fond de la mini carte : couleurs du relief vu de dessus. Refait à chaque niveau chargé.
  */
 function buildMiniBase() {
+  miniDirty = false;
   const g = miniBase.getContext('2d'), im = g.createImageData(MS, MS), c = new THREE.Color();
   for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
     const x = ((i + 0.5) / MS * 2 - 1) * MW, z = ((j + 0.5) / MS * 2 - 1) * MW, h = H(x, z), sl = Math.hypot(H(x + 1, z) - H(x - 1, z), H(x, z + 1) - H(x, z - 1)) / 2;
@@ -1613,7 +1672,7 @@ const P = (x, z) => [(x / MW * 0.5 + 0.5) * MS, (z / MW * 0.5 + 0.5) * MS];
  * Redessine la mini carte : fond, héros, gardes, sonars, épave, cadre de la vue. Appelée toutes les quatre images.
  */
 function drawMini() {
-  mctx.drawImage(miniBase, 0, 0);
+  ensureMini(); mctx.drawImage(miniBase, 0, 0);
   const tn = Math.tan(cam.fov * Math.PI / 360), hw = camS.dist * tn * cam.aspect, hd = camS.dist * tn / Math.sin(camS.pitch), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw), fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw);
   mctx.strokeStyle = 'rgba(255,255,255,0.9)'; mctx.lineWidth = 1.5; mctx.beginPath();
   [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => { const [px, py] = P(camS.tx + rx * hw * a * 0.9 + fx * hd * b * 0.9, camS.tz + rz * hw * a * 0.9 + fz * hd * b * 0.9); if (k) mctx.lineTo(px, py); else mctx.moveTo(px, py); });
@@ -1697,7 +1756,7 @@ const isLive = () => game.state === 'play' && !bench.on;
  * @param {string|null} screen écran d'interface à afficher
  */
 function setState(st, screen) {
-  const prev = game.state; game.state = st; game.screen = screen ?? null; panRelease();
+  const prev = game.state; game.state = st; applyEditView(); game.screen = screen ?? null; panRelease();
   document.body.dataset.state = st; editor.active(st === 'edit'); audio.setMusic(st !== 'edit' && st !== 'atelier');
   if (st === 'menu' && prev !== 'menu') enterMenuCam();
   applyViewOffset(); cam.updateProjectionMatrix();
@@ -1722,12 +1781,17 @@ function applyDifficulty(name) {
   });
 }
 /**
+ * Change la difficulté en cours de partie (panneau Debug) : portées des gardes recalculées, choix mémorisé pour les prochaines parties.
+ * @param {string} name 'facile', 'normal' ou 'difficile'
+ */
+function setDifficulty(name) { if (!DIFFICULTY[name]) return; game.diff = game.sel.diff = name; store.set('sel', game.sel); applyDifficulty(name); }
+/**
  * Remet la mission à zéro : héros au départ, minuteurs, compteurs, alertes, caméra.
  * @param {boolean} [keepCam] vrai pour ne pas toucher à la caméra
  */
 function resetMission(keepCam) {
   HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.atk = null; });
-  ATTACKS.length = 0; ENEMIES.forEach((e) => { e.atk = null; e.dy = 0; }); game.defT = 0;
+  ATTACKS.length = 0; clearAmbushes(); NPCS.forEach((n) => { n.eaten = false; n.amb = null; }); ENEMIES.forEach((e) => { e.atk = null; e.dy = 0; }); game.defT = 0;
   removeSpawned();
   ENEMIES.forEach((e) => {
     e.alert = 0; e.fs = undefined; if (e.kind === 'meduse') return;
@@ -1747,7 +1811,7 @@ function startMission() {
   const rep = validateLevel(LV);
   if (!rep.ok) { ui.notice('Ce niveau a ' + rep.errors + ' erreur' + (rep.errors > 1 ? 's' : '') + ' : ' + rep.issues.find((i) => i.sev === 'error').msg + (game.fromEditor ? '' : ' Ouvrez-le dans l\'éditeur pour le corriger.')); audio.play('denied'); return false; }
   const sel = game.sel; game.diff = sel.diff; applyDifficulty(sel.diff);
-  HEROES.forEach((h, i) => { h.active = !!sel.heroes[i]; });
+  const team = teamOf(LV); HEROES.forEach((h, i) => { h.active = !!team[i]; });
   if (!HEROES.some((h) => h.active)) HEROES[0].active = true;
   resetMission(); setSpeed(1); setState('play', null); showHint(); audio.unlock(); return true;
 }
@@ -1835,7 +1899,7 @@ function loadGame(id) {
   if (lv.kind === 'custom') { loadLevel(normalizeLevel(lv.data)); loadedKey = 'save'; }
   else { if (lv.kind === 'builtin') sel.level = lv.key; else { sel.level = 'gen'; sel.gen = { ...lv.gen }; } ensureLevel(); }
   game.fromEditor = false; game.diff = sel.diff = s.diff; applyDifficulty(s.diff);
-  HEROES.forEach((h, i) => { h.active = !!(s.heroes[i] && s.heroes[i].a); sel.heroes[i] = h.active; });
+  HEROES.forEach((h, i) => { h.active = !!(s.heroes[i] && s.heroes[i].a); });
   resetMission(true);
   let skipped = 0;
   HEROES.forEach((h, i) => {
@@ -2093,7 +2157,67 @@ function stepAttacks(dt) {
     if (p >= 1) endAttack(a);
   });
   const team = HEROES.filter((h) => h.active);
-  if (game.state === 'play' && !game.ended && !ATTACKS.length && team.length && team.every((h) => h.dead)) { game.defT = (game.defT || 0) + dt; if (game.defT > 1.8) defeat(); } else game.defT = 0;
+  if (game.state === 'play' && !game.ended && !ATTACKS.length && !AMBUSHES.length && team.length && team.every((h) => h.dead)) { game.defT = (game.defT || 0) + dt; if (game.defT > 1.8) defeat(); } else game.defT = 0;
+}
+/* ------------------------------------------------------------ embuscades des coraux dangereux */
+/**
+ * Embuscades en cours : une plante-poisson qui a jailli, sa proie (un héros ou un PNJ) et son chronomètre.
+ * @type {{z:any,c:any,hero:any,npc:any,t:number,spot:{x:number,z:number,yaw:number},stage:THREE.Vector3,scale0:number,sfx:boolean}[]}
+ */
+const AMBUSHES = [];
+/**
+ * Libère toutes les plantes-poissons sorties du sol (nouveau niveau, nouvelle partie) et rend leurs proies à l'état normal.
+ */
+function clearAmbushes() {
+  AMBUSHES.splice(0).forEach((a) => { scene.remove(a.c.g); dropCreature(a.c); if (a.hero) a.hero.atk = null; });
+  hazards.forEach((z) => { z.cool = 0; });
+}
+/**
+ * Déclenche l'embuscade d'une zone sur une proie : la plante-poisson surgit entre la proie et le centre de la zone et la proie est perdue (héros mort dès le début, PNJ figé).
+ * @param {any} z zone dangereuse
+ * @param {{x:number,z:number,hero?:any,npc?:any}} prey proie visée
+ */
+function startAmbush(z, prey) {
+  const spot = ambushSpot(z, prey), c = buildCreature(makeLurker), v = prey.hero || prey.npc;
+  c.g.position.set(spot.x, H(spot.x, spot.z) - 6.5, spot.z); c.g.rotation.y = spot.yaw; c.g.visible = false; scene.add(c.g); castTree(c.g, true);
+  const a = { z, c, hero: prey.hero || null, npc: prey.npc || null, t: 0, spot, stage: new THREE.Vector3(prey.x, v.g.position.y, prey.z), scale0: v.g.scale.x, sfx: false };
+  AMBUSHES.push(a); z.busy = true;
+  if (prey.hero) {
+    const h = prey.hero; h.atk = { t: 0 }; h.dead = true; h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false;
+    if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => x.active && !x.dead); if (n >= 0) select(n); }
+    ui.log(h.name + ' est dévoré par une plante-poisson', 'alert');
+  } else { prey.npc.amb = a; if (prey.npc.shadow) prey.npc.shadow.visible = false; }
+}
+/**
+ * Fait avancer les embuscades : cherche une proie à portée du bord de chaque zone au repos, puis anime la plante-poisson (sortie du sol, morsure, retour sous le sol).
+ * Les héros comme les PNJ sont des proies ; une zone qui vient d'attaquer se repose AMBUSH.rest secondes.
+ * @param {number} dt temps de jeu écoulé, en secondes
+ */
+function stepAmbush(dt) {
+  if (game.state !== 'play' || !hazards.length) return;
+  hazards.forEach((z) => {
+    if (z.busy) return; z.cool = Math.max(0, (z.cool || 0) - dt); if (z.cool > 0) return;
+    /** @type {{x:number,z:number,hero?:any,npc?:any}[]} */ const preys = [];
+    HEROES.forEach((h) => { if (h.active && !h.dead && !h.atk) preys.push({ x: h.pos.x, z: h.pos.y, hero: h }); });
+    NPCS.forEach((n) => { if (n.g.visible && !n.eaten && !n.amb) preys.push({ x: n.x, z: n.z, npc: n }); });
+    const i = ambushTarget(z, preys); if (i >= 0) startAmbush(z, preys[i]);
+  });
+  AMBUSHES.slice().forEach((a) => {
+    a.t += dt; const ph = ambushPhase(a.t), c = a.c, v = a.hero || a.npc;
+    c.g.visible = ph.up > 0.02; c.g.position.y = H(a.spot.x, a.spot.z) - (1 - ph.up) * 6.5;
+    c.update(T, 0.35 + ph.up * 0.5, false, attackPose(ph.p));
+    if (ph.p > 0) {
+      if (!a.sfx && ph.p > 0.3) { a.sfx = true; sfxAt('devour', a.stage.x, a.stage.z); }
+      c.g.updateMatrixWorld(true); c.mouth.getWorldPosition(tmpV);
+      placeVictim(v.g, a.stage, tmpV, ph.p, T, a.hero ? a.hero.yaw : v.yaw, a.scale0);
+      if (a.npc) v.g.scale.setScalar(a.scale0 * (1 - smooth(0.82, 1, ph.p)));
+      if (a.hero) { a.hero.shadow.visible = true; a.hero.drop.visible = false; }
+    }
+    if (ph.done) {
+      AMBUSHES.splice(AMBUSHES.indexOf(a), 1); scene.remove(c.g); dropCreature(c); a.z.busy = false; a.z.cool = AMBUSH.rest;
+      if (a.hero) a.hero.atk = null; else { a.npc.eaten = true; a.npc.amb = null; a.npc.g.scale.setScalar(a.scale0); }
+    }
+  });
 }
 /**
  * Termine la mission par une défaite : tous les héros de l'équipe sont morts.
@@ -2112,6 +2236,25 @@ function defeat() {
 function disposeTree(o) {
   o.traverse((n) => { const x = /** @type {any} */ (n); if (x.isInstancedMesh) { x.dispose(); } else if (x.geometry) x.geometry.dispose(); });
 }
+/** Ce que l'éditeur montre du monde : héros, PNJ, gardes, et chaque famille d'objets. Sans effet hors de l'éditeur. */
+const editView = { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true };
+/**
+ * Applique l'affichage choisi dans l'éditeur aux objets (les héros, les PNJ et les gardes suivent à chaque image).
+ */
+function applyEditView() { const ed = game.state === 'edit'; objParts.forEach((o) => { o.visible = !ed || editView[o.userData.cat] !== false; }); }
+let aoTimer = 0;
+/**
+ * Reconstruit seulement les objets (piliers, coraux, arches, zones dangereuses) d'un niveau déjà chargé, sans toucher au relief, aux gardes ni aux PNJ.
+ * Sert à l'éditeur : poser ou retirer un corail ne doit pas relancer tout le monde. L'ombrage au sol sous les objets est refait un instant après la dernière modification.
+ * @param {any} L niveau dont seuls les objets ont changé depuis le dernier chargement
+ */
+function rebuildObjects(L) {
+  LV = L;
+  objParts.forEach((o) => { scene.remove(o); disposeTree(o); const i = worldObjs.indexOf(o); if (i >= 0) worldObjs.splice(i, 1); const j = lodDecor.findIndex((e) => e[0] === o); if (j >= 0) lodDecor.splice(j, 1); });
+  for (let i = aoSpots.length - 1; i >= 0; i--) if (aoSpots[i].obj) aoSpots.splice(i, 1);
+  buildObjects(L); applyEditView(); curLod = -1; noDepth = null; miniDirty = true;
+  clearTimeout(aoTimer); aoTimer = window.setTimeout(() => { resetTerrain(); setTerrain(QUAL[qi].terr); }, 500);
+}
 /**
  * Retire tout le contenu d'un niveau (objets, gardes, PNJ, terrain) avant d'en charger un autre.
  */
@@ -2119,7 +2262,7 @@ function clearWorld() {
   worldObjs.forEach((o) => { scene.remove(o); disposeTree(o); }); worldObjs.length = 0;
   for (let i = qualityMeshes.length - 1; i >= 0; i--) if (!qualityMeshes[i].userData.fish) qualityMeshes.splice(i, 1);
   lodDecor.length = 0; obstacles.length = 0; hazards.length = 0; aoSpots.length = 0; bubbles = null; objective = null;
-  ENEMIES.slice().forEach(removeEnemy); NPCS.slice().forEach(removeNPC);
+  clearAmbushes(); ENEMIES.slice().forEach(removeEnemy); NPCS.slice().forEach(removeNPC);
   resetTerrain();
 }
 let trigState = [], alarmT = 0;
@@ -2156,7 +2299,7 @@ function loadLevel(L, o = {}) {
   HEROES.forEach((h, i) => { const p = heroStart(L, i); h.x = p.x; h.z = p.z; });
   spawnEnemies(L); spawnNPCs(L);
   track.on = ts; curLod = -1; noDepth = null; curTerr = -1;
-  buildMiniBase(); resetTriggers();
+  miniDirty = true; resetTriggers(); applyEditView();
   if (!o.keepHeroes) resetMission(o.keepCam);
   applyDifficulty(game.diff);
   if (!o.noQ) setQ(qi);
@@ -2283,7 +2426,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
   const raw = dt, rdt = Math.min(dt, 0.05); dt = rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
-  hazMats.ring.opacity = 0.5 + 0.18 * Math.sin(RT * 2.4); hazMats.fill.opacity = 0.13 + 0.05 * Math.sin(RT * 2.4);
+  hazMats.ring.opacity = 0.34 + 0.14 * Math.sin(RT * 1.8); hazMats.fill.opacity = 0.4 + 0.05 * Math.sin(RT * 1.2);
   const live = isLive(); if (live) game.time += dt;
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }
   const q = QUAL[qi];
@@ -2296,7 +2439,7 @@ function frame(now) {
 
   stepFow();
   HEROES.forEach((h, i) => {
-    if (!h.active) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } return; }
+    if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
     let moving = false;
     if (h.target) {
@@ -2313,7 +2456,7 @@ function frame(now) {
       }
     }
     obstacles.forEach((o) => { const ox = h.pos.x - o.x, oz = h.pos.y - o.z, od = Math.hypot(ox, oz), mn = o.r + 0.8; if (od < mn && od > 0.001) { h.pos.x = o.x + ox / od * mn; h.pos.y = o.z + oz / od * mn; } });
-    if (hazards.length && !h.dead && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : zone infranchissable, il faut la contourner', true); } }
+    if (hazards.length && !h.dead && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : une plante-poisson guette, il faut contourner la zone', true); } }
     if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); h.pos.x = cx; h.pos.y = cz; }
     if (h.lvl > 0 && !h.fish) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); if (r.lvl === 0) h.autoDown = true; h.lvl = r.lvl; h.lvT = r.timer; }
     const alT = h.lvl * LV_H; if (!h.atk) h.alt = stepAlt(h.alt, alT, dt, !!h.autoDown); if (h.alt === alT) h.autoDown = false;
@@ -2358,7 +2501,7 @@ function frame(now) {
     if (e.kind === 'meduse') {
       const gy = H(e.x, e.z); e.g.position.set(e.x, e.baseY + Math.sin(T * 1.2) * 0.35, e.z); e.c.update(T); e.shadow.position.set(e.x, gy + 0.08, e.z);
       const vs = game.vision, k = (T % 3.2) / 3.2; if (e.pk != null && k < e.pk && live && Math.hypot(e.x - camS.tx, e.z - camS.tz) < 70) sfxAt('sonar', e.x, e.z); e.pk = k; e.pulse.scale.setScalar((1 + k * 4.2) * vs); e.ring.scale.setScalar(vs); e.pulse.material.opacity = 0.55 * (1 - k);
-      const hidS = fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0); e.g.visible = e.shadow.visible = !hidS; e.ring.visible = e.pulse.visible = zoneShown(e) && aids && !hidS && !e.harmless;
+      const hidS = (fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0)) || (game.state === 'edit' && !editView.guards); e.g.visible = e.shadow.visible = !hidS; e.ring.visible = e.pulse.visible = zoneShown(e) && aids && !hidS && !e.harmless;
       let first = null;
       if (live && !game.god && !e.harmless) HEROES.forEach((h) => { if (h.active && !h.dead && !h.camo && levelOfAlt(h.alt) <= 1 && Math.hypot(h.pos.x - e.x, h.pos.y - e.z) < 5 * vs && WALK.clear(e.x, e.z, h.pos.x, h.pos.y)) { h.seenT = 1.4; first = first || h; } });
       if (first) { if (e.alert <= 0) detected('Sonar : ' + first.name + ' détecté', e); e.alert = 1.4; }
@@ -2368,7 +2511,7 @@ function frame(now) {
     const d = e.d, lv = e.lv;
     if (game.state !== 'edit' && !e.demo && !e.atk && !game.freeze) e.patrol.step(e, dt); e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
     if (!e.atk && e.dy) e.dy = Math.abs(e.dy) < 0.02 ? 0 : e.dy * Math.max(0, 1 - dt * 2.5);
-    const gy = H(e.x, e.z), wy = guardY(e.sky, gy, lv, d.hover) + (e.dy || 0) + Math.sin(T * 1.6 + e.x) * d.bob, hid = fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0 || !!e.atk);
+    const gy = H(e.x, e.z), wy = guardY(e.sky, gy, lv, d.hover) + (e.dy || 0) + Math.sin(T * 1.6 + e.x) * d.bob, hid = (fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0 || !!e.atk)) || (game.state === 'edit' && !editView.guards);
     e.g.visible = e.shadow.visible = !hid; e.g.position.set(e.x, wy, e.z); e.g.rotation.y = e.yaw; const biting = e.atk && e.atk.t >= 0; e.c.update(T, e.demo || biting ? 0.4 : e.mv, e.alert > 0, e.demo && eat ? attackPose(eat.t / ATTACK_PERIOD) : biting ? attackPose(e.atk.t / ATTACK_PERIOD) : undefined);
     placeShadow(e.shadow, e.x, gy, e.z, e.yaw, wy - gy);
     if (q.lights && e.kind === 'baudroie' && li < lureLights.length) { e.g.updateMatrixWorld(true); e.c.orb.getWorldPosition(tmpV); lureLights[li].position.copy(tmpV); li++; }
@@ -2388,9 +2531,11 @@ function frame(now) {
     if (e.alert > 0) e.alert -= dt;
     const st = e.alert > 0 ? 1 : 0; if (st !== e.fs) { e.fs = st; const col = st ? [1, 0.1, 0.08] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
   });
-  stepEat(dt); stepAttacks(dt);
+  stepEat(dt); stepAttacks(dt); stepAmbush(dt);
   NPCS.forEach((n) => {
+    n.g.visible = qi >= n.minQ && !n.eaten && (game.state !== 'edit' || editView.npcs); if (n.shadow) n.shadow.visible = n.g.visible && !n.amb;
     if (!n.g.visible) { n.fan.m.visible = false; return; }
+    if (n.amb) { n.c.update(T + n.ph, 0.3); n.fan.m.visible = false; return; }
     let gy;
     if (n.kind === 'hippo') {
       const bx = n.pts[0][0], bz = n.pts[0][1]; n.x = bx + Math.sin(T * 0.3 + n.ph) * 3; n.z = bz + Math.cos(T * 0.25 + n.ph) * 3; n.yaw = Math.sin(T * 0.2 + n.ph) * 1.2 + n.ph;
@@ -2452,7 +2597,7 @@ function frame(now) {
 }
 const dbg = createDebug({
   game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles, audio, opts, setOpt: setDebugOpt,
-  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, spawnGuard, removeSpawned, startEat, applyDifficulty, setAllZones,
+  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, spawnGuard, removeSpawned, startEat, applyDifficulty, setDifficulty, setAllZones,
   selected: () => selected, qi: () => qi, toast, report: showReport, restart: () => startMission(), start: () => startMission(),
   info: () => { const n = Math.min(60, fpsBuf.length), ms = n ? fpsBuf.slice(-n).reduce((a, b) => a + b, 0) / n * 1000 : 0; return { fps: fpsShow, ms, calls: lastInfo.calls, triangles: lastInfo.triangles, w: W, h: Hh, pr: curPR, gpu: gpuName() }; },
 });
@@ -2469,7 +2614,9 @@ requestAnimationFrame(frame);
   startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
   get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
-  saveGame, loadGame, takeSnapshot, atelier, viewer, toggleHighlight, get hl() { return hl; }, mantas, blobs, SPECIES,
+  get ambushes() { return AMBUSHES; },
+  get objView() { return objParts.map((o) => ({ cat: o.userData.cat, vis: o.visible, n: /** @type {any} */ (o).count || 0 })); }, get editView() { return editView; },
+  setDifficulty, saveGame, loadGame, takeSnapshot, atelier, viewer, toggleHighlight, get hl() { return hl; }, mantas, blobs, SPECIES,
   measureSpecies(key) { const make = { ...MAKERS }[key]; const c = buildCreature(make); c.update(0.7, 1, false); c.g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(c.g), v = b.getSize(new THREE.Vector3()); dropCreature(c); return Math.max(v.x, v.y, v.z); },
   get state() { return game.state; }, get speedIdx() { return speedIdx; }, get T() { return T; }, get qi() { return qi; }, get fps() { return fpsShow; }, get info() { return lastInfo; },
 };

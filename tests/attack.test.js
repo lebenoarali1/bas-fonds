@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, NO_ATTACK, attackPose, preyState, preyScale, stageDistance, biteHeight, victimState, placeVictim } from '../src/attack.js';
+import { SPIT_FROM, beurk, ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, NO_ATTACK, attackPose, preyState, preyScale, stageDistance, biteHeight, victimState, placeVictim } from '../src/attack.js';
 
 test('au repos, la pose est neutre', () => {
   assert.deepEqual(attackPose(0), NO_ATTACK);
@@ -47,15 +47,23 @@ test('la proie est attirée vers la gueule, avalée, puis reparaît au départ',
   assert.ok(preyState(0.45).reach > 0.2 && preyState(0.45).reach < 1);
   assert.equal(preyState(0.55).reach, 1);
   assert.ok(preyState(0.7).scale < 0.01);
-  assert.equal(preyState(0.92).reach, 0);
-  assert.ok(preyState(0.95).scale > 0 && preyState(0.95).scale < 1);
+  assert.equal(preyState(0.97).reach, 0, 'retombée au départ');
   assert.equal(preyState(1).scale, 1);
+});
+
+test('la proie est recrachée de la gueule avec dégoût, puis le Beurk retombe', () => {
+  assert.ok(preyState(SPIT_FROM - 0.01).scale < 0.01, 'avalée juste avant');
+  const a = preyState(SPIT_FROM + 0.06), b = preyState(SPIT_FROM + 0.12);
+  assert.ok(a.scale === 1 && a.reach > 0.8 && a.struggle > 0.3, 'elle sort de la gueule en se débattant');
+  assert.ok(b.reach < a.reach, 'elle s\'éloigne de la gueule');
+  for (let i = 0; i <= 200; i++) { const p = i / 200, s = preyState(p); assert.ok(s.reach >= 0 && s.reach <= 1 && s.scale >= 0 && s.scale <= 1 && s.struggle >= 0 && s.struggle <= 1, 'bornes à p=' + p); }
+  assert.equal(beurk(0.5), 0); assert.ok(beurk(SPIT_FROM + 0.05) > 0.9); assert.equal(beurk(1), 0);
 });
 
 test('la proie ne rétrécit jamais avant d\'avoir atteint la gueule', () => {
   for (let i = 0; i <= 200; i++) {
     const p = i / 200, s = preyState(p);
-    if (p < 0.9 && s.scale < 1 - 1e-9) assert.ok(s.reach > 0.5, 'p=' + p);
+    if (p < SPIT_FROM && s.scale < 1 - 1e-9) assert.ok(s.reach > 0.5, 'p=' + p);
   }
 });
 
