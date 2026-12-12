@@ -137,7 +137,7 @@ export function ambientPlan(scene, t0, t1, st, rng, o = {}) {
 
 /** Liste des sons jouables par nom, rangés par famille, pour le banc d'essai du debug. */
 export const SOUND_NAMES = {
-  interface: ['click', 'zone', 'denied', 'beurk', 'order', 'select', 'alert', 'climb', 'dive', 'win'],
+  interface: ['click', 'zone', 'denied', 'beurk', 'order', 'select', 'alert', 'climb', 'dive', 'win', 'eclair', 'fracas', 'encre', 'mirage'],
   monde: ['notice-baudroie', 'notice-requin', 'notice-homard', 'notice-globe', 'notice-baleine', 'sonar', 'devour'],
   ambiance: ['bubble', 'drip', 'crackle', 'whale', 'groan', 'pluck', 'beat'],
 };
@@ -295,6 +295,11 @@ export function createEngine(c, o = {}) {
     alert: ['fx', 0.12, (d, t) => { note(d, 'triangle', 880, 880, t, 0.01, 0.13, 0.2); note(d, 'triangle', 660, 660, t + 0.14, 0.01, 0.18, 0.2); note(d, 'sine', 70, 45, t, 0.01, 0.25, 0.25); }],
     climb: ['fx', 0.2, (d, t) => puff(d, t, 0.12, 0.28, 0.5, 300, 1500, 2.2)],
     dive: ['fx', 0.2, (d, t) => puff(d, t, 0.13, 0.32, 0.5, 1500, 260, 2.2)],
+    // compétences des héros (v2, lot 7) : sons synthétisés, jamais entendus
+    eclair: ['fx', 0.1, (d, t) => { puff(d, t, 0.04, 0.22, 0.4, 500, 3400, 2.0); note(d, 'sine', 320, 1250, t, 0.004, 0.2, 0.08); }],
+    fracas: ['fx', 0.12, (d, t) => { [0, 0.12].forEach((o) => { note(d, 'square', 190, 60, t + o, 0.002, 0.07, 0.2); puff(d, t + o, 0.002, 0.1, 0.45, 2600, 900, 1.2); }); }],
+    encre: ['fx', 0.2, (d, t) => { puff(d, t, 0.08, 0.55, 0.3, 520, 120, 1.0, 'lowpass'); note(d, 'sine', 150, 70, t, 0.02, 0.4, 0.1); }],
+    mirage: ['fx', 0.3, (d, t) => { [880, 1320, 1760].forEach((f, i) => note(d, 'sine', f, f * 1.01, t + i * 0.07, 0.01, 0.28, 0.05)); }],
     win: ['fx', 0.35, (d, t) => { [523, 659, 784, 1047].forEach((f, i) => note(d, 'sine', f, f, t + i * 0.13, 0.01, 0.22, 0.12)); }],
     'notice-baudroie': ['fx', 0.2, (d, t) => {
       const m = c.createOscillator(), mg = c.createGain(), os = note(d, 'sine', 150, 85, t, 0.02, 0.38, 0.25);

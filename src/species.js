@@ -66,6 +66,7 @@ export const SPECIES = {
   tortue: { key: 'tortue', base: '#7a8f3c', label: 'Tortue', role: 'neutral', size: 6.7, anims: [SWIM] },
   raie: { key: 'raie', base: '#a68a62', label: 'Raie', role: 'neutral', size: 8.1, anims: [SWIM] },
   hippo: { key: 'hippo', base: '#f0b43c', label: 'Hippocampe', role: 'neutral', size: 3.7, anims: [SWIM] },
+  lampion: { key: 'lampion', base: '#2d2540', label: 'Lampion', role: 'neutral', size: 7.7, anims: [SWIM, IDLE] },
   manta: { key: 'manta', base: '#2c4f6b', label: 'Manta', role: 'ambient', size: 12.3, anims: [SWIM] },
 };
 

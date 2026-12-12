@@ -9,6 +9,7 @@
  */
 
 import { genParams, GEN_DEFAULTS } from './level.js';
+import { attackMode } from './rules.js';
 
 const PREFIX = 'sls.';
 
@@ -43,7 +44,7 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: true, caus: 0.4 };
+export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'capture', caus: 0.4 };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {
@@ -55,7 +56,7 @@ export function loadOpts() {
   if (typeof s.fps === 'boolean') o.fps = s.fps;
   if (typeof s.hint === 'boolean') o.hint = s.hint;
   if (typeof s.fow === 'boolean') o.fow = s.fow;
-  if (typeof s.attack === 'boolean') o.attack = s.attack;
+  if (typeof s.attack === 'boolean' || typeof s.attack === 'string') o.attack = attackMode(s.attack);
   if (typeof s.caus === 'number' && s.caus >= 0 && s.caus <= 1) o.caus = s.caus;
   if (Number.isInteger(s.quality) || s.quality === 'auto') o.quality = s.quality;
   if (Number.isInteger(s.autoQ)) o.autoQ = s.autoQ;
@@ -71,7 +72,7 @@ export const DEFAULT_SEL = { level: 'recif', diff: 'normal', gen: { ...GEN_DEFAU
 export function loadSel() {
   const s = store.get('sel', {}) || {};
   const o = { ...DEFAULT_SEL, gen: { ...GEN_DEFAULTS } };
-  if (s.level === 'recif' || s.level === 'grotte' || s.level === 'gen' || (typeof s.level === 'string' && /^slot:\w+$/.test(s.level))) o.level = s.level;
+  if (s.level === 'recif' || s.level === 'grotte' || s.level === 'bagne' || s.level === 'gen' || (typeof s.level === 'string' && /^slot:\w+$/.test(s.level))) o.level = s.level;
   if (s.gen && typeof s.gen === 'object') o.gen = genParams(s.gen);
   if (['facile', 'normal', 'difficile'].includes(s.diff)) o.diff = s.diff;
   return o;

@@ -23,6 +23,7 @@ Voir `README.md` (structure, règles du jeu, niveaux, éditeur, son) et `ARCHITE
 * `src/rules.js`, `keymap.js`, `store.js`, `species.js`, `chars.js` : modules purs, testés sous Node.
 * `src/main.js` : boucle de jeu, scène 3D, entrées, mission. C'est le gros fichier : y toucher avec soin, lire avant de modifier.
 * `src/editor.js`, `ui.js`, `debug.js`, `plan.js`, `viewer.js` : éditeur de niveaux, menus, panneau debug (F9), plan exporté, atelier des personnages.
+* `src/dialog.js`, `props.js`, `alertcost.js`, `skills.js`, `cinema.js` : règles pures de la v2 (dialogues, objets et herses, coût de l'alerte, compétences, scènes figées), testées sous Node. `src/mission1.js` : la carte de la mission 1 (`bagne`, données brutes, sans dépendance) ; `src/scenarios1.js` : ses scénarios du panneau Debug (purs, lancés aussi par `tests/scenarios1.test.js`). Le détail des règles et du format de niveau est dans le README (lignes marquées v2) et `RAPPORT-V2.md` (décisions, hypothèses, trous).
 * `src/audio.js` : univers sonore. Fonctions pures (`spatial`, `bedTargets`, `ambientPlan`) testées sous Node, moteur Web Audio utilisable aussi hors ligne pour mesurer.
 
 ## Conventions

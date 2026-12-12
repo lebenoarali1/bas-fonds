@@ -8,6 +8,7 @@
  * à la scène, `t` le temps d'animation, `mv` l'allure de 0 (immobile) à 1 (en marche), `flag` un état propre à
  * l'espèce (camouflage de la Seiche, gonflement du poisson-globe en alerte) et `atk` la pose d'attaque de attack.js
  * (gueule, élan, déglutition) que lisent les gardes. Ces gardes exposent aussi `mouth`, le repère de leur gueule.
+ * Le Lampion (`makeLampion`) est une baudroie 1,6 fois plus grande à la lanterne dorée, bâtie par la même fabrique (`makeBaudroie`) avec d'autres paramètres.
  * Les formes de base ont 3 niveaux de détail : applyCreatureLod change la géométrie de toutes les créatures enregistrées.
  * Manipule : des groupes et maillages three.js, les matériaux de materials.js, le registre lodMeshes.
  */
@@ -200,12 +201,23 @@ export function makeSeiche() {
   } };
 }
 
+/** Facteur de taille de Lampion par rapport à une baudroie, et couleur de sa lanterne dorée (hypothèses à confirmer). */
+export const LAMPION_SCALE = 1.6, LAMPION_LURE = 0xffc23a, LAMPION_HALO = 0xffa81c;
 /**
- * Garde Baudroie : gros poisson à leurre lumineux (orb) et à mâchoire ; expose aussi le halo hl et l'orbe du leurre pour la lumière du jeu.
+ * Lieutenant Lampion : une baudroie 1,6 fois plus grande, à la lanterne dorée. PNJ sans détection ni attaque.
  * @returns {Creature}
  */
-export function makeBaudroie() {
-  const g = new THREE.Group(), body = skin(0x2d2540, 'spot', 3, 0.8, 0.05), belly = skin(0x4a3a5e, 'spot', 3.5, 0.6, 0.03), tooth = std(0xf2efe6, { roughness: 0.4 }), lure = new THREE.MeshBasicMaterial({ color: 0xfff1a0 });
+export function makeLampion() { return makeBaudroie(LAMPION_LURE, LAMPION_HALO, 0.95 * LAMPION_SCALE); }
+
+/**
+ * Garde Baudroie : gros poisson à leurre lumineux (orb) et à mâchoire ; expose aussi le halo hl et l'orbe du leurre pour la lumière du jeu.
+ * @param {number} [lureColor] couleur de l'orbe du leurre
+ * @param {number} [haloColor] couleur du halo du leurre
+ * @param {number} [scale] échelle du modèle
+ * @returns {Creature}
+ */
+export function makeBaudroie(lureColor = 0xfff1a0, haloColor = 0xffe07a, scale = 0.95) {
+  const g = new THREE.Group(), body = skin(0x2d2540, 'spot', 3, 0.8, 0.05), belly = skin(0x4a3a5e, 'spot', 3.5, 0.6, 0.03), tooth = std(0xf2efe6, { roughness: 0.4 }), lure = new THREE.MeshBasicMaterial({ color: lureColor });
   const main = new THREE.Group(); g.add(main);
   main.add(mesh(G.sph, body, 1.9, 1.6, 2.1, 0, 0.9, 0)); main.add(mesh(G.sph, belly, 1.5, 0.55, 1.5, 0, 0.35, 0.7));
   const jaw = new THREE.Group(); jaw.position.set(0, 0.5, 1.0); main.add(jaw);
@@ -225,8 +237,8 @@ export function makeBaudroie() {
   // canne du leurre : un seul tube courbé, de la tête jusqu'à l'orbe (et non trois bâtons séparés)
   main.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.6, 0.5), new THREE.Vector3(0, 2.3, 0.85), new THREE.Vector3(0, 2.55, 1.5), new THREE.Vector3(0, 2.14, 2.0)]), 18, 0.055, 6, false), belly));
   const orb = new THREE.Mesh(G.sph, lure); orb.scale.setScalar(0.4); orb.position.set(0, 1.95, 2.0); main.add(orb);
-  const hl = halo(0xffe07a, 4.2, 0.9); hl.position.copy(orb.position); main.add(hl);
-  g.scale.setScalar(0.95);
+  const hl = halo(haloColor, 4.2, 0.9); hl.position.copy(orb.position); main.add(hl);
+  g.scale.setScalar(scale);
   const mouth = new THREE.Object3D(); mouth.position.set(0, 0.55, 1.5); main.add(mouth);
   return { g, hl, orb, mouth, update(t, mv, flag, atk) {
     const a = atk || NO_ATTACK;
@@ -664,5 +676,5 @@ export function styleCreature(c, base, o) {
 export const MAKERS = {
   murene: makeMurene, crabe: makeCrabe, calamar: makeCalamar, seiche: makeSeiche,
   baudroie: makeBaudroie, requin: makeRequin, homard: makeHomard, globe: makeGlobe, baleine: makeBaleine,
-  meduse: makeMeduse, tortue: makeTortue, raie: makeRaie, hippo: makeHippocampe, manta: makeManta,
+  meduse: makeMeduse, tortue: makeTortue, raie: makeRaie, hippo: makeHippocampe, manta: makeManta, lampion: makeLampion,
 };

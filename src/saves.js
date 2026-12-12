@@ -12,7 +12,8 @@
  */
 
 import { store } from './store.js';
-import { genParams, normalizeLevel } from './level.js';
+import { genParams, normalizeLevel, evName, BUILTIN_LEVELS } from './level.js';
+import { cleanLine } from './dialog.js';
 
 /** Version du format d'instantané : une version inconnue est ignorée. */
 export const SAVE_VERSION = 1;
@@ -25,7 +26,7 @@ export const SLOT_IDS = [QUICK, ...Array.from({ length: SLOTS }, (_, i) => Strin
 /** Taille maximale de la vignette (texte data:image/jpeg), en caractères. */
 export const THUMB_MAX = 40000;
 /** Bornes de sécurité sur les listes d'un instantané. */
-export const LIMITS = { heroes: 4, enemies: 80, npcs: 40, triggers: 40, queue: 40 };
+export const LIMITS = { heroes: 4, enemies: 80, npcs: 40, triggers: 40, queue: 40, props: 30, hunters: 12, vision: 8, lines: 22 };
 
 /**
  * Un identifiant d'emplacement est-il valide ?
@@ -62,7 +63,7 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 function cleanLevelRef(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const name = typeof raw.name === 'string' ? raw.name.slice(0, 60) : '';
-  if (raw.kind === 'builtin' && (raw.key === 'recif' || raw.key === 'grotte')) return { kind: 'builtin', key: raw.key, name };
+  if (raw.kind === 'builtin' && typeof raw.key === 'string' && Object.prototype.hasOwnProperty.call(BUILTIN_LEVELS, raw.key)) return { kind: 'builtin', key: raw.key, name };
   if (raw.kind === 'gen' && raw.gen && typeof raw.gen === 'object') return { kind: 'gen', gen: genParams(raw.gen), name };
   if (raw.kind === 'custom' && raw.data && typeof raw.data === 'object') return { kind: 'custom', data: normalizeLevel(raw.data), name };
   return null;
@@ -80,9 +81,11 @@ export function cleanSnapshot(raw) {
     const o = h && typeof h === 'object' ? h : {};
     const q = (Array.isArray(o.q) ? o.q : []).slice(0, LIMITS.queue).map(pt).filter(Boolean);
     return {
-      a: !!o.a, d: !!o.d, x: r3(num(o.x, 0, -COORD, COORD)), z: r3(num(o.z, 0, -COORD, COORD)), yaw: r3(num(o.yaw, 0, -100, 100)),
+      a: !!o.a, d: !!o.d, lk: !!o.lk, nt: !!o.nt, w: o.w === 'wounded' ? 'wounded' : 'free', rt: r3(num(o.rt, 0, 0, 10)), x: r3(num(o.x, 0, -COORD, COORD)), z: r3(num(o.z, 0, -COORD, COORD)), yaw: r3(num(o.yaw, 0, -100, 100)),
       alt: r3(num(o.alt, 0, -50, 400)), lvl: Math.round(num(o.lvl, 0, 0, 4)), lvT: r3(num(o.lvT, 0, 0, 1000)), ad: !!o.ad, run: !!o.run, seen: r3(num(o.seen, 0, 0, 10)),
       tg: pt(o.tg), q,
+      // v2 : recharge de la compétence et action sur un objet en cours (index de l'objet, temps accumulé)
+      cd: r3(num(o.cd, 0, 0, 120)), pa: Array.isArray(o.pa) && Number.isFinite(o.pa[0]) && Number.isFinite(o.pa[1]) ? [Math.round(num(o.pa[0], 0, 0, LIMITS.props - 1)), r3(num(o.pa[1], 0, 0, 60))] : null,
       // pose d'un héros mort : hauteur et angles de son modèle, pour le retrouver là où il flotte
       gy: r3(num(o.gy, 0, -50, 400)), gp: r3(num(o.gp, 0, -10, 10)), gr: r3(num(o.gr, 0, -10, 10)),
     };
@@ -90,20 +93,32 @@ export function cleanSnapshot(raw) {
   if (!heroes.length || !heroes.some((h) => h.a)) return null;
   const enemies = (Array.isArray(raw.enemies) ? raw.enemies : []).slice(0, LIMITS.enemies).map((e) => {
     const o = e && typeof e === 'object' ? e : {};
-    return { k: typeof o.k === 'string' ? o.k.slice(0, 20) : '', x: r3(num(o.x, 0, -COORD, COORD)), z: r3(num(o.z, 0, -COORD, COORD)), h: r3(num(o.h, 0, -100, 100)), yaw: r3(num(o.yaw, 0, -100, 100)), scan: r3(num(o.scan, 0, -10, 10)), al: r3(num(o.al, 0, 0, 10)), pi: Math.round(num(o.pi, 0, 0, 100)), pw: r3(num(o.pw, 0, 0, 60)), pt: r3(num(o.pt, 0, 0, 1e6)) };
+    return { k: typeof o.k === 'string' ? o.k.slice(0, 20) : '', x: r3(num(o.x, 0, -COORD, COORD)), z: r3(num(o.z, 0, -COORD, COORD)), h: r3(num(o.h, 0, -100, 100)), yaw: r3(num(o.yaw, 0, -100, 100)), scan: r3(num(o.scan, 0, -10, 10)), al: r3(num(o.al, 0, 0, 10)), ga: r3(num(o.ga, o.al > 0 ? 1 : 0, 0, 1)), pi: Math.round(num(o.pi, 0, 0, 100)), pw: r3(num(o.pw, 0, 0, 60)), pt: r3(num(o.pt, 0, 0, 1e6)) };
   });
   const npcs = (Array.isArray(raw.npcs) ? raw.npcs : []).slice(0, LIMITS.npcs).map((n) => {
     const o = n && typeof n === 'object' ? n : {};
     return { li: Math.round(num(o.li, 0, 0, 1000)), x: r3(num(o.x, 0, -COORD, COORD)), z: r3(num(o.z, 0, -COORD, COORD)), yaw: r3(num(o.yaw, 0, -100, 100)), wp: Math.round(num(o.wp, 0, 0, 100)) };
   });
+  // v2 : épisode de renforts, renforts en vie, effets de vision, répliques en attente (absents d'une ancienne sauvegarde : valeurs vides)
+  const rr = raw.rf && typeof raw.rf === 'object' ? raw.rf : {};
+  const rf = { p: ['idle', 'wait', 'live'].includes(rr.p) ? rr.p : 'idle', t: r3(num(rr.t, 0, 0, 600)), f: pt(rr.f), s: !!rr.s, n: Math.round(num(rr.n, 0, 0, 1000)) };
+  const hn = (Array.isArray(raw.hn) ? raw.hn : []).slice(0, LIMITS.hunters).map((e) => {
+    const o = e && typeof e === 'object' ? e : {};
+    return { x: r3(num(o.x, 0, -COORD, COORD)), z: r3(num(o.z, 0, -COORD, COORD)), h: r3(num(o.h, 0, -100, 100)), yaw: r3(num(o.yaw, 0, -100, 100)), al: r3(num(o.al, 0, 0, 10)), ga: r3(num(o.ga, 0, 0, 1)), rt: pt(o.rt), iv: pt(o.iv) };
+  });
+  const vf = (Array.isArray(raw.vf) ? raw.vf : []).slice(0, LIMITS.vision).map((e) => {
+    const o = e && typeof e === 'object' ? e : {};
+    return { g: typeof o.g === 'string' ? o.g.slice(0, 12) : '', f: r3(num(o.f, 1, 0, 3)), l: r3(num(o.l, 0, 0, 120)) };
+  }).filter((e) => e.l > 0);
+  const dl = (Array.isArray(raw.dl) ? raw.dl : []).slice(0, LIMITS.lines).map(cleanLine).filter(Boolean);
   const cam = raw.cam && typeof raw.cam === 'object' ? raw.cam : {};
   const thumb = typeof raw.thumb === 'string' && raw.thumb.startsWith('data:image/jpeg;base64,') && raw.thumb.length <= THUMB_MAX ? raw.thumb : '';
   return {
     v: SAVE_VERSION, t: num(raw.t, 0, 0, 1e14), thumb, level,
     diff: ['facile', 'normal', 'difficile'].includes(raw.diff) ? raw.diff : 'normal', speed: Math.round(num(raw.speed, 1, 0, 3)),
-    time: r3(num(raw.time, 0, 0, 1e7)), alerts: Math.round(num(raw.alerts, 0, 0, 1e6)), maxLvl: Math.round(num(raw.maxLvl, 0, 0, 4)), sel: Math.round(num(raw.sel, 0, 0, 3)),
-    heroes, enemies, npcs,
-    trig: (Array.isArray(raw.trig) ? raw.trig : []).slice(0, LIMITS.triggers).map((b) => !!b), alarm: r3(num(raw.alarm, 0, 0, 60)),
+    time: r3(num(raw.time, 0, 0, 1e7)), alerts: Math.round(num(raw.alerts, 0, 0, 1e6)), maxLvl: Math.round(num(raw.maxLvl, 0, 0, 4)), sel: Math.round(num(raw.sel, 0, 0, 3)), cap: Math.round(num(raw.cap, 0, 0, 1e6)),
+    heroes, enemies, npcs, rf, hn, vf, dl,
+    trig: (Array.isArray(raw.trig) ? raw.trig : []).slice(0, LIMITS.triggers).map((b) => !!b), ev: (Array.isArray(raw.ev) ? raw.ev : []).filter((n) => typeof n === 'string').slice(0, 80).map(evName).filter(Boolean), alarm: r3(num(raw.alarm, 0, 0, 60)), pr: (Array.isArray(raw.pr) ? raw.pr : []).slice(0, LIMITS.props).map((b) => (b ? 1 : 0)),
     cam: { tx: r3(num(cam.tx, 0, -COORD, COORD)), tz: r3(num(cam.tz, 0, -COORD, COORD)), yawT: r3(num(cam.yawT, 0, -100, 100)), pitch: r3(num(cam.pitch, 0.95, 0.2, 1.5)), dist: r3(num(cam.dist, 42, 10, 400)) },
   };
 }
@@ -179,9 +194,9 @@ export function fmtTime(sec) { const s = Math.max(0, Math.floor(sec)), m = Math.
  * @returns {{title:string, detail:string}} carte jouée, puis temps, héros en vie, alertes et difficulté
  */
 export function describeSave(snap) {
-  const team = snap.heroes.filter((/** @type {any} */ h) => h.a), alive = team.filter((/** @type {any} */ h) => !h.d).length;
+  const team = snap.heroes.filter((/** @type {any} */ h) => h.a), alive = team.filter((/** @type {any} */ h) => !h.d && h.w !== 'wounded').length;
   return {
-    title: snap.level.name || (snap.level.kind === 'builtin' ? (snap.level.key === 'grotte' ? 'Grande grotte' : 'Grand récif') : 'Carte'),
+    title: snap.level.name || (snap.level.kind === 'builtin' ? (snap.level.key === 'grotte' ? 'Grande grotte' : snap.level.key === 'bagne' ? 'Mission 1' : 'Grand récif') : 'Carte'),
     detail: fmtTime(snap.time) + ' · ' + alive + ' héros sur ' + team.length + ' · ' + snap.alerts + ' alerte' + (snap.alerts > 1 ? 's' : '') + ' · ' + snap.diff,
   };
 }

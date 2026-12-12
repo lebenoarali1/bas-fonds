@@ -99,12 +99,13 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     await step('panneau debug : brouillard, mode attaque, son, gardes figés, reflets, réglages enregistrés', async () => {
       await page.keyboard.press('F9'); await page.waitForSelector('button:text-is("Brouillard de vision")', { state: 'visible' });
       const flag = (k) => ev(`JSON.parse(localStorage.getItem('sls.opts') || '{}').${k}`);
-      assert.equal(await ev('__sea.game.fow'), false); assert.equal(await ev('__sea.game.attack'), false);
+      assert.equal(await ev('__sea.game.fow'), false); assert.equal(await ev('__sea.game.attack'), 'off');
       await page.click('button:text-is("Brouillard de vision")'); await settle(page, 0.3);
       assert.equal(await ev('__sea.game.fow'), true); assert.equal(await flag('fow'), true); assert.equal(await ev('__sea.fowOn'), true);
       await page.click('button:text-is("Brouillard de vision")'); assert.equal(await ev('__sea.game.fow'), false); assert.equal(await flag('fow'), false);
-      await page.click('button:has-text("Mode attaque")'); assert.equal(await ev('__sea.game.attack'), true); assert.equal(await flag('attack'), true);
-      await page.click('button:has-text("Mode attaque")'); assert.equal(await ev('__sea.game.attack'), false);
+      await page.click('button[data-attack="capture"]'); assert.equal(await ev('__sea.game.attack'), 'capture'); assert.equal(await flag('attack'), 'capture');
+      await page.click('button[data-attack="mort"]'); assert.equal(await ev('__sea.game.attack'), 'mort'); assert.equal(await flag('attack'), 'mort');
+      await page.click('button[data-attack="off"]'); assert.equal(await ev('__sea.game.attack'), 'off'); assert.equal(await flag('attack'), 'off');
       await page.click('button:text-is("Son coupé")'); assert.equal(await ev('__sea.opts.muted'), true); assert.equal(await flag('muted'), true);
       await page.click('button:text-is("Son coupé")'); assert.equal(await ev('__sea.opts.muted'), false);
       await page.click('button:text-is("Gardes figés")'); assert.equal(await ev('__sea.game.freeze'), true);
@@ -117,7 +118,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     });
 
     await step('mode attaque désactivé : un héros repéré déclenche seulement l\'alerte', async () => {
-      assert.equal(await ev('__sea.game.attack'), false);
+      assert.equal(await ev('__sea.game.attack'), 'off');
       const a0 = await ev('__sea.game.alerts'); await hunter(0);
       await ev('__sea.setSpeed(3)'); await page.waitForFunction(`__sea.game.alerts > ${a0}`, null, { timeout: 60000 });
       await settle(page, 1);
@@ -125,9 +126,9 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       assert.equal(await ev('__sea.game.state'), 'play');
     });
 
-    await step('mode attaque : le héros repéré est dévoré, reste ventre en l\'air, sa taille ne change pas', async () => {
+    await step('mode mort : le héros repéré est dévoré, reste ventre en l\'air, sa taille ne change pas', async () => {
       await ev('__sea.startMission()'); await page.waitForFunction('__sea.state === "play"'); await settle(page, 0.5);
-      await ev('__sea.setOpt("attack", true)'); await ev('__sea.setSpeed(3)');
+      await ev('__sea.setOpt("attack", "mort")'); await ev('__sea.setSpeed(3)');
       const s0 = await ev('__sea.HEROES[0].g.scale.x'); await hunter(0);
       await page.waitForFunction('__sea.HEROES[0].dead === true', null, { timeout: 90000 });
       assert.equal(await ev('__sea.attacks.length'), 1, 'une attaque en cours');
@@ -145,7 +146,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       assert.equal(await ev('!!__sea.HEROES[0].target'), false);
     });
 
-    await step('mode attaque : la Seiche camouflée à l\'arrêt n\'est pas repérée', async () => {
+    await step('mode mort : la Seiche camouflée à l\'arrêt n\'est pas repérée', async () => {
       const si = await ev('__sea.HEROES.findIndex((h) => h.id === "seiche")'); assert.ok(si >= 0);
       await settle(page, 0.5); assert.equal(await ev(`__sea.HEROES[${si}].camo`), true, 'camouflée quand elle ne bouge pas');
       await hunter(si); await settle(page, 2.5);
@@ -153,7 +154,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       await ev('__sea.removeSpawned()');
     });
 
-    await step('mode attaque : le garde descend jusqu\'au héros, le héros ne remonte pas vers lui', async () => {
+    await step('mode mort : le garde descend jusqu\'au héros, le héros ne remonte pas vers lui', async () => {
       await ev('__sea.setSpeed(3)');
       // un poisson globe de niveau 3, à 24 m au dessus, repère un héros resté au sol
       await ev(`(() => { const h = __sea.HEROES[1]; h.lvl = 0; h.alt = 0; h.lvT = 0; __sea.HEROES.forEach((o, i) => { if (i !== 1 && !o.dead) o.pos.set(o.pos.x < 0 ? o.pos.x + 90 : o.pos.x - 90, o.pos.y); }); })()`); await settle(page, 0.5);
@@ -184,7 +185,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       await ev('__sea.removeSpawned()');
     });
 
-    await step('mode attaque : toute l\'équipe dévorée donne l\'écran de défaite', async () => {
+    await step('mode mort : toute l\'équipe dévorée donne l\'écran de défaite', async () => {
       const idx = await ev('__sea.HEROES.map((h, i) => (h.active && !h.dead ? i : -1)).filter((i) => i >= 0)');
       assert.ok(idx.length >= 1);
       for (const i of idx) {

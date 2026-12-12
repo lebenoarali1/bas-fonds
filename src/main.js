@@ -6,7 +6,11 @@
  * Comment : les niveaux sont des données (level.js) ; loadLevel reconstruit le monde à partir d'un niveau. Chaque image, frame()
  * lit les entrées, avance la simulation (rules.js), met à jour la caméra puis dessine, avec post-traitement selon la qualité (QUAL).
  * Sections du fichier : qualité, rendu, relief et zones, décor instancié, récifs, épave, cônes de vision, zones sphériques, héros,
- * ennemis et PNJ, caméra et entrées, post-traitement, choix du niveau et éditeur, interface, état du jeu et mission,
+ * ennemis et PNJ, caméra et entrées, post-traitement, choix du niveau et éditeur, interface, dialogues et événements nommés
+ * (boîte `#dlg`, `emitEvent`, table de gestionnaires `EV_DO`), objets interactifs et herses (`buildProps`, `stepProps`, `useProp`, `stepUse`, `unlockHero`),
+ * coût de l'alerte (renforts, repli, effets de vision, Lampion : `stepReinforce`, `addVision`, `stopCost`, règles pures d'alertcost.js),
+ * compétences des héros (`useSkill`, `castSkill`, `stepDash`, `stepSkills`, nuages, leurres, règles pures de skills.js),
+ * état du jeu et mission,
  * chargement d'un niveau, boucle.
  * Manipule : THREE.Scene, caméras, matériaux et créatures (creatures.js, materials.js), l'éditeur, l'interface, le son, la visionneuse de l'atelier.
  */
@@ -20,13 +24,17 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { LV_H, HOVER_T, RUN, SPEEDS, panStep, DIFFICULTY, angDiff, levelOfAlt, guardSphere, guardY, stepAlt, fowLight, fowVisible, FOW_R, FOW_DARK, enemySees, timeScale, climb as climbRule, tickDescent } from './rules.js';
+import { LV_H, HOVER_T, RUN, SPEEDS, panStep, DIFFICULTY, angDiff, levelOfAlt, guardSphere, guardY, stepAlt, fowLight, fowVisible, FOW_R, FOW_DARK, enemySees, timeScale, climb as climbRule, tickDescent, DET, NOISE, heroPace, fillTime, gaugeStep, guardState, camoHides, hearsNoise, investigateStep, nearestPoint, CAPTURE, attackMode, isFree, canCapture, rescueStep, canRescue, defeatStep } from './rules.js';
 import { mergeMap, matchAction } from './keymap.js';
 import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, hazardsOf, reliefCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES } from './level.js';
+import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
+import { PROP_RULES, PROP_NAMES, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
+import { makePropMesh, paintProp } from './propmesh.js';
+import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed } from './skills.js';
+import { ALERT_COST, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
 import { SAVE_VERSION, QUICK, listSaves, getSave, putSave, deleteSave, latestSave } from './saves.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
@@ -41,8 +49,11 @@ import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
 import { SPECIES, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
-import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
+import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
+import { createDialog, SPEAKERS } from './dialog.js';
+import { sceneKind, cardText, cinemaStart, cinemaStep, createQueue, busy as cinemaBusy } from './cinema.js';
+import { evName } from './level.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits, isEnemy, defaultEnemy } from './chars.js';
 
 let R = mulberry32(20261205);
@@ -59,7 +70,7 @@ const WORLD = 110;
 let HALF = 110;
 const opts = loadOpts();
 let keymap = mergeMap(store.get('keys', null));
-const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: false, fow: opts.fow, attack: opts.attack, freeze: false };
+const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: false, fow: opts.fow, attack: attackMode(opts.attack), captures: 0, freeze: false };
 const audio = createAudio({ volume: opts.volume, muted: opts.muted, vAmb: opts.vAmb, vFx: opts.vFx, vMusic: opts.vMusic });
 /** Tension sonore de 0 à 1 : monte vite quand un garde alerte, retombe lentement. */
 let tens = 0, audPaused = false;
@@ -120,6 +131,10 @@ let H = makeHeight(LV);
 let WALK = makeWalk(LV);
 /** Marge gardée entre un héros et la falaise ou le bord d'une faille, en mètres. */
 const WPAD = 0.9;
+/** Marge entre un héros et un obstacle (rayon du héros), en mètres. */
+const HERO_PAD = 0.8;
+/** Longueur maximale d'un morceau de pas pour repousser un héros hors d'un obstacle (m). */
+const PUSH_STEP = 0.5;
 const micro = microNoise;
 let KELPZ = [], REEFZ = [], VENTZ = [], CANYZ = [], GRASSZ = [], ROCKZ = [], vents = [];
 let PAN = WORLD + 6, MW = WORLD + 4;
@@ -562,7 +577,7 @@ const CORAL_RENDER = {
  */
 function buildObjects(L) {
   objParts.length = 0;
-  obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o));
+  obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o)); buildProps(L);
   hazards.length = 0; hazardsOf(L).forEach((o) => hazards.push(o)); hazards.forEach((z, zi) => { const hz = hazardZone(z, hazards, zi); hz.userData.cat = 'hazard'; worldObjs.push(hz); objParts.push(hz); });
   const d = new THREE.Object3D(), c = new THREE.Color();
   const P = L.objects.filter((b) => b.t === 'pillar');
@@ -596,6 +611,19 @@ function buildObjects(L) {
       [-1, 1].forEach((k) => aoSpots.push({ x: x + k * 3.6 * s * Math.cos(yaw), z: z - k * 3.6 * s * Math.sin(yaw), r: 1.8 * s, core: true, obj: true }));
     });
     m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'arch'; scene.add(m); lodDecor.push([m, ag]); worldObjs.push(m); objParts.push(m);
+  }
+  // murs : un parallélépipède par mur, arrondi à chaque bout par un cylindre (même forme que la capsule des règles)
+  const WL = L.objects.filter((b) => b.t === 'wall');
+  if (WL.length) {
+    const mat = once('mWall', () => env(0xffffff, 'rock', 0.4, 0.95, 0.14)), box = once('gWallBox', () => new THREE.BoxGeometry(1, 1, 1)), cyl = once('gWallCyl', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 18));
+    const mb = new THREE.InstancedMesh(box, mat, WL.length), mc = new THREE.InstancedMesh(cyl, mat, WL.length * 2);
+    WL.forEach((w, i) => {
+      const len = Math.hypot(w.bx - w.ax, w.bz - w.az), top = H(w.x, w.z) + w.h, base = Math.min(H(w.ax, w.az), H(w.bx, w.bz), H(w.x, w.z)) - 2, ht = top - base, yy = -Math.atan2(w.bz - w.az, w.bx - w.ax);
+      d.position.set(w.x, base + ht / 2, w.z); d.rotation.set(0, yy, 0); d.scale.set(len, ht, w.w); d.updateMatrix(); mb.setMatrixAt(i, d.matrix);
+      [[w.ax, w.az], [w.bx, w.bz]].forEach(([ex, ez], k) => { d.position.set(ex, base + ht / 2, ez); d.rotation.set(0, 0, 0); d.scale.set(w.w, ht, w.w); d.updateMatrix(); mc.setMatrixAt(i * 2 + k, d.matrix); });
+      c.setHSL(0.56 + (hv(w.x, w.z, 1) - 0.5) * 0.04, 0.1, 0.34 + hv(w.x, w.z, 2) * 0.1); mb.setColorAt(i, c); mc.setColorAt(i * 2, c); mc.setColorAt(i * 2 + 1, c);
+    });
+    [mb, mc].forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'wall'; scene.add(m); worldObjs.push(m); objParts.push(m); });
   }
 }
 
@@ -790,6 +818,32 @@ const badgeTex = [0, 1, 2, 3, 4].map((n) => {
  * @returns {THREE.Sprite}
  */
 function badge(n) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex[n], depthTest: false, transparent: true, fog: false })); s.scale.set(2.6, 1.3, 1); s.renderOrder = 8; scene.add(s); return s; }
+/** Nombre de crans de la jauge de détection affichée au dessus d'un garde en suspicion. */
+const GAUGE_STEPS = 16;
+/**
+ * Fabrique les GAUGE_STEPS + 1 textures d'un anneau qui se remplit dans le sens des aiguilles d'une montre.
+ * @param {(k:number) => string} color couleur du remplissage selon la fraction k de 0 à 1
+ * @returns {THREE.CanvasTexture[]}
+ */
+function arcTextures(color) {
+  return Array.from({ length: GAUGE_STEPS + 1 }, (_, n) => {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), k = n / GAUGE_STEPS;
+    x.lineCap = 'round'; x.lineWidth = 9; x.strokeStyle = 'rgba(6,30,44,0.75)'; x.beginPath(); x.arc(32, 32, 22, 0, TAU); x.stroke();
+    if (k > 0) { x.strokeStyle = color(k); x.beginPath(); x.arc(32, 32, 22, -Math.PI / 2, -Math.PI / 2 + TAU * k); x.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  });
+}
+/** Textures de la jauge de détection : un arc du jaune au rouge. Partagées par tous les gardes. */
+const gaugeTex = arcTextures((k) => 'rgb(255,' + Math.round(230 - 170 * k) + ',40)');
+/** Textures de l'anneau de secours d'un héros blessé : un arc vert. Partagées par les héros. */
+const rescueTex = arcTextures(() => 'rgb(90,235,150)');
+/**
+ * Crée une jauge en arc : celle de détection d'un garde (cachée tant qu'il est calme) ou l'anneau de secours d'un héros blessé.
+ * @param {THREE.CanvasTexture[]} [tex] textures de l'arc (gaugeTex par défaut)
+ * @returns {THREE.Sprite}
+ */
+function gaugeSprite(tex = gaugeTex) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex[0], depthTest: false, transparent: true, fog: false })); s.scale.set(1.5, 1.5, 1); s.renderOrder = 9; s.visible = false; s.userData.n = 0; scene.add(s); return s; }
+
 /**
  * Crée la ligne verticale qui relie une créature en altitude à sa position au sol.
  * @param {THREE.ColorRepresentation} color couleur de la ligne
@@ -862,8 +916,8 @@ const HEROES = [
 ];
 HEROES.forEach((h) => {
   const c = h.make(); h.def = { speed: h.speed, lvMax: h.lvMax, css: h.css }; h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.queue = []; h.stuck = 0; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false;
-  h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.run = false; h.rs = 0; h.active = true; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
-  h.drop = makeDrop(h.css);
+  h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.run = false; h.rs = 0; h.active = true; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.locked = false; h.lockLv = 0; h.useP = null; h.act = null; h.net = false; h.cd = 0; h.dash = null; h.skTxt = ''; h.skCls = ''; h.skP = -1; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
+  h.drop = makeDrop(h.css); h.rescueS = gaugeSprite(rescueTex); h.rescueS.scale.set(2.4, 2.4, 1);
   h.mkM = new THREE.MeshBasicMaterial({ color: h.css, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   h.mk = new THREE.Group(); h.mk.add(new THREE.Mesh(new THREE.RingGeometry(0.42, 0.58, 32).rotateX(-Math.PI / 2), h.mkM));
   h.mk2 = new THREE.Mesh(new THREE.RingGeometry(0.82, 0.94, 32).rotateX(-Math.PI / 2), h.mkM); h.mk.add(h.mk2); h.mk2.visible = false;
@@ -915,11 +969,12 @@ function addEnemy(kind, pts, heading = 0, o = {}) {
   const ch = CHARS[kind] || {}, vm = ch.vision ?? 1, d = vm === 1 && ch.speed == null ? ENEMY_DEF[kind] : { ...ENEMY_DEF[kind], range: ENEMY_DEF[kind].range * vm, sph: ENEMY_DEF[kind].sph * vm, speed: ch.speed ?? ENEMY_DEF[kind].speed };
   const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, sky = isSky(kind);
   styleCreature(c, SPECIES[kind].base, ch);
-  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
+  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
+  e.grp = o.grp || ''; e.vm = 1; e.hunter = !!o.hunter; e.retreat = null;
   const vs = game.vision;
   if (lv <= 1) { e.fan = makeFan(d.range * vs, d.fov); if (lv === 1) e.fan2 = makeFan(d.range * vs, d.fov, LV_H + 0.14); }
   else { const s = guardSphere(e.base, lv, sky, vs); e.zone = makeSphereZone(s.rad, s.reach); }
-  e.badge = badge(lv); e.drop = lv && !sky ? makeDrop(0xffc060) : null;
+  e.badge = badge(lv); e.gaugeS = gaugeSprite(); e.drop = lv && !sky ? makeDrop(0xffc060) : null;
   scene.add(c.g); ENEMIES.push(e); castTree(c.g, !!d.cast); return e;
 }
 /**
@@ -941,7 +996,7 @@ function addSonar(x, z) {
  * @param {any} L niveau normalisé
  */
 function spawnEnemies(L) {
-  L.enemies.forEach((e) => addEnemy(e.k, e.pts.map((p) => [p[0], p[1]]), e.heading, { level: e.lv, amp: e.amp, test: e.test }));
+  L.enemies.forEach((e) => addEnemy(e.k, e.pts.map((p) => [p[0], p[1]]), e.heading, { level: e.lv, amp: e.amp, test: e.test, grp: e.grp }));
   L.sonars.forEach(([x, z]) => addSonar(x, z));
 }
 
@@ -956,7 +1011,7 @@ const NPCS = [];
  */
 function addNPC(kind, make, pts, o) {
   const c = buildCreature(make), fan = makeFan(o.view?.[0] ?? 8, o.view?.[1] ?? 1.3); styleCreature(c, SPECIES[kind].base, CHARS[kind]); setFanColor(fan, [0.35, 0.95, 0.8]); fan.m.visible = false;
-  const n = { fan, zoneOn: false, ahead: o.view?.[2] ?? 1.5, kind, li: o.li, c, g: c.g, pts, i: 0, x: pts[0][0], z: pts[0][1], yaw: o.yaw ?? 0, heading: 0, speed: o.speed || 0, hover: o.hover, bob: o.bob ?? 0.25, turn: o.turn || 1.2, minQ: o.minQ, ph: R() * 6, shadow: o.blob ? shadowFor(kind, o.blob) : null, cast: !!o.cast, bank: o.bank ?? 0.5 };
+  const n = { fan, zoneOn: false, ahead: o.view?.[2] ?? 1.5, kind, li: o.li, hid: o.hid || '', c, g: c.g, pts, i: 0, x: pts[0][0], z: pts[0][1], yaw: o.yaw ?? 0, heading: 0, speed: o.speed || 0, hover: o.hover, bob: o.bob ?? 0.25, turn: o.turn || 1.2, minQ: o.minQ, ph: R() * 6, shadow: o.blob ? shadowFor(kind, o.blob) : null, cast: !!o.cast, bank: o.bank ?? 0.5 };
   scene.add(c.g); NPCS.push(n); castTree(c.g, n.cast);
 }
 /**
@@ -974,9 +1029,10 @@ function removeNPC(n) {
  * @param {any} L niveau normalisé
  */
 function spawnNPCs(L) {
-  const cnt = { tortue: 0, raie: 0, hippo: 0 };
+  const cnt = { tortue: 0, raie: 0, hippo: 0, lampion: 0 };
   L.npcs.forEach((n, li) => {
     const i = cnt[n.k]++;
+    if (n.k === 'lampion') { addNPC('lampion', makeLampion, n.pts, { li, hover: LAMPION.hover, minQ: 0, bob: 0.25, blob: 4, cast: true, yaw: LAMPION.yaw, hid: n.hidden, view: [1, 1, 1] }); return; }
     // case Ennemi cochée dans l'atelier : le PNJ devient un garde qui parcourt sa trajectoire, détecte et attaque
     if (isEnemy(n.k, CHARS)) { addEnemy(n.k, n.pts.map((p) => [p[0], p[1]]), 0, { level: 0, amp: n.k === 'hippo' ? 2.4 : undefined }); return; }
     if (n.k === 'tortue') addNPC('tortue', makeTortue, n.pts, { li, speed: 1.4 + i * 0.1, hover: 3.2 + i * 0.3, minQ: 1, blob: 2.6, cast: true, view: [9, 1.4, 2.2] });
@@ -1118,7 +1174,7 @@ let camAlt = 0;
  */
 function updateCam(rdtCam = 0) {
   camS.yaw = lerp(camS.yaw, camS.yawT, 0.14);
-  if (game.state === 'play') {
+  if (game.state === 'play' && !cinemaOn()) {
     const p = panStep(panHeld, camS.yaw, camS.dist, rdtCam);
     if (p.dx || p.dz) { camS.tx = clamp(camS.tx + p.dx, -PAN, PAN); camS.tz = clamp(camS.tz + p.dz, -PAN, PAN); camGoto = null; }
   }
@@ -1270,6 +1326,15 @@ function pickGround(ray) {
 }
 let lastTap = null;
 /**
+ * Fonction « ce point est dans un mur qui me bloque » pour le chemin d'un héros : les murs dont la hauteur bloque son niveau sont contournés, un héros assez haut passe par dessus. Null s'il n'y a rien à contourner.
+ * @param {any} h héros
+ * @returns {((x:number,z:number)=>boolean)|null}
+ */
+function wallsFor(h) {
+  const ws = obstacles.filter((o) => (o.t === 'wall' || o.t === 'herse') && blocksAt(o, h.lvl));
+  return ws.length ? (x, z) => ws.some((o) => obsDist(o, x, z) < o.r + HERO_PAD + 0.4) : null;
+}
+/**
  * Donne un ordre de marche ou de course à un héros et pose les repères visuels de destination. Sans effet pour un héros mort.
  * @param {number} i index du héros
  * @param {number} x destination
@@ -1277,9 +1342,10 @@ let lastTap = null;
  * @param {boolean} run vrai pour courir
  */
 function orderMove(i, x, z, run) {
-  if (!HEROES[i] || HEROES[i].dead) return;
+  if (!HEROES[i] || !isFree(HEROES[i]) || cinemaDeny()) return;
+  cancelUse(HEROES[i]);
   [x, z] = outOfHazards(hazards, x, z, HAZ_MARGIN);
-  const h = HEROES[i], wp = detour([[h.pos.x, h.pos.y], ...WALK.route(h.pos.x, h.pos.y, x, z)], hazards, HAZ_MARGIN).slice(1); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
+  const h = HEROES[i], wp = detour([[h.pos.x, h.pos.y], ...WALK.route(h.pos.x, h.pos.y, x, z, undefined, wallsFor(h))], hazards, HAZ_MARGIN).slice(1); h.target = new THREE.Vector2(wp[0][0], wp[0][1]); h.queue = wp.slice(1); h.run = !!run;
   h.mkM.color.set(run ? 0xfff2a8 : h.css); h.mk2.visible = !!run;
   h.mk.position.set(x, H(x, z) + 0.16, z); h.mk.visible = true;
   ripple.position.set(x, H(x, z) + 0.15, z); rippleT = 0; ripple.material.color.set(run ? 0xfff2a8 : h.css);
@@ -1290,13 +1356,21 @@ function orderMove(i, x, z, run) {
  * @param {number} cy ordonnée écran
  */
 function onTap(cx, cy) {
-  if (game.state !== 'play') return;
+  if (game.state !== 'play' || cinemaDeny()) return;
   const r = canvas.getBoundingClientRect(), px = cx - r.left, py = cy - r.top, now = performance.now();
+  if (aim) {
+    v2.set((px / W) * 2 - 1, -(py / Hh) * 2 + 1); rc.setFromCamera(v2, cam);
+    const g = pickGround(rc.ray); lastTap = null;
+    if (g) castSkill(aim.i, { x: g.x, z: g.z });
+    return;
+  }
   let best = -1, bd = 52, eb = null, ebd = 46;
-  HEROES.forEach((h, i) => { if (!h.active || h.dead) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
+  HEROES.forEach((h, i) => { if (!isFree(h)) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
   ENEMIES.forEach((e) => { if (!e.g.visible) return; v3.set(e.g.position.x, e.g.position.y + 0.9, e.g.position.z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < ebd) { ebd = d; eb = e; } });
   if (best >= 0 && (!eb || bd <= ebd)) { select(best); lastTap = null; return; }
   if (eb) { toggleZone(eb); lastTap = null; return; }
+  const pi = game.tp ? -1 : propAt(px, py);
+  if (pi >= 0) { if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; } useProp(selected, PROPS[pi]); lastTap = null; return; }
   v2.set((px / W) * 2 - 1, -(py / Hh) * 2 + 1); rc.setFromCamera(v2, cam);
   const hit = pickGround(rc.ray);
   if (hit) {
@@ -1344,7 +1418,7 @@ function toggleAllZones() { const on = !ENEMIES.some((x) => x.zoneOn) && !NPCS.s
  */
 function climb(i) {
   const h = HEROES[i];
-  if (!h.active || h.dead || game.state !== 'play') return;
+  if (!isFree(h) || game.state !== 'play' || cinemaDeny()) return;
   if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
   const r = climbRule(h.lvl, h.lvMax); h.lvT = HOVER_T; h.autoDown = false;
   if (r.atMax) { toast(h.name + ' : niveau maximum (' + h.lvMax + ')', true); audio.play('denied'); return; }
@@ -1356,7 +1430,7 @@ function climb(i) {
  */
 function dive(i) {
   const h = HEROES[i];
-  if (!h.active || h.dead || game.state !== 'play') return;
+  if (!isFree(h) || game.state !== 'play' || cinemaDeny()) return;
   if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
   if (h.lvl > 0) { h.lvl = 0; h.lvT = 0; h.autoDown = false; audio.play('dive'); }
 }
@@ -1386,11 +1460,11 @@ function zoomBy(f) { camS.dist = clamp(camS.dist * f, 22, game.state === 'edit' 
  * Sélectionne un héros et recentre la caméra sur lui.
  * @param {number} k index du héros
  */
-function pickHero(k) { if (!HEROES[k] || !HEROES[k].active || HEROES[k].dead) return; hideHint(); select(k); camGoto = { x: HEROES[k].pos.x, z: HEROES[k].pos.y }; }
+function pickHero(k) { if (!HEROES[k] || !isFree(HEROES[k])) return; hideHint(); select(k); camGoto = { x: HEROES[k].pos.x, z: HEROES[k].pos.y }; }
 /**
  * Sélectionne le héros actif suivant (touche Tab).
  */
-function nextHero() { for (let k = 1; k <= HEROES.length; k++) { const j = (selected + k) % HEROES.length; if (HEROES[j].active && !HEROES[j].dead) { pickHero(j); return; } } }
+function nextHero() { for (let k = 1; k <= HEROES.length; k++) { const j = (selected + k) % HEROES.length; if (isFree(HEROES[j])) { pickHero(j); return; } } }
 /**
  * Coupe ou rétablit le son et enregistre le réglage (touche M).
  */
@@ -1401,7 +1475,7 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || bench.on || $('#rep').classList.contains('on')) return;
   audio.unlock();
   if (PAN_CODES[e.code] && game.state === 'play' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); panHeld[PAN_CODES[e.code]] = true; hideHint(); return; }
-  if (e.code === 'Escape') { e.preventDefault(); ui.escape(); return; }
+  if (e.code === 'Escape') { e.preventDefault(); if (aim) { cancelAim(); return; } ui.escape(); return; }
   const act = matchAction(keymap, e); if (!act) return;
   if (act === 'mute') { e.preventDefault(); if (!e.repeat) toggleMute(); return; }
   if (act === 'quicksave' || act === 'quickload') { e.preventDefault(); if (!e.repeat) { if (act === 'quicksave') saveGame(QUICK); else loadGame(QUICK); } return; }
@@ -1410,6 +1484,8 @@ window.addEventListener('keydown', (e) => {
   switch (act) {
     case 'climb': if (!rep) climb(selected); hideHint(); break;
     case 'dive': if (!rep) dive(selected); hideHint(); break;
+    case SKILL_ACTION: if (!rep) useSkill(selected); hideHint(); break;
+    case 'skip': if (!rep) cinemaSkip(); break;
     case 'pause': setSpeed(0); break;
     case 'speed1': setSpeed(1); break;
     case 'speed2': setSpeed(2); break;
@@ -1616,7 +1692,7 @@ const ui = createUI({
   keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
   nq: () => NQ, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
-  saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k),
+  saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k), useSkill: (k) => useSkill(k),
   levelChanged: () => { ensureLevel(); }, previewCanvas: () => ensureMini(), levelGeom: () => levelGeom(),
   saved: { list: () => listLevels(), remove: (id) => deleteLevel(id), importText: (t) => importLevelText(t), exportOne: (id) => exportSaved(id), exportCurrent: () => download('niveau-' + slug(LV.name) + '.json', JSON.stringify(LV, null, 1)), exportAll: () => exportSavedAll() },
   openEditor: (m) => openEditor(m), backToEditor: () => backToEditor(),
@@ -1627,7 +1703,7 @@ ui.buildHeroBar();
  * Sélectionne un héros comme héros actif : anneau, puce de la barre des héros.
  * @param {number} i index du héros
  */
-function select(i) { if (!HEROES[i].active || HEROES[i].dead) return; if (i !== selected) audio.play('select'); selected = i; ui.setSelected(i); selRing.material.color.set(HEROES[i].css); }
+function select(i) { if (!isFree(HEROES[i])) return; if (i !== selected) audio.play('select'); selected = i; ui.setSelected(i); selRing.material.color.set(HEROES[i].css); }
 select(0);
 $('#rotL').addEventListener('click', () => { camS.yawT += Math.PI / 2; hideHint(); });
 $('#rotR').addEventListener('click', () => { camS.yawT -= Math.PI / 2; hideHint(); });
@@ -1679,7 +1755,7 @@ function drawMini() {
   mctx.closePath(); mctx.stroke();
   const [ox, oy] = P(wreckPos.x, wreckPos.z); mctx.fillStyle = '#ffd25a'; mctx.beginPath(); mctx.moveTo(ox, oy - 6); mctx.lineTo(ox + 5, oy); mctx.lineTo(ox, oy + 6); mctx.lineTo(ox - 5, oy); mctx.closePath(); mctx.fill(); mctx.strokeStyle = '#4a3200'; mctx.lineWidth = 1; mctx.stroke();
   ENEMIES.forEach((e) => { const [px, py] = P(e.x, e.z); mctx.fillStyle = e.alert > 0 ? '#ff3a30' : colorOf(e.kind); mctx.beginPath(); mctx.arc(px, py, 3.2, 0, TAU); mctx.fill(); mctx.strokeStyle = 'rgba(0,0,0,0.6)'; mctx.lineWidth = 1; mctx.stroke(); });
-  HEROES.forEach((h, i) => { if (!h.active || h.dead) return; const [px, py] = P(h.pos.x, h.pos.y); mctx.fillStyle = h.css; mctx.beginPath(); mctx.arc(px, py, i === selected ? 4.6 : 3.4, 0, TAU); mctx.fill(); mctx.strokeStyle = i === selected ? '#fff' : 'rgba(0,0,0,0.7)'; mctx.lineWidth = i === selected ? 2 : 1; mctx.stroke(); });
+  HEROES.forEach((h, i) => { if (!isFree(h)) return; const [px, py] = P(h.pos.x, h.pos.y); mctx.fillStyle = h.css; mctx.beginPath(); mctx.arc(px, py, i === selected ? 4.6 : 3.4, 0, TAU); mctx.fill(); mctx.strokeStyle = i === selected ? '#fff' : 'rgba(0,0,0,0.7)'; mctx.lineWidth = i === selected ? 2 : 1; mctx.stroke(); });
 }
 let miniDown = false;
 /**
@@ -1744,9 +1820,565 @@ let toastT = 0;
  */
 function toast(msg, info) { const t = $('#toast'); t.textContent = msg; t.classList.toggle('info', !!info); t.classList.add('on'); toastT = info ? 1.8 : 2.2; }
 /**
+ * File des dialogues : les répliques d'une scène s'affichent l'une après l'autre en bas de l'écran, en temps réel, sans jamais mettre le jeu en pause.
+ */
+const dialog = createDialog();
+/** Réplique actuellement dessinée dans la boîte de dialogue (pour ne reconstruire le DOM que quand elle change). */
+let dlgCur = null;
+/** Élément DOM de la boîte de dialogue, trouvé à la première image. */
+let dlgEl = null;
+/**
+ * Fait avancer la boîte de dialogue : temps réel écoulé (gelé quand le menu de pause est ouvert), réplique courante dessinée avec la couleur et l'initiale de son locuteur.
+ * Les répliques ne s'affichent qu'en partie (jeu ou pause), jamais dans le menu, l'éditeur ni l'atelier.
+ * @param {number} rdt temps réel écoulé, en secondes
+ */
+function stepDialog(rdt) {
+  const on = game.state === 'play' || game.state === 'paused';
+  const el = dlgEl || (dlgEl = $('#dlg'));
+  if (!on) { if (dlgCur) { dlgCur = null; el.classList.remove('on'); } return; }
+  const c = dialog.step(game.state === 'paused' ? 0 : rdt);
+  if (c === dlgCur) return;
+  dlgCur = c; el.textContent = '';
+  if (!c) { el.classList.remove('on'); return; }
+  const sp = c.who ? SPEAKERS[c.who] : null;
+  if (sp) { const p = document.createElement('i'); p.textContent = sp.ini; p.style.background = sp.css; const n = document.createElement('b'); n.textContent = sp.name; n.style.color = sp.css; el.append(p, n); }
+  const t = document.createElement('span'); t.textContent = c.text; el.append(t);
+  el.classList.add('on'); el.classList.toggle('plain', !sp);
+}
+/** Événements nommés déjà émis pendant cette partie : un événement ne part qu'une fois. */
+const firedEv = new Set();
+/**
+ * Joue une scène du niveau : ses répliques entrent dans la file des dialogues.
+ * @param {string} id identifiant de la scène (table `scenes` du niveau)
+ * @returns {boolean} faux si la scène n'existe pas
+ */
+function playScene(id) {
+  const s = (LV.scenes || []).find((x) => x.id === id); if (!s) return false;
+  if (sceneKind(s) === 'talk') { dialog.push(s.lines); return true; }
+  CIN.list.push(s); return true;
+}
+/**
+ * File des scènes figées (cartes-titres et caméra guidée, SCN02) : `cur` est la lecture en cours, `scene` sa scène, `skip` une demande de saut du joueur.
+ * @type {{list:any[], cur:any|null, scene:any|null, skip:boolean}}
+ */
+const CIN = { ...createQueue(), scene: null, skip: false };
+/** Héros dont la fin de mission attend la fin des scènes figées (épilogue de la mission 1), ou null. */
+let endAfter = null;
+/**
+ * Vrai pendant une carte-titre ou une caméra guidée : la simulation est figée et les ordres sont refusés.
+ * @returns {boolean}
+ */
+const cinemaOn = () => !!CIN.cur;
+document.getElementById('card')?.addEventListener('click', () => { cinemaSkip(); });
+/**
+ * Refuse un ordre pendant une scène figée : message court, son de refus.
+ * @returns {boolean} vrai si une scène est en cours (l'ordre doit être abandonné)
+ */
+function cinemaDeny() {
+  if (!CIN.cur) return false;
+  toast('Scène en cours : Entrée pour la passer', true); audio.play('denied'); return true;
+}
+/**
+ * Remet à zéro les scènes figées (nouvelle partie, chargement) : carte masquée, caméra libre.
+ */
+function resetCinema() {
+  CIN.list.length = 0; CIN.cur = null; CIN.scene = null; CIN.skip = false; endAfter = null;
+  document.body.classList.remove('cine'); const c = $('#card'); if (c) c.classList.remove('on');
+}
+/**
+ * Passe la scène figée en cours (touche de saut, clic sur la carte).
+ * @returns {boolean} vrai s'il y avait une scène à passer
+ */
+function cinemaSkip() { if (!CIN.cur) return false; CIN.skip = true; return true; }
+/**
+ * Fait avancer les scènes figées : démarre la suivante quand la file n'est pas vide, déplace la caméra guidée, rend la main au héros choisi à la fin,
+ * et termine la mission qui attendait la fin de l'épilogue. Ne tourne que pendant la partie (ni menu, ni pause menu).
+ * @param {number} rdt temps réel écoulé, en secondes (déjà borné)
+ */
+function cinemaTick(rdt) {
+  const card = $('#card');
+  if (game.state !== 'play') { if (card) card.classList.remove('on'); return; }
+  if (!CIN.cur && CIN.list.length) {
+    const s = CIN.list.shift(); CIN.scene = s; CIN.cur = cinemaStart(s, { x: camS.tx, z: camS.tz }); CIN.skip = false;
+    document.body.classList.add('cine'); camGoto = null; ptrs.clear(); tapStart = null; if (aim) cancelAim();
+    if (CIN.cur.kind === 'card') { card.querySelector('p').textContent = cardText(s); card.classList.add('on'); } else dialog.push(s.lines);
+  }
+  if (CIN.cur) {
+    const r = cinemaStep(CIN.cur, rdt, CIN.skip); CIN.skip = false;
+    if (r.cam) { camS.tx = r.cam.x; camS.tz = r.cam.z; }
+    if (r.done) {
+      const kind = CIN.cur.kind; CIN.cur = null; CIN.scene = null; card.classList.remove('on');
+      if (!CIN.list.length) {
+        document.body.classList.remove('cine');
+        if (kind === 'cam') { const h = HEROES[selected]; if (h) camGoto = { x: h.pos.x, z: h.pos.y }; }
+      }
+    }
+  }
+  if (!CIN.cur && !CIN.list.length && endAfter) { const h = endAfter; endAfter = null; endMission(h); }
+}
+/**
+ * Ce que chaque action de la table `events` du niveau fait. Les actions des lots suivants (déverrouiller un héros, ouvrir un objet, couper le coût de l'alerte, faire apparaître un PNJ, effet de vision) s'ajoutent ici.
+ * @type {Record<string,(b:any)=>void>}
+ */
+const EV_DO = {
+  scene: (b) => { playScene(b.id); },
+  unlock: (b) => unlockHero(b.id),
+  open: (b) => { const q = PROPS.find((x) => x.d.id === b.id); if (q) openProp(q); },
+  cutcost: () => stopCost(),
+  vision: (b) => addVision(b.grp || '', b.f, b.t),
+  spawn: (b) => { const n = NPCS.find((x) => x.li === b.n); if (n) revealNpc(n); },
+};
+/**
+ * Émet un événement nommé : toutes ses liaisons de la table `events` s'exécutent, une seule fois par partie.
+ * @param {string} name nom de l'événement
+ * @returns {boolean} faux si le nom est invalide ou si l'événement est déjà parti
+ */
+function emitEvent(name) {
+  const ev = evName(name); if (!ev || firedEv.has(ev)) return false;
+  firedEv.add(ev);
+  if (ev === COST_OFF_EVENT) stopCost();
+  (LV.events || []).forEach((b) => { if (b.ev === ev && EV_DO[b.do]) EV_DO[b.do](b); });
+  NPCS.forEach((n) => { if (n.hid === ev) revealNpc(n); });
+  return true;
+}
+
+/* ------------------------------------------------------------ objets interactifs, herses, héros enfermés (v2, lot 5) */
+/**
+ * Objets interactifs vivants du niveau : définition du niveau (`d`), état (`st`), position d'une herse (`anim`, 0 ouverte à 1 fermée), maillage (`g`), obstacle de herse (`ob`),
+ * demande de fermeture à l'alerte (`closeReq`, `retry`) et marque d'une herse fermée par l'alerte (`byAlert`).
+ * @type {{d:any, st:'open'|'closed', anim:number, g:THREE.Group, ob:any, closeReq:boolean, retry:number, byAlert:boolean, dimUntil:number}[]}
+ */
+const PROPS = [];
+/** Temps de calme écoulé (aucun garde en alerte), pour rouvrir les herses fermées par l'alerte. */
+let calmT = 0;
+/** Vrai si l'alarme scriptée d'une zone a déjà sonné pendant cette partie (le piège « hurt » n'agit qu'après elle). */
+let alarmed = false;
+/** Fermeture des herses à l'alerte : coupée par l'événement qui met fin à l'acte II (lots suivants). */
+/** Dernier refus affiché par zone de victoire à quatre, pour ne pas répéter le message à chaque image. */
+const trigDeny = [];
+/**
+ * Hauteur du pied d'un objet : le sol, relevé à l'altitude de son niveau minimal (un levier sur un rempart, une cage suspendue).
+ * @param {any} d objet du niveau
+ * @returns {number}
+ */
+function propY(d) { return H(d.x, d.z) + (d.lv ? d.lv * LV_H - 0.5 : 0); }
+/**
+ * Crée les objets interactifs d'un niveau (modèles, obstacles des herses) et leur état de départ. Appelée par `buildObjects`, après le retrait des anciens.
+ * @param {any} L niveau normalisé
+ */
+function buildProps(L) {
+  PROPS.length = 0;
+  (L.props || []).forEach((d) => {
+    const g = makePropMesh(d), p = { d, st: propStart(d), anim: 0, g, ob: null, closeReq: false, retry: 0, byAlert: false, dimUntil: 0 };
+    if (d.k === 'herse') {
+      const dx = d.x2 - d.x, dz = d.z2 - d.z, y = H((d.x + d.x2) / 2, (d.z + d.z2) / 2);
+      g.position.set((d.x + d.x2) / 2, y, (d.z + d.z2) / 2); g.rotation.y = -Math.atan2(dz, dx);
+      p.ob = { x: (d.x + d.x2) / 2, z: (d.z + d.z2) / 2, r: d.w / 2, o: -1, t: 'herse', top: 0, ax: d.x, az: d.z, bx: d.x2, bz: d.z2 };
+      obstacles.push(p.ob);
+    } else g.position.set(d.x, propY(d), d.z);
+    p.anim = d.k === 'herse' ? (p.st === 'closed' ? 1 : 0) : 0; syncProp(p);
+    scene.add(g); worldObjs.push(g); objParts.push(g); PROPS.push(p);
+  });
+}
+/**
+ * Remet les objets dans leur état de départ (nouvelle partie) : herses ouvertes ou fermées d'un coup, plus de demande de fermeture.
+ */
+function resetProps() {
+  PROPS.forEach((p) => { p.st = propStart(p.d); p.anim = p.d.k === 'herse' && p.st === 'closed' ? 1 : 0; p.closeReq = false; p.retry = 0; p.byAlert = false; syncProp(p); });
+  calmT = 0; alarmed = false; trigDeny.length = 0;
+}
+/**
+ * Règle le modèle et l'obstacle d'un objet d'après son état.
+ * @param {any} p objet vivant
+ */
+function syncProp(p) {
+  const ed = game.state === 'edit';
+  paintProp(p.g, p.d, ed ? 'closed' : p.st, ed ? 1 : p.anim);
+  if (p.ob) p.ob.top = herseTop(p.d, p.anim);
+}
+/**
+ * Passe un objet à l'état ouvert (ou fait descendre sa herse), puis émet son événement. Sans effet s'il est déjà ouvert.
+ * @param {any} p objet vivant
+ * @returns {boolean} faux s'il l'était déjà
+ */
+function openProp(p) {
+  if (p.st === 'open') return false;
+  p.st = 'open'; p.closeReq = false; p.byAlert = false; syncProp(p);
+  if (p.d.ev) emitEvent(p.d.ev);
+  return true;
+}
+/**
+ * Demande à la herse de se fermer (elle descend en 3 s) : appelée par l'alerte, jamais par un héros.
+ * @param {any} p herse vivante
+ * @param {boolean} byAlert vrai si c'est l'alerte qui la ferme (elle se rouvrira au retour au calme)
+ */
+function closeHerse(p, byAlert) { p.st = 'closed'; p.closeReq = false; p.byAlert = byAlert; }
+/**
+ * Un garde passe en alerte en (x, z) : la herse marquée `alert`, ouverte, la plus proche de lui reçoit une demande de fermeture. Sans effet si les herses d'alerte sont coupées.
+ * @param {number|null} x position du garde ou du déclencheur
+ * @param {number|null} z position du garde ou du déclencheur
+ */
+function alertHerse(x, z) {
+  if (!herseCostNow(LV, firedEv) || x == null || z == null || !PROPS.length) return;
+  const i = herseToClose(PROPS.map((p) => p.d), PROPS.map((p) => (p.st === 'open' ? 0 : 1)), x, z);
+  if (i >= 0) { PROPS[i].closeReq = true; PROPS[i].retry = 0; }
+}
+/**
+ * Un héros se trouve-t-il à moins de PROP_RULES.nearR mètres du segment de la herse (au sol) ?
+ * @param {any} d herse du niveau
+ * @returns {boolean}
+ */
+function heroNearHerse(d) { return HEROES.some((h) => h.active && !h.dead && segDist(h.pos.x, h.pos.y, d.x, d.z, d.x2, d.z2) < PROP_RULES.nearR + 1e-9); }
+/**
+ * Y a-t-il une alerte en ce moment ? Alarme scriptée en cours ou garde en alerte (renforts compris).
+ * @returns {boolean}
+ */
+function alertedNow() { return alarmT > 0 || ENEMIES.some((e) => !e.harmless && !e.demo && e.alert > 0); }
+/**
+ * Fait vivre les herses : mouvement en 3 s, fermeture demandée par l'alerte (reportée d'une seconde tant qu'un héros est trop près), réouverture 8 s après le retour au calme.
+ * @param {number} dt temps de jeu écoulé
+ */
+function stepProps(dt) {
+  const alerted = alertedNow();
+  calmT = calmStep(calmT, alerted, dt);
+  PROPS.forEach((p) => {
+    if (p.dimUntil && T >= p.dimUntil) { p.dimUntil = 0; p.st = propStart(p.d); syncProp(p); }
+    if (p.d.k !== 'herse') return;
+    if (p.closeReq) {
+      if (!alerted) p.closeReq = false;
+      else { const r = closeDecision(p.retry, heroNearHerse(p.d), dt); p.retry = r.retry; if (r.close) closeHerse(p, true); }
+    }
+    if (p.byAlert && p.st === 'closed' && reopenDue(calmT)) { p.st = 'open'; p.byAlert = false; }
+    const a = herseStep(p.anim, p.st === 'closed', dt);
+    if (a !== p.anim) { p.anim = a; syncProp(p); }
+  });
+}
+/**
+ * Index (dans PROPS) de l'objet interactif le plus proche d'un point de l'écran, à moins de 46 pixels, ou -1.
+ * @param {number} px abscisse dans la zone d'affichage
+ * @param {number} py ordonnée dans la zone d'affichage
+ * @returns {number}
+ */
+function propAt(px, py) {
+  let best = -1, bd = 46;
+  PROPS.forEach((p, i) => {
+    if (p.g.userData.inert) return;
+    const d = p.d, pts = p.d.k === 'herse' ? [[d.x, d.z], [d.x2, d.z2], [(d.x + d.x2) / 2, (d.z + d.z2) / 2]] : [[d.x, d.z]], y = (p.d.k === 'herse' ? H(d.x, d.z) : propY(d)) + (p.g.userData.pick || 1.4);
+    pts.forEach(([x, z]) => { v3.set(x, y, z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, dd = Math.hypot(sx - px, sy - py); if (dd < bd) { bd = dd; best = i; } });
+  });
+  return best;
+}
+/** Barre de progression d'une action, un élément par héros (créé à la demande). */
+function actBar(h) {
+  if (!h.actEl) { const e = document.createElement('div'); e.className = 'actbar'; e.appendChild(document.createElement('i')); $('#toast').parentElement.appendChild(e); h.actEl = e; }
+  return h.actEl;
+}
+/**
+ * Annule l'action ou la marche vers un objet d'un héros, sans effet : un ordre de déplacement, une capture ou une blessure arrêtent tout.
+ * @param {any} h héros
+ */
+function cancelUse(h) { h.useP = null; h.act = null; if (h.actEl) h.actEl.classList.remove('on'); }
+/**
+ * Clic sur un objet : le héros choisi y va. Un refus (héros non autorisé, événement préalable manquant, altitude insuffisante, objet déjà fait) s'affiche en une ligne et rien ne change.
+ * À 2 m l'action démarre toute seule (`stepUse`).
+ * @param {number} i index du héros
+ * @param {any} p objet vivant
+ * @returns {boolean} faux si refusé
+ */
+function useProp(i, p) {
+  const h = HEROES[i]; if (!h || !isFree(h) || cinemaDeny()) return false;
+  const r = canUse(p.d, h.id, h.alt, firedEv, p.st);
+  if (!r.ok) { toast(r.msg, true); ui.log(h.name + ' : ' + r.msg, 'info'); audio.play('denied'); return false; }
+  const d = p.d; let nx = d.x, nz = d.z;
+  if (d.k === 'herse') { const dx = d.x2 - d.x, dz = d.z2 - d.z, l2 = dx * dx + dz * dz || 1, t = clamp(((h.pos.x - d.x) * dx + (h.pos.y - d.z) * dz) / l2, 0, 1); nx = d.x + dx * t; nz = d.z + dz * t; }
+  const dd = Math.hypot(nx - h.pos.x, nz - h.pos.y);
+  if (dd <= PROP_RULES.reach) { cancelUse(h); h.target = null; h.queue = []; h.useP = p; h.act = { p, t: 0 }; }
+  else { const k = Math.max(0, dd - PROP_RULES.stand) / dd; orderMove(i, h.pos.x + (nx - h.pos.x) * k, h.pos.y + (nz - h.pos.y) * k, false); h.useP = p; }
+  audio.play('order'); return true;
+}
+/**
+ * Fait avancer l'action d'un héros : marche vers l'objet, puis progression pendant la durée de l'objet. Elle s'arrête sans effet si le héros n'est plus libre, s'il s'éloigne à plus de 2 m, si l'objet est devenu inutilisable ou si l'altitude requise est perdue.
+ * @param {any} h héros
+ * @param {number} dt temps de jeu écoulé
+ */
+function stepUse(h, dt) {
+  if (!h.useP) { if (h.actEl && h.actEl.classList.contains('on')) h.actEl.classList.remove('on'); return; }
+  const p = h.useP, d = p.d;
+  if (!isFree(h) || game.state !== 'play') { cancelUse(h); return; }
+  const near = d.k === 'herse' ? segDist(h.pos.x, h.pos.y, d.x, d.z, d.x2, d.z2) : Math.hypot(h.pos.x - d.x, h.pos.y - d.z);
+  if (!h.act) {
+    if (h.target || (h.queue && h.queue.length)) return;
+    if (near <= PROP_RULES.reach) h.act = { p, t: 0 }; else { toast('Impossible d\'atteindre l\'objet', true); cancelUse(h); return; }
+  }
+  const r = canUse(d, h.id, h.alt, firedEv, p.st);
+  if (!r.ok || near > PROP_RULES.reach + 0.5) { if (!r.ok && p.st !== 'open') { toast(r.msg, true); ui.log(h.name + ' : ' + r.msg, 'info'); } cancelUse(h); return; }
+  const s = useStep(h.act.t, propDuration(d), dt); h.act.t = s.t;
+  const bar = actBar(h); v3.set(d.k === 'herse' ? (d.x + d.x2) / 2 : d.x, propY(d) + (p.g.userData.pick || 1.4) + 1.4, d.k === 'herse' ? (d.z + d.z2) / 2 : d.z).project(cam);
+  bar.classList.toggle('on', v3.z < 1); bar.style.left = ((v3.x * 0.5 + 0.5) * W) + 'px'; bar.style.top = ((-v3.y * 0.5 + 0.5) * Hh) + 'px'; bar.firstChild.style.width = Math.round(s.frac * 100) + '%';
+  if (s.done) finishUse(h, p);
+}
+/**
+ * Fin d'une action : l'objet passe à l'état ouvert, les objets qu'il ouvre aussi (`opens`) suivent, et l'événement de l'objet est émis.
+ * @param {any} h héros qui a agi
+ * @param {any} p objet vivant
+ */
+function finishUse(h, p) {
+  cancelUse(h);
+  ui.log(h.name + ' : ' + actionLabel(p.d).toLowerCase() + ' (' + PROP_NAMES[p.d.k].toLowerCase() + ')', 'info'); audio.play('zone');
+  openProp(p);
+  (p.d.opens || []).forEach((id) => { const q = PROPS.find((x) => x.d.id === id); if (q) openProp(q); });
+}
+/**
+ * Déverrouille un héros enfermé, dans la même image : il redevient sélectionnable et commandable.
+ * @param {string} id identifiant du héros
+ */
+function unlockHero(id) {
+  const h = HEROES.find((x) => x.id === id); if (!h || !h.locked) return;
+  h.locked = false; h.lvT = HOVER_T; ui.log(h.name + ' est libéré', 'info'); audio.play('select');
+}
+
+/* ------------------------------------------------------------ coût de l'alerte, renforts, effets de vision (v2, lot 6) */
+/** Épisode de renforts en cours (voir alertcost.js). */
+const REINF = createReinf();
+/** Dernière position où un garde a vu un héros : les renforts s'y rendent. */
+let lastSeen = null;
+/**
+ * Effets de vision en cours (treuil des lanternes, lampe du phare) : groupe visé ('' = tous), facteur et temps de fin.
+ * @type {{grp:string,f:number,until:number}[]}
+ */
+const visionFx = [];
+/** Renforts arrivés à leur point de retrait pendant l'image, retirés à la fin de la boucle des gardes. */
+const retired = [];
+/** Position et cap de la baie de Lampion : galerie de la grande herse au niveau 1 (hypothèse : voir le rapport). */
+const LAMPION = { hover: LV_H, yaw: -Math.PI / 2 };
+/**
+ * Remet à zéro le coût de l'alerte pour une nouvelle partie ou un chargement : plus de renfort, plus d'effet de vision, épisode vide (arrêté si `acte3` est déjà venu).
+ */
+function resetReinforce() {
+  ENEMIES.filter((e) => e.hunter).forEach(removeEnemy);
+  const fresh = createReinf(); Object.assign(REINF, fresh); REINF.stopped = firedEv.has(COST_OFF_EVENT);
+  lastSeen = null; visionFx.length = 0; retired.length = 0;
+  ENEMIES.forEach((e) => { if (e.kind !== 'meduse' && e.vm !== 1) { e.vm = 1; setGuardVision(e); } });
+  PROPS.forEach((p) => { p.dimUntil = 0; });
+}
+/**
+ * Arrête le coût de l'alerte (événement `acte3` ou action `cutcost`) : plus d'épisode, plus de fermeture de herse à l'alerte, les renforts en vie rentrent.
+ */
+function stopCost() {
+  reinfStop(REINF); PROPS.forEach((p) => { p.closeReq = false; });
+  retreatReinforcements();
+}
+/**
+ * Ajoute un effet de vision : les gardes à lanterne du groupe voient `f` fois moins loin pendant `t` secondes, les lanternes du groupe s'éteignent si `f` est inférieur à 1.
+ * @param {string} grp groupe visé ('' = tous les gardes à lanterne)
+ * @param {number} f facteur de portée
+ * @param {number} t durée en secondes
+ * @param {boolean} [quiet] vrai pour un rechargement de sauvegarde : ni journal ni son
+ */
+function addVision(grp, f, t, quiet = false) {
+  visionFx.push({ grp, f, until: T + t });
+  if (f < 1) PROPS.forEach((p) => { if (p.d.k === 'lanterne' && grp && p.d.grp === grp) { p.st = 'closed'; p.dimUntil = T + t; syncProp(p); } });
+  if (quiet) return;
+  ui.log(f < 1 ? 'Les gardes voient moins loin pendant ' + Math.round(t) + ' s' : 'Les gardes voient plus loin pendant ' + Math.round(t) + ' s', 'info');
+  audio.play('zone');
+}
+/**
+ * Révèle un PNJ caché. Pour Lampion, l'événement `acte3` est émis à son arrivée : il arrête le coût de l'alerte.
+ * @param {any} n PNJ vivant
+ */
+function revealNpc(n) {
+  n.hid = '';
+  if (n.kind === 'lampion') { ui.log('Lampion apparaît', 'alert'); emitEvent(COST_OFF_EVENT); }
+}
+/**
+ * Fait faire demi-tour aux renforts en vie : chacun rejoint le point d'apparition le plus proche, puis il est retiré.
+ */
+function retreatReinforcements() {
+  const sp = LV.spawns || [];
+  ENEMIES.forEach((e) => { if (!e.hunter || e.retreat) return; const p = nearestSpawn(sp, e) || { x: e.x, z: e.z }; e.retreat = { x: p.x, z: p.z, t: 0 }; e.inv = null; });
+}
+/**
+ * Un renfort qui rentre : marche vers son point de retrait et se fait retirer à l'arrivée, ou après `retreatMax` secondes au plus.
+ * @param {any} e renfort
+ * @param {number} dt durée du pas en secondes
+ */
+function stepRetreat(e, dt) {
+  const r = e.retreat, dx = r.x - e.x, dz = r.z - e.z, d = Math.hypot(dx, dz); r.t += dt;
+  if (d < 1 || r.t > ALERT_COST.retreatMax) { if (!retired.includes(e)) retired.push(e); return; }
+  e.heading = Math.atan2(dx, dz); const st = Math.min(d, e.patrol.speed * dt); e.x += dx / d * st; e.z += dz / d * st; e.mv = 1; e.scan = lerp(e.scan, 0, 0.1);
+}
+/**
+ * Fait apparaître des renforts au point donné : baudroies de niveau 0, marquées `spawned` et `hunter`, qui vont à la dernière position vue d'un héros puis cherchent 8 s.
+ * @param {{x:number,z:number}} p point d'apparition
+ * @param {number} n nombre de renforts
+ */
+function spawnReinforcements(p, n) {
+  if (n <= 0) return;
+  const tgt = lastSeen || REINF.from || p, heading = Math.atan2(tgt.x - p.x, tgt.z - p.z);
+  spawnSlots(p, n, heading).forEach((s) => {
+    const e = spawnGuard('baudroie', 0, s.x, s.z, heading); e.hunter = true;
+    e.inv = { x: tgt.x, z: tgt.z, phase: 'go', t: 0, stay: ALERT_COST.search };
+  });
+  ui.log('Des renforts arrivent', 'alert'); audio.play('alert');
+}
+/**
+ * Fait vivre le coût de l'alerte : effets de vision, épisode de renforts (arrivée après 10 s, retrait après 20 s de calme).
+ * @param {number} dt temps de jeu écoulé
+ */
+function stepReinforce(dt) {
+  pruneFx(visionFx, T);
+  if (!(LV.spawns && LV.spawns.length) && !ENEMIES.some((e) => e.hunter)) return;
+  const heroes = HEROES.filter((h) => h.active && !h.dead && !h.locked).map((h) => ({ x: h.pos.x, z: h.pos.y }));
+  const clear = (/** @type {number} */ ax, /** @type {number} */ az, /** @type {number} */ bx, /** @type {number} */ bz) => WALK.clear(ax, az, bx, bz) && !(obstacles.length && wallBlocksView(obstacles, ax, az, 0, bx, bz, 0));
+  const r = reinfStep(REINF, dt, { calmT, alive: ENEMIES.filter((e) => e.hunter).length, spawns: LV.spawns || [], heroes, clear });
+  if (r.spawn) spawnReinforcements(r.spawn, r.n);
+  if (r.retreat) retreatReinforcements();
+}
+/**
  * Affiche l'aide de départ avec les touches actuelles.
  */
 function showHint() { hintShown = !!opts.hint; $('#hint').classList.toggle('off', !opts.hint); ui.refreshHint(); clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 16000); }
+
+/* ------------------------------------------------------------ compétences des héros (v2, lot 7) */
+/**
+ * Nuages d'encre en cours : centre, rayon, temps de fin et maillage.
+ * @type {{x:number,z:number,r:number,until:number,t0:number,m:any}[]}
+ */
+const INK = [];
+/**
+ * Leurres du Mirage : position, altitude du point visé, temps de fin, maillage et gardes qui l'ont déjà examiné.
+ * @type {{x:number,y:number,z:number,alt:number,until:number,t0:number,m:any,by:Set<any>}[]}
+ */
+const DECOYS = [];
+/**
+ * Anneaux d'effet (claquement du Fracas) : maillage, début, fin, rayon final.
+ * @type {{m:any,t0:number,until:number,r:number}[]}
+ */
+const skillFx = [];
+/** Visée en cours : index du héros qui attend le clic, ou null. */
+let aim = null;
+/**
+ * Retire un maillage d'effet de la scène et libère sa géométrie et sa matière.
+ * @param {{m:any}} f effet
+ */
+function dropFx(f) { scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); }
+/**
+ * Annule la visée en cours sans lancer la compétence ni démarrer la recharge.
+ */
+function cancelAim() { if (!aim) return; aim = null; document.body.classList.remove('aiming'); toast('Visée annulée', true); }
+/**
+ * Remet les compétences à zéro pour une nouvelle partie ou un chargement : recharges prêtes, aucun nuage, aucun leurre, plus d'élan ni de visée.
+ */
+function resetSkills() {
+  aim = null; document.body.classList.remove('aiming');
+  INK.splice(0).forEach(dropFx); DECOYS.splice(0).forEach(dropFx); skillFx.splice(0).forEach(dropFx);
+  HEROES.forEach((h) => { h.cd = 0; h.dash = null; });
+}
+/**
+ * Pose un anneau lumineux à plat sur le sol qui grandit puis s'efface (retour visuel du Fracas).
+ * @param {number} x position au sol
+ * @param {number} z position au sol
+ * @param {number} r rayon final en mètres
+ * @param {number} col couleur
+ * @param {number} dur durée en secondes
+ */
+function addRing(x, z, r, col, dur) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }));
+  m.position.set(x, H(x, z) + 0.3, z); m.scale.setScalar(0.5); m.renderOrder = 6; scene.add(m); skillFx.push({ m, t0: T, until: T + dur, r });
+}
+/**
+ * Lance la compétence d'un héros : vérifie qu'il le peut, puis demande la visée au clic ou la lance tout de suite (Encre). La touche E la lance pour le héros choisi, la puce du héros pour ce héros.
+ * @param {number} i index du héros
+ * @returns {boolean} vrai si la compétence est lancée ou si la visée commence
+ */
+function useSkill(i) {
+  /** @type {any} */
+  const h = HEROES[i], s = h && skillOf(h.id); if (!h || !s || game.state !== 'play' || cinemaDeny()) return false;
+  const r = canCast(h, h.cd);
+  if (!r.ok) { toast(s.name + ' : ' + r.msg, true); ui.log(h.name + ' : ' + s.name + ' impossible (' + r.msg.toLowerCase() + ')', 'info'); audio.play('denied'); return false; }
+  if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return false; }
+  if (aim && aim.i === i) { cancelAim(); return false; }
+  if (s.aim === 'self') return castSkill(i, null);
+  aim = { i }; document.body.classList.add('aiming'); select(i);
+  toast(s.name + ' : cliquez ' + (s.aim === 'dir' ? 'la direction' : 'le point') + ' (Échap annule)', true); audio.play('select'); return true;
+}
+/**
+ * Exécute la compétence d'un héros vers le point cliqué : élan de Murène, claquement du Crabe, nuage de Calamar, leurre de la Seiche. Lance la recharge.
+ * @param {number} i index du héros
+ * @param {{x:number,z:number}|null} to point cliqué (null pour l'Encre)
+ * @returns {boolean} faux si le clic ne donne pas de direction exploitable (la visée continue)
+ */
+function castSkill(i, to) {
+  /** @type {any} */
+  const h = HEROES[i], s = h && skillOf(h.id); if (!h || !s) return false;
+  const r = canCast(h, h.cd); if (!r.ok) { aim = null; document.body.classList.remove('aiming'); return false; }
+  const from = { x: h.pos.x, z: h.pos.y };
+  if (h.id === 'murene') {
+    const p = to && aimPoint('dir', from, to, SKILL_RULES.dashDist); if (!p) { toast('Trop près : cliquez plus loin', true); return false; }
+    cancelUse(h); h.target = null; h.queue = []; h.run = false; h.mk.visible = false;
+    const dx = (p.x - from.x) / SKILL_RULES.dashDist, dz = (p.z - from.z) / SKILL_RULES.dashDist;
+    h.dash = { dx, dz, left: SKILL_RULES.dashDist }; h.yaw = Math.atan2(dx, dz);
+  } else if (h.id === 'crabe') {
+    const p = to && aimPoint('dir', from, to, SKILL_RULES.noiseDist); if (!p) { toast('Trop près : cliquez plus loin', true); return false; }
+    const n = emitNoise({ x: p.x, z: p.z, radius: SKILL_RULES.noiseR, source: 'fracas' });
+    addRing(p.x, p.z, SKILL_RULES.noiseR, 0xffb36b, 1.2); ui.log('Fracas : ' + (n > 0 ? n + (n > 1 ? ' gardes vont voir' : ' garde va voir') : 'personne n\'entend'), 'info');
+  } else if (h.id === 'calamar') {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), new THREE.MeshBasicMaterial({ color: 0x1b1030, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false }));
+    m.position.set(from.x, H(from.x, from.z) + h.alt + 1.6, from.z); m.scale.setScalar(0.5); m.renderOrder = 5; scene.add(m);
+    INK.push({ x: from.x, z: from.z, r: SKILL_RULES.inkR, until: T + SKILL_RULES.inkT, t0: T, m });
+    ui.log('Encre : les gardes dans le nuage ne voient plus personne pendant ' + SKILL_RULES.inkT + ' s', 'info');
+  } else if (h.id === 'seiche') {
+    const p = to && aimPoint('point', from, to, SKILL_RULES.decoyMax); if (!p) return false;
+    const [qx, qz] = WALK.clampTo(p.x, p.z, WPAD), y = H(qx, qz) + h.hover + h.alt;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(h.css), transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
+    m.scale.set(1.2, 0.7, 0.9); m.position.set(qx, y + 0.5, qz); m.renderOrder = 5; scene.add(m);
+    DECOYS.push({ x: qx, y, z: qz, alt: h.alt, until: T + SKILL_RULES.decoyT, t0: T, m, by: new Set() });
+    ui.log('Mirage : un leurre apparaît pour ' + SKILL_RULES.decoyT + ' s', 'info');
+  }
+  h.cd = s.cd; aim = null; document.body.classList.remove('aiming'); audio.play(s.id); return true;
+}
+/**
+ * Marche de l'élan de Murène : avance de `dashAdvance` mètres en sondant tous les 0,25 m, et s'arrête devant la falaise, un mur de sa hauteur, un objet qui bloque ou une zone dangereuse. Silencieux : aucun bruit n'est émis.
+ * @param {any} h héros en élan
+ * @param {number} dt temps de jeu écoulé
+ */
+function stepDash(h, dt) {
+  const d = h.dash, adv = dashAdvance(d.left, dt), n = Math.max(1, Math.ceil(adv / SKILL_RULES.step)), sx = d.dx * adv / n, sz = d.dz * adv / n;
+  const blk = obstacles.filter((o) => blocksAt(o, h.alt / LV_H));
+  h.yaw = Math.atan2(d.dx, d.dz);
+  for (let k = 0; k < n; k++) {
+    const nx = h.pos.x + sx, nz = h.pos.y + sz;
+    if (!WALK.walk(nx, nz, WPAD) || (hazards.length && inHazard(hazards, nx, nz)) || blk.some((o) => pushOut(o, nx, nz, HERO_PAD + SKILL_RULES.stopPad))) { h.dash = null; return; }
+    h.pos.x = nx; h.pos.y = nz; d.left -= Math.hypot(sx, sz);
+  }
+  if (d.left <= 1e-6) h.dash = null;
+}
+/**
+ * Fait vivre les effets des compétences : nuages et leurres s'animent puis disparaissent, les gardes qui examinaient un leurre reprennent leur ronde, les anneaux s'effacent.
+ * @param {number} dt temps de jeu écoulé
+ */
+function stepSkills(dt) {
+  void dt;
+  pruneTimed(INK, T).forEach(dropFx);
+  pruneTimed(DECOYS, T).forEach((q) => { dropFx(q); ENEMIES.forEach((e) => { if (e.inv && e.inv.src === 'mirage' && Math.hypot(e.inv.x - q.x, e.inv.z - q.z) < 0.01) e.inv = null; }); });
+  pruneTimed(skillFx, T).forEach(dropFx);
+  INK.forEach((c) => { const a = T - c.t0, k = Math.min(1, a / 0.5), left = c.until - T; c.m.scale.setScalar(c.r * (0.5 + 0.5 * k) * (1 + Math.sin(RT * 2) * 0.02)); c.m.material.opacity = 0.42 * Math.min(1, left / 1.2); });
+  DECOYS.forEach((q) => { const left = q.until - T; q.m.position.y = q.y + 0.5 + Math.sin(RT * 2.4) * 0.12; q.m.material.opacity = (0.5 + Math.sin(RT * 7) * 0.12) * Math.min(1, left / 0.8); });
+  skillFx.forEach((f) => { const k = (T - f.t0) / (f.until - f.t0); f.m.scale.setScalar(0.5 + f.r * Math.min(1, k * 1.4)); f.m.material.opacity = 0.7 * (1 - k); });
+}
+/**
+ * Met à jour la pastille de compétence d'une puce : texte de recharge, anneau qui se remplit, classes prête, en recharge ou grisée.
+ * @param {any} h héros
+ * @param {import('./skills.js').Skill} sk sa compétence
+ */
+function updateSkillChip(h, sk) {
+  if (!h.sk) return;
+  const ok = canCast(h, h.cd), pr = Math.round(cdFrac(h.cd, sk) * 100), txt = h.cd > 0 ? Math.ceil(h.cd) + ' s' : '', aimed = !!aim && HEROES[aim.i] === h;
+  const cls = (ok.ok ? 'rdy' : h.cd > 0 && h.state === 'free' && !h.locked && !h.dead ? 'cd' : 'off') + (aimed ? ' aim' : '');
+  if (txt !== h.skTxt) { h.skTxt = txt; h.skNum.textContent = txt; }
+  if (cls !== h.skCls) { h.skCls = cls; h.sk.className = 'sk ' + cls; h.sk.title = sk.name + ' (' + h.skKey.textContent + ') : ' + sk.hint + (ok.ok ? '' : ' [' + ok.msg + ']'); }
+  if (pr !== h.skP) { h.skP = pr; h.sk.style.setProperty('--p', (pr / 100).toFixed(2)); }
+}
 
 /* ------------------------------------------------------------ état du jeu, mission, difficulté */
 const isLive = () => game.state === 'play' && !bench.on;
@@ -1757,7 +2389,7 @@ const isLive = () => game.state === 'play' && !bench.on;
  */
 function setState(st, screen) {
   const prev = game.state; game.state = st; applyEditView(); game.screen = screen ?? null; panRelease();
-  document.body.dataset.state = st; editor.active(st === 'edit'); audio.setMusic(st !== 'edit' && st !== 'atelier');
+  document.body.dataset.state = st; PROPS.forEach(syncProp); editor.active(st === 'edit'); audio.setMusic(st !== 'edit' && st !== 'atelier');
   if (st === 'menu' && prev !== 'menu') enterMenuCam();
   applyViewOffset(); cam.updateProjectionMatrix();
   if (st !== 'play') { ptrs.clear(); tapStart = null; game.tp = false; dbg.disarm(); }
@@ -1769,16 +2401,21 @@ function setState(st, screen) {
  */
 function enterMenuCam() { camS.tx = SPAWN.x + 6; camS.tz = SPAWN.z - 6; camS.dist = 38; camS.pitch = 0.5; camGoto = null; }
 /**
+ * Règle la portée de vision d'un garde : multiplicateur de difficulté (`game.vision`) fois celui des effets en cours (`e.vm`, treuil et lampe). Recalcule le cône ou la sphère.
+ * @param {any} e garde (pas une méduse sonar)
+ */
+function setGuardVision(e) {
+  const v = game.vision * (e.vm ?? 1);
+  if (e.fan) { e.fan.range = e.d.range * v; if (e.fan2) e.fan2.range = e.fan.range; }
+  if (e.zone) { const s = guardSphere(e.base, e.lv, e.sky, v); e.zone.setRad(s.rad, s.reach); }
+}
+/**
  * Applique une difficulté : multiplie la portée de vision des gardes et recalcule leurs sphères.
  * @param {string} name 'facile', 'normal' ou 'difficile' (clé de DIFFICULTY)
  */
 function applyDifficulty(name) {
   const v = (DIFFICULTY[name] || DIFFICULTY.normal).vision; game.vision = v;
-  ENEMIES.forEach((e) => {
-    if (e.kind === 'meduse') return;
-    if (e.fan) { e.fan.range = e.d.range * v; if (e.fan2) e.fan2.range = e.fan.range; }
-    if (e.zone) { const s = guardSphere(e.base, e.lv, e.sky, v); e.zone.setRad(s.rad, s.reach); }
-  });
+  ENEMIES.forEach((e) => { if (e.kind !== 'meduse') setGuardVision(e); });
 }
 /**
  * Change la difficulté en cours de partie (panneau Debug) : portées des gardes recalculées, choix mémorisé pour les prochaines parties.
@@ -1790,17 +2427,20 @@ function setDifficulty(name) { if (!DIFFICULTY[name]) return; game.diff = game.s
  * @param {boolean} [keepCam] vrai pour ne pas toucher à la caméra
  */
 function resetMission(keepCam) {
-  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.atk = null; });
+  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.atk = null; h.useP = null; h.act = null; h.net = false; });
+  HEROES.forEach((h, i) => { const k = heroLock(LV, i); h.locked = !!(k && h.active); h.lockLv = h.locked ? k.lv : 0; if (h.locked) { h.lvl = h.lockLv; h.alt = h.lockLv * LV_H; } });
+  resetProps();
   ATTACKS.length = 0; clearAmbushes(); NPCS.forEach((n) => { n.eaten = false; n.amb = null; }); ENEMIES.forEach((e) => { e.atk = null; e.dy = 0; }); game.defT = 0;
   removeSpawned();
   ENEMIES.forEach((e) => {
-    e.alert = 0; e.fs = undefined; if (e.kind === 'meduse') return;
+    e.alert = 0; e.gauge = 0; e.inv = null; e.last = null; e.fs = undefined; if (e.kind === 'meduse') return;
     const p = e.patrol; p.i = 0; p.wait = 0; p.t = 0; e.x = p.pts[0][0]; e.z = p.pts[0][1]; e.heading = e.h0; e.yaw = e.h0; e.scan = 0; e.mv = 0;
   });
-  game.time = 0; game.alerts = 0; game.maxLvl = 0; game.ended = false; game.god = false; game.tp = false;
-  const f = HEROES.findIndex((h) => h.active); select(f < 0 ? 0 : f);
+  game.time = 0; game.alerts = 0; game.captures = 0; game.maxLvl = 0; game.ended = false; game.god = false; game.tp = false;
+  const f = HEROES.findIndex((h) => isFree(h)); select(f < 0 ? 0 : f);
   if (!keepCam) { camS.tx = SPAWN.x + 4; camS.tz = SPAWN.z - 4; camS.yaw = camS.yawT = Math.PI / 4; camS.pitch = 0.95; camS.dist = coarse ? 50 : 42; camGoto = null; }
   ui.clearLog(); ui.refreshHeroBar();
+  firedEv.clear(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema();
 }
 /**
  * Lance une partie sur le niveau choisi et passe à l'état play.
@@ -1813,7 +2453,7 @@ function startMission() {
   const sel = game.sel; game.diff = sel.diff; applyDifficulty(sel.diff);
   const team = teamOf(LV); HEROES.forEach((h, i) => { h.active = !!team[i]; });
   if (!HEROES.some((h) => h.active)) HEROES[0].active = true;
-  resetMission(); setSpeed(1); setState('play', null); showHint(); audio.unlock(); return true;
+  resetMission(); setSpeed(1); setState('play', null); showHint(); audio.unlock(); emitEvent('debut'); return true;
 }
 /**
  * Met la partie en pause et affiche le menu de pause.
@@ -1840,7 +2480,7 @@ let thumbFor = null;
  */
 function levelRef() {
   const name = typeof LV.name === 'string' ? LV.name : '';
-  if (!game.fromEditor && (loadedKey === 'recif' || loadedKey === 'grotte')) return { kind: 'builtin', key: loadedKey, name };
+  if (!game.fromEditor && Object.prototype.hasOwnProperty.call(BUILTIN_LEVELS, loadedKey)) return { kind: 'builtin', key: loadedKey, name };
   if (!game.fromEditor && loadedKey && loadedKey.startsWith('gen:')) return { kind: 'gen', gen: JSON.parse(loadedKey.slice(4)), name };
   return { kind: 'custom', data: LV, name };
 }
@@ -1851,14 +2491,18 @@ function levelRef() {
 function takeSnapshot() {
   if (bench.on || (game.state !== 'play' && game.state !== 'paused')) return { error: 'Aucune partie en cours à sauvegarder' };
   if (game.ended) return { error: 'La mission est terminée' };
+  if (cinemaOn() || (endAfter && cinemaBusy(CIN))) return { error: 'Sauvegarde impossible pendant une scène' };
   if (ATTACKS.length || eat || ENEMIES.some((e) => e.atk)) return { error: 'Sauvegarde impossible pendant une attaque' };
-  if (!HEROES.some((h) => h.active && !h.dead)) return { error: 'Plus aucun héros en vie' };
+  if (!HEROES.some((h) => isFree(h))) return { error: 'Plus aucun héros libre' };
   const snap = {
-    v: SAVE_VERSION, t: Date.now(), thumb: '', level: levelRef(), diff: game.diff, speed: speedIdx, time: game.time, alerts: game.alerts, maxLvl: game.maxLvl, sel: selected,
-    heroes: HEROES.map((h) => ({ a: h.active, d: h.dead, x: h.pos.x, z: h.pos.y, yaw: h.yaw, alt: h.alt, lvl: h.lvl, lvT: h.lvT, ad: !!h.autoDown, run: h.run, seen: h.seenT, tg: h.target ? [h.target.x, h.target.y] : null, q: h.queue || [], gy: 0, gp: 0, gr: 0 })),
-    enemies: ENEMIES.filter((e) => !e.spawned && !e.demo).map((e) => ({ k: e.kind, x: e.x, z: e.z, h: e.heading || 0, yaw: e.yaw || 0, scan: e.scan || 0, al: e.alert || 0, pi: e.patrol ? e.patrol.i : 0, pw: e.patrol ? e.patrol.wait : 0, pt: e.patrol ? e.patrol.t : 0 })),
+    v: SAVE_VERSION, t: Date.now(), thumb: '', level: levelRef(), diff: game.diff, speed: speedIdx, time: game.time, alerts: game.alerts, cap: game.captures, maxLvl: game.maxLvl, sel: selected,
+    heroes: HEROES.map((h) => ({ a: h.active, d: h.dead, lk: !!h.locked, nt: !!h.net, w: h.state === 'wounded' ? 'wounded' : 'free', rt: h.rescueT || 0, x: h.pos.x, z: h.pos.y, yaw: h.yaw, alt: h.alt, lvl: h.lvl, lvT: h.lvT, ad: !!h.autoDown, run: h.run, seen: h.seenT, tg: h.target ? [h.target.x, h.target.y] : null, q: h.queue || [], gy: 0, gp: 0, gr: 0, cd: h.cd || 0, pa: h.act && PROPS.includes(h.act.p) ? [PROPS.indexOf(h.act.p), h.act.t] : null })),
+    enemies: ENEMIES.filter((e) => !e.spawned && !e.demo).map((e) => ({ k: e.kind, x: e.x, z: e.z, h: e.heading || 0, yaw: e.yaw || 0, scan: e.scan || 0, al: e.alert || 0, ga: e.gauge || 0, pi: e.patrol ? e.patrol.i : 0, pw: e.patrol ? e.patrol.wait : 0, pt: e.patrol ? e.patrol.t : 0 })),
     npcs: NPCS.map((n) => ({ li: n.li, x: n.x, z: n.z, yaw: n.yaw, wp: n.i })),
-    trig: trigState.slice(), alarm: alarmT, cam: { tx: camS.tx, tz: camS.tz, yawT: camS.yawT, pitch: camS.pitch, dist: camS.dist },
+    rf: { p: REINF.phase, t: REINF.t, f: REINF.from ? [REINF.from.x, REINF.from.z] : null, s: REINF.stopped, n: REINF.episodes },
+    hn: ENEMIES.filter((e) => e.hunter && !e.demo).map((e) => ({ x: e.x, z: e.z, h: e.heading || 0, yaw: e.yaw || 0, al: e.alert || 0, ga: e.gauge || 0, rt: e.retreat ? [e.retreat.x, e.retreat.z] : null, iv: e.inv ? [e.inv.x, e.inv.z] : null })),
+    vf: visionFx.filter((f) => f.until > T).map((f) => ({ g: f.grp, f: f.f, l: f.until - T })), dl: dialog.remaining.map((l) => ({ who: l.who, text: l.text })),
+    trig: trigState.slice(), ev: [...firedEv], pr: PROPS.map((p) => (p.st === 'open' ? 1 : 0)), alarm: alarmT, cam: { tx: camS.tx, tz: camS.tz, yawT: camS.yawT, pitch: camS.pitch, dist: camS.dist },
   };
   return { snap };
 }
@@ -1905,23 +2549,31 @@ function loadGame(id) {
   HEROES.forEach((h, i) => {
     const o = s.heroes[i]; if (!o || !h.active) return;
     h.pos.set(o.x, o.z); h.yaw = o.yaw; h.alt = o.alt; h.lvl = o.lvl; h.lvT = o.lvT; h.autoDown = o.ad; h.run = o.run; h.seenT = o.seen;
-    h.target = o.tg ? new THREE.Vector2(o.tg[0], o.tg[1]) : null; h.queue = o.q.map((p) => [p[0], p[1]]); h.dead = o.d;
-    if (o.d) { h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; }
+    h.target = o.tg ? new THREE.Vector2(o.tg[0], o.tg[1]) : null; h.queue = o.q.map((p) => [p[0], p[1]]); h.dead = o.d; h.state = o.w === 'wounded' ? 'wounded' : 'free'; h.rescueT = o.rt || 0;
+    if (o.d || h.state === 'wounded') { h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; }
+    h.locked = !!o.lk && !!heroLock(LV, i); h.net = !!o.nt; if (h.locked) { h.lvl = h.lockLv; h.alt = h.lockLv * LV_H; }
   });
+  PROPS.forEach((p, i) => { p.st = (s.pr || [])[i] === 1 ? 'open' : (s.pr && s.pr.length > i ? 'closed' : propStart(p.d)); p.anim = p.d.k === 'herse' && p.st === 'closed' ? 1 : 0; p.byAlert = p.d.k === 'herse' && !!p.d.alert && p.st === 'closed' && propStart(p.d) === 'open'; syncProp(p); });
   const live = ENEMIES.filter((e) => !e.spawned && !e.demo);
   s.enemies.forEach((o, i) => {
     const e = live[i]; if (!e || e.kind !== o.k) { skipped++; return; }
-    e.x = o.x; e.z = o.z; e.heading = o.h; e.yaw = o.yaw; e.scan = o.scan; e.alert = o.al;
+    e.x = o.x; e.z = o.z; e.heading = o.h; e.yaw = o.yaw; e.scan = o.scan; e.alert = o.al; e.gauge = o.ga ?? (o.al > 0 ? 1 : 0); e.inv = null;
     if (e.patrol) { e.patrol.i = Math.min(o.pi, e.patrol.pts.length - 1); e.patrol.wait = o.pw; e.patrol.t = o.pt; }
   });
   s.npcs.forEach((o) => {
     const n = NPCS.find((q) => q.li === o.li); if (!n) { skipped++; return; }
     n.x = o.x; n.z = o.z; n.yaw = o.yaw; n.i = Math.min(o.wp, n.pts.length - 1);
   });
-  trigState = LV.triggers.map((_, i) => !!s.trig[i]); alarmT = s.alarm;
-  game.time = s.time; game.alerts = s.alerts; game.maxLvl = s.maxLvl; game.ended = false;
+  trigState = LV.triggers.map((_, i) => !!s.trig[i]); alarmT = s.alarm; firedEv.clear(); (s.ev || []).forEach((n) => firedEv.add(n)); dialog.clear(); resetReinforce(); resetSkills(); resetCinema();
+  // v2 : recharges, actions sur un objet, épisode de renforts, renforts en vie, effets de vision, répliques en attente
+  HEROES.forEach((h, i) => { const o = s.heroes[i]; if (!o || !h.active) return; h.cd = o.cd || 0; const pr = o.pa ? PROPS[o.pa[0]] : null; if (pr && isFree(h)) { h.useP = pr; h.act = { p: pr, t: o.pa[1] }; } });
+  if (s.rf) Object.assign(REINF, { phase: s.rf.p, t: s.rf.t, from: s.rf.f ? { x: s.rf.f[0], z: s.rf.f[1] } : null, stopped: !!s.rf.s || firedEv.has(COST_OFF_EVENT), episodes: s.rf.n });
+  (s.hn || []).forEach((o) => { const e = spawnGuard('baudroie', 0, o.x, o.z, o.h); e.hunter = true; e.yaw = o.yaw; e.alert = o.al; e.gauge = o.ga; e.inv = o.iv ? { x: o.iv[0], z: o.iv[1], phase: 'go', t: 0, stay: ALERT_COST.search } : null; e.retreat = o.rt ? { x: o.rt[0], z: o.rt[1], t: 0 } : null; });
+  (s.vf || []).forEach((o) => addVision(o.g, o.f, o.l, true));
+  if (s.dl && s.dl.length) dialog.push(s.dl);
+  game.time = s.time; game.alerts = s.alerts; game.captures = s.cap || 0; game.maxLvl = s.maxLvl; game.ended = false;
   camS.tx = s.cam.tx; camS.tz = s.cam.tz; camS.yaw = camS.yawT = s.cam.yawT; camS.pitch = s.cam.pitch; camS.dist = s.cam.dist; camGoto = null;
-  const k = HEROES[s.sel] && HEROES[s.sel].active && !HEROES[s.sel].dead ? s.sel : HEROES.findIndex((h) => h.active && !h.dead); select(k < 0 ? 0 : k);
+  const k = HEROES[s.sel] && isFree(HEROES[s.sel]) ? s.sel : HEROES.findIndex((h) => isFree(h)); select(k < 0 ? 0 : k);
   ui.refreshHeroBar(); setSpeed(s.speed); setState('play', null); hideHint(); audio.unlock();
   toast(id === QUICK ? 'Sauvegarde rapide chargée' : 'Partie chargée, emplacement ' + id, true);
   if (skipped) ui.log(skipped + ' personnage' + (skipped > 1 ? 's ont' : ' a') + ' changé depuis la sauvegarde et repart de son point de départ', 'info');
@@ -1932,8 +2584,9 @@ function loadGame(id) {
  * @param {any} h héros arrivé
  */
 function endMission(h) {
+  if (cinemaBusy(CIN)) { endAfter = h; return; }
   game.ended = true; audio.play('win');
-  ui.renderEnd({ won: true, time: game.time, alerts: game.alerts, heroes: HEROES.filter((x) => x.active && !x.dead).length, maxLvl: game.maxLvl, diff: game.diff, by: h.name });
+  ui.renderEnd({ won: true, time: game.time, alerts: game.alerts, captures: game.captures, heroes: HEROES.filter((x) => x.active && !x.dead).length, maxLvl: game.maxLvl, diff: game.diff, by: h.name });
   setState('end', 'end');
 }
 /**
@@ -1941,8 +2594,10 @@ function endMission(h) {
  * @param {string} msg texte du journal
  * @param {any} [e] garde à l'origine de l'alerte, pour jouer son cri à sa position
  */
-function detected(msg, e = null) {
+function detected(msg, e = null, at = null) {
   game.alerts++; ui.log(msg, 'alert'); audio.play('alert');
+  alertHerse(e ? e.x : at ? at.x : null, e ? e.z : at ? at.z : null);
+  if (e && !e.hunter && !e.demo && alertCostNow(LV, firedEv)) reinfAlert(REINF, true, (LV.spawns || []).length, { x: e.x, z: e.z });
   if (e) sfxAt(e.kind === 'meduse' ? 'sonar' : 'notice-' + e.kind, e.x, e.z);
 }
 /**
@@ -1986,11 +2641,65 @@ function toggleFullscreen() {
  * @param {number} wy altitude du garde dans le monde, en mètres
  * @returns {boolean}
  */
-function seesHero(e, h, wy) {
-  if (!h.active || h.dead || game.god) return false;
-  const hero = { camo: h.camo, alt: h.alt, x: h.pos.x, y: h.g.position.y, z: h.pos.y };
-  const seen = e.lv <= 1 ? enemySees({ lv: e.lv, ax: e.x + Math.sin(e.yaw) * e.d.ahead, az: e.z + Math.cos(e.yaw) * e.d.ahead, yaw: e.yaw, range: e.fan.range, fov: e.fan.fov }, hero) : enemySees({ lv: e.lv, cx: e.x, cy: wy, cz: e.z, rad: e.zone.rad }, hero);
-  return seen && WALK.clear(e.x, e.z, h.pos.x, h.pos.y);
+function seesHero(e, h, wy) { return sight(e, h, wy) !== null; }
+/**
+ * Mesure la vue d'un garde sur un héros : null s'il ne le voit pas, sinon la fraction de portée (0 contre le garde, 1 à la limite du cône ou de la sphère),
+ * qui fixe le temps de remplissage de la jauge (rules.js). La Seiche camouflée n'est cachée qu'au delà de DET.camoRadius.
+ * @param {any} e garde
+ * @param {any} h héros
+ * @param {number} wy altitude du garde dans le monde, en mètres
+ * @returns {number|null}
+ */
+function sight(e, h, wy) {
+  if (!isFree(h) || game.god) return null;
+  return sightAt(e, h.pos.x, h.g.position.y, h.pos.y, h.alt, h.camo, wy);
+}
+/**
+ * Cœur de `sight` pour n'importe quel point : un héros, ou le leurre du Mirage.
+ * @param {any} e garde
+ * @param {number} hx position au sol
+ * @param {number} hy altitude réelle du point dans le monde
+ * @param {number} hz position au sol
+ * @param {number} alt altitude du point au dessus du sol, en mètres
+ * @param {boolean} camo vrai si le point est camouflé
+ * @param {number} wy altitude du garde dans le monde, en mètres
+ * @returns {number|null} fraction de la portée si le garde voit le point, sinon null
+ */
+function sightAt(e, hx, hy, hz, alt, camo, wy) {
+  const hero = { camo: camoHides(camo, Math.hypot(e.x - hx, wy - hy, e.z - hz)), alt, x: hx, y: hy, z: hz };
+  let seen, frac;
+  if (e.lv <= 1) {
+    const ax = e.x + Math.sin(e.yaw) * e.d.ahead, az = e.z + Math.cos(e.yaw) * e.d.ahead;
+    seen = enemySees({ lv: e.lv, ax, az, yaw: e.yaw, range: e.fan.range, fov: e.fan.fov }, hero); frac = Math.hypot(hx - ax, hz - az) / e.fan.range;
+  } else { seen = enemySees({ lv: e.lv, cx: e.x, cy: wy, cz: e.z, rad: e.zone.rad }, hero); frac = Math.hypot(hx - e.x, hy - wy, hz - e.z) / e.zone.rad; }
+  return seen && WALK.clear(e.x, e.z, hx, hz) && !(obstacles.length && wallBlocksView(obstacles, e.x, e.z, e.lv, hx, hz, alt / LV_H)) ? clamp(frac, 0, 1) : null;
+}
+/**
+ * Émet un bruit : tout garde non alerté dans le rayon d'écoute, sans roche entre lui et la source (même test que le son), va au point et y reste NOISE.stay secondes.
+ * Les objets mur ne bloquent pas le bruit en v2 (WALK.clear tel quel).
+ * @param {{x:number,z:number,radius:number,source:string}} n bruit
+ * @returns {number} nombre de gardes qui enquêtent
+ */
+function emitNoise(n) {
+  let c = 0;
+  ENEMIES.forEach((e) => {
+    if (e.kind === 'meduse' || e.harmless || e.sky || e.demo || e.atk || e.alert > 0 || !hearsNoise(n, e.x, e.z) || !WALK.clear(e.x, e.z, n.x, n.z)) return;
+    e.inv = { x: n.x, z: n.z, phase: e.patrol.still ? 'look' : 'go', t: 0 }; c++;
+  });
+  return c;
+}
+/**
+ * Fait avancer l'enquête d'un garde sur un bruit : il va au point, regarde autour de lui, puis rejoint le point de passage le plus proche et reprend sa ronde.
+ * @param {any} e garde qui enquête (e.inv défini)
+ * @param {number} dt durée du pas en secondes
+ */
+function stepInvestigation(e, dt) {
+  const inv = e.inv, r = investigateStep(inv, e.x, e.z, dt);
+  if (r.phase === 'done') { e.inv = null; e.patrol.i = nearestPoint(e.patrol.pts, e.x, e.z); e.patrol.wait = 0; e.mv = 0; return; }
+  inv.phase = r.phase; inv.t = r.t;
+  const dx = inv.x - e.x, dz = inv.z - e.z, d = Math.hypot(dx, dz);
+  if (r.phase === 'go' && d > 0.01) { e.heading = Math.atan2(dx, dz); const st = Math.min(d, e.patrol.speed * dt); e.x += dx / d * st; e.z += dz / d * st; e.mv = 1; e.scan = lerp(e.scan, 0, 0.1); }
+  else { e.mv = 0; if (d > 0.5) e.heading = Math.atan2(dx, dz); e.scan = Math.sin(r.t * 1.8) * 0.8; }
 }
 /**
  * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle).
@@ -1999,7 +2708,7 @@ function seesHero(e, h, wy) {
 function removeEnemy(e) {
   const i = ENEMIES.indexOf(e); if (i >= 0) ENEMIES.splice(i, 1);
   const bi = blobs.indexOf(e.shadow); if (bi >= 0) blobs.splice(bi, 1);
-  [e.g, e.shadow, e.badge, e.drop, e.ring, e.pulse, e.fan && e.fan.m, e.fan2 && e.fan2.m, e.zone && e.zone.shell, e.zone && e.zone.wire, e.zone && e.zone.ring].forEach((o) => {
+  [e.g, e.shadow, e.badge, e.gaugeS, e.drop, e.ring, e.pulse, e.fan && e.fan.m, e.fan2 && e.fan2.m, e.zone && e.zone.shell, e.zone && e.zone.wire, e.zone && e.zone.ring].forEach((o) => {
     if (!o) return; scene.remove(o);
     if (o !== e.g && o !== e.shadow) { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map && o === e.badge) { /* texture partagée */ } o.material.dispose(); } }
   });
@@ -2063,11 +2772,11 @@ function removeSpawned() { const l = ENEMIES.filter((e) => e.spawned); l.forEach
 /**
  * Règle une option du panneau de debug et l'enregistre avec les réglages : brouillard de vision, mode attaque, son coupé, reflets des vagues.
  * @param {string} k nom de l'option : fow, attack, muted ou caus
- * @param {boolean|number} v nouvelle valeur (booléen, ou nombre de 0 à 1 pour caus)
+ * @param {boolean|number|string} v nouvelle valeur (booléen, nombre de 0 à 1 pour caus, ou off, capture, mort pour attack)
  */
 function setDebugOpt(k, v) {
   if (k === 'fow') game.fow = opts.fow = !!v;
-  else if (k === 'attack') game.attack = opts.attack = !!v;
+  else if (k === 'attack') game.attack = opts.attack = attackMode(v);
   else if (k === 'muted') { opts.muted = !!v; audio.setMuted(!!v); }
   else if (k === 'caus') { opts.caus = clamp(+v, 0, 1); uCaus.value = QUAL[qi].caus * opts.caus; }
   store.set('opts', opts);
@@ -2086,7 +2795,7 @@ let seers = [];
  */
 function stepFow() {
   fowOn = game.fow && (game.state === 'play' || game.state === 'paused');
-  seers = fowOn ? HEROES.filter((h) => h.active && (!h.dead || h.atk)).map((h) => ({ x: h.pos.x, z: h.pos.y })) : [];
+  seers = fowOn ? HEROES.filter((h) => isFree(h) || (h.active && h.atk)).map((h) => ({ x: h.pos.x, z: h.pos.y })) : [];
   uFow.fill(0);
   if (fowOn) { seers.forEach((s, i) => { uFow[i * 4] = s.x; uFow[i * 4 + 1] = s.z; uFow[i * 4 + 2] = 1; }); uFow[16] = 1; uFow[17] = FOW_R; uFow[18] = FOW_DARK; }
 }
@@ -2107,21 +2816,23 @@ function mouthOffset(kind) {
   return off;
 }
 /**
- * Lance l'attaque d'un garde sur le héros qu'il vient de repérer, si le mode attaque est actif : le garde s'approche en rejoignant la hauteur du héros (il descend ou monte, le héros ne bouge pas en hauteur), le héros se tourne vers lui, est mordu puis reste ventre en l'air.
- * Le héros est mort dès le début de l'attaque : on ne peut plus le commander et les autres gardes l'ignorent. Ni les sonars, ni la baleine (qui vole au dessus des falaises) n'attaquent.
+ * Lance l'attaque d'un garde sur un héros libre, si le mode attaque n'est pas désactivé (en mode capture l'appelant n'y vient que pour un garde en alerte à CAPTURE.reach mètres au plus, voir `canCapture`) : le garde s'approche en rejoignant la hauteur du héros (il descend ou monte, le héros ne bouge pas en hauteur), le héros se tourne vers lui, est mordu puis reste ventre en l'air.
+ * Le héros est capturé dès le début de l'attaque (mort en mode mort) : on ne peut plus le commander et les autres gardes l'ignorent. À la fin de la boucle il est recraché blessé sur place (`endAttack`). Ni les sonars, ni la baleine (qui vole au dessus des falaises) n'attaquent.
  * @param {any} e garde qui attaque
  * @param {any} h héros repéré
  * @returns {boolean} faux si l'attaque n'a pas lieu
  */
 function startAttack(e, h) {
-  if (!game.attack || e.atk || e.demo || e.sky || e.kind === 'meduse' || h.dead || !h.active || game.state !== 'play') return false;
+  if (game.attack === 'off' || e.atk || e.demo || e.sky || e.kind === 'meduse' || !isFree(h) || game.state !== 'play') return false;
   const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), mouth = mouthOffset(e.kind), dist = stageDistance(SPECIES[e.kind].size) + mouth.fwd;
   const to = { x: h.pos.x + Math.sin(ang) * dist, z: h.pos.y + Math.cos(ang) * dist }, ty = biteHeight(h.g.position.y, mouth.up, guardY(false, H(to.x, to.z), 0, e.d.hover));
   const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to, ty, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
   ATTACKS.push(a); e.atk = h.atk = a;
-  h.dead = true; h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false;
-  if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => x.active && !x.dead); if (n >= 0) select(n); }
-  ui.log(h.name + ' est attaqué par ' + e.d.label, 'alert');
+  if (game.attack === 'mort') h.dead = true; else { h.state = 'captured'; game.captures++; }
+  h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false; h.rescueT = 0;
+  if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => isFree(x)); if (n >= 0) select(n); }
+  ui.log(game.attack === 'mort' ? h.name + ' est attaqué par ' + e.d.label : h.name + ' est capturé', 'alert');
+  if (game.attack !== 'mort') emitEvent('capture');
   return true;
 }
 /**
@@ -2130,10 +2841,31 @@ function startAttack(e, h) {
  */
 function endAttack(a) {
   const i = ATTACKS.indexOf(a); if (i >= 0) ATTACKS.splice(i, 1);
-  a.e.atk = null; a.h.atk = null; a.h.shadow.visible = true;
+  const { e, h } = a; e.atk = null; h.atk = null; h.shadow.visible = true;
+  if (h.state !== 'captured') return;
+  if (ENEMIES.includes(e)) { e.gauge = 1; e.alert = Math.max(e.alert, DET.hold); }
+  finishCapture(h);
 }
 /**
- * Fait avancer les attaques : approche du garde, morsure, héros lâché ventre en l'air ; puis déclare la défaite quand tous les héros de l'équipe sont morts.
+ * Fin d'une capture (garde ou plante-poisson) : le héros capturé est blessé sur place s'il reste un autre héros libre pour le relever, sinon il revient au point de départ.
+ * @param {any} h héros capturé
+ */
+function finishCapture(h) {
+  if (HEROES.some((x) => x !== h && x.active && !x.locked && !x.dead)) { h.state = 'wounded'; h.rescueT = 0; ui.log(h.name + ' est blessé', 'alert'); emitEvent('blesse'); }
+  else returnToStart(h);
+}
+/**
+ * Ramène à son point de départ le seul héros de l'équipe qu'un garde vient de capturer, et fait retomber toutes les alertes : il n'y a personne pour le relever (OBJ04, le retour à un point de reprise général, est hors de la v2).
+ * @param {any} h héros capturé
+ */
+function returnToStart(h) {
+  h.state = 'free'; h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.mv = 0; h.px = null;
+  ENEMIES.forEach((x) => { x.alert = 0; x.gauge = 0; x.inv = null; x.last = null; });
+  ui.log(h.name + ' revient au point de départ', 'info');
+  if (!isFree(HEROES[selected])) select(HEROES.indexOf(h));
+}
+/**
+ * Fait avancer les attaques : approche du garde, morsure, héros lâché ventre en l'air (blessé, ou mort en mode mort) ; puis déclare la défaite quand plus aucun héros de l'équipe n'est libre depuis CAPTURE.defeatT secondes, sauf pendant l'alarme scriptée (`defeatStep`).
  * @param {number} dt temps de jeu écoulé, en secondes
  */
 function stepAttacks(dt) {
@@ -2156,8 +2888,31 @@ function stepAttacks(dt) {
     h.shadow.visible = true; h.drop.visible = false;
     if (p >= 1) endAttack(a);
   });
-  const team = HEROES.filter((h) => h.active);
-  if (game.state === 'play' && !game.ended && !ATTACKS.length && !AMBUSHES.length && team.length && team.every((h) => h.dead)) { game.defT = (game.defT || 0) + dt; if (game.defT > 1.8) defeat(); } else game.defT = 0;
+  if (game.state === 'play' && !game.ended) {
+    const r = defeatStep(game.defT || 0, HEROES, alarmT > 0, ATTACKS.length > 0 || AMBUSHES.length > 0, dt);
+    game.defT = r.t; if (r.defeat) defeat();
+  } else game.defT = 0;
+}
+/**
+ * Relève un blessé : il redevient libre à pleine forme, au même endroit.
+ * @param {any} w héros blessé
+ */
+function reviveHero(w) {
+  w.state = 'free'; w.rescueT = 0; w.seenT = 0; ui.log(w.name + ' est relevé', 'info'); audio.play('select');
+  if (w.net) { w.net = false; PROPS.forEach((p) => { if (p.d.k === 'filet') openProp(p); }); }
+  emitEvent('secours');
+}
+/**
+ * Fait avancer le secours : un héros libre immobile à CAPTURE.rescueR mètres d'un blessé, sans ordre de déplacement et hors de vue d'un garde en alerte, remplit l'anneau de secours en CAPTURE.rescueT secondes (`rescueStep`) ; l'anneau repart de zéro dès qu'une condition tombe.
+ * @param {number} dt temps de jeu écoulé, en secondes
+ */
+function stepRescue(dt) {
+  HEROES.forEach((w) => {
+    if (!w.active || w.dead || w.state !== 'wounded' || game.state !== 'play') { w.rescueT = 0; return; }
+    const wp = { x: w.pos.x, z: w.pos.y, alt: w.alt };
+    const ok = HEROES.some((r) => isFree(r) && canRescue(wp, { x: r.pos.x, z: r.pos.y, alt: r.alt, spd: r.spd || 0, moving: !!r.target || !!(r.queue && r.queue.length), seenAlert: r.alSeen > 0 }));
+    const s = rescueStep(w.rescueT, ok, dt); w.rescueT = s.t; if (s.done) reviveHero(w);
+  });
 }
 /* ------------------------------------------------------------ embuscades des coraux dangereux */
 /**
@@ -2173,7 +2928,7 @@ function clearAmbushes() {
   hazards.forEach((z) => { z.cool = 0; });
 }
 /**
- * Déclenche l'embuscade d'une zone sur une proie : la plante-poisson surgit entre la proie et le centre de la zone et la proie est perdue (héros mort dès le début, PNJ figé).
+ * Déclenche l'embuscade d'une zone sur une proie : la plante-poisson surgit entre la proie et le centre de la zone. Un héros est capturé puis blessé sur place en mode attaque capture (NIV22), mort dans les autres modes ; un PNJ est mangé.
  * @param {any} z zone dangereuse
  * @param {{x:number,z:number,hero?:any,npc?:any}} prey proie visée
  */
@@ -2183,9 +2938,9 @@ function startAmbush(z, prey) {
   const a = { z, c, hero: prey.hero || null, npc: prey.npc || null, t: 0, spot, stage: new THREE.Vector3(prey.x, v.g.position.y, prey.z), scale0: v.g.scale.x, sfx: false };
   AMBUSHES.push(a); z.busy = true;
   if (prey.hero) {
-    const h = prey.hero; h.atk = { t: 0 }; h.dead = true; h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false;
-    if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => x.active && !x.dead); if (n >= 0) select(n); }
-    ui.log(h.name + ' est dévoré par une plante-poisson', 'alert');
+    const h = prey.hero, soft = game.attack === 'capture'; h.atk = { t: 0 }; if (soft) { h.state = 'captured'; game.captures++; emitEvent('capture'); } else h.dead = true; h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false;
+    if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => isFree(x)); if (n >= 0) select(n); }
+    ui.log(h.name + (soft ? ' est capturé par une plante-poisson' : ' est dévoré par une plante-poisson'), 'alert');
   } else { prey.npc.amb = a; if (prey.npc.shadow) prey.npc.shadow.visible = false; }
 }
 /**
@@ -2198,7 +2953,7 @@ function stepAmbush(dt) {
   hazards.forEach((z) => {
     if (z.busy) return; z.cool = Math.max(0, (z.cool || 0) - dt); if (z.cool > 0) return;
     /** @type {{x:number,z:number,hero?:any,npc?:any}[]} */ const preys = [];
-    HEROES.forEach((h) => { if (h.active && !h.dead && !h.atk) preys.push({ x: h.pos.x, z: h.pos.y, hero: h }); });
+    HEROES.forEach((h) => { if (isFree(h) && !h.atk) preys.push({ x: h.pos.x, z: h.pos.y, hero: h }); });
     NPCS.forEach((n) => { if (n.g.visible && !n.eaten && !n.amb) preys.push({ x: n.x, z: n.z, npc: n }); });
     const i = ambushTarget(z, preys); if (i >= 0) startAmbush(z, preys[i]);
   });
@@ -2215,16 +2970,16 @@ function stepAmbush(dt) {
     }
     if (ph.done) {
       AMBUSHES.splice(AMBUSHES.indexOf(a), 1); scene.remove(c.g); dropCreature(c); a.z.busy = false; a.z.cool = AMBUSH.rest;
-      if (a.hero) a.hero.atk = null; else { a.npc.eaten = true; a.npc.amb = null; a.npc.g.scale.setScalar(a.scale0); }
+      if (a.hero) { a.hero.atk = null; if (a.hero.state === 'captured') finishCapture(a.hero); } else { a.npc.eaten = true; a.npc.amb = null; a.npc.g.scale.setScalar(a.scale0); }
     }
   });
 }
 /**
- * Termine la mission par une défaite : tous les héros de l'équipe sont morts.
+ * Termine la mission par une défaite : plus aucun héros de l'équipe n'est libre (blessés, capturés ou morts).
  */
 function defeat() {
   game.ended = true; audio.play('denied');
-  ui.renderEnd({ won: false, time: game.time, alerts: game.alerts, heroes: 0, maxLvl: game.maxLvl, diff: game.diff, by: '' });
+  ui.renderEnd({ won: false, time: game.time, alerts: game.alerts, captures: game.captures, heroes: 0, maxLvl: game.maxLvl, diff: game.diff, by: '', dead: HEROES.some((h) => h.active && h.dead) });
   setState('end', 'end');
 }
 
@@ -2237,7 +2992,7 @@ function disposeTree(o) {
   o.traverse((n) => { const x = /** @type {any} */ (n); if (x.isInstancedMesh) { x.dispose(); } else if (x.geometry) x.geometry.dispose(); });
 }
 /** Ce que l'éditeur montre du monde : héros, PNJ, gardes, et chaque famille d'objets. Sans effet hors de l'éditeur. */
-const editView = { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true };
+const editView = { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true, wall: true, prop: true };
 /**
  * Applique l'affichage choisi dans l'éditeur aux objets (les héros, les PNJ et les gardes suivent à chaque image).
  */
@@ -2261,7 +3016,7 @@ function rebuildObjects(L) {
 function clearWorld() {
   worldObjs.forEach((o) => { scene.remove(o); disposeTree(o); }); worldObjs.length = 0;
   for (let i = qualityMeshes.length - 1; i >= 0; i--) if (!qualityMeshes[i].userData.fish) qualityMeshes.splice(i, 1);
-  lodDecor.length = 0; obstacles.length = 0; hazards.length = 0; aoSpots.length = 0; bubbles = null; objective = null;
+  lodDecor.length = 0; obstacles.length = 0; PROPS.length = 0; hazards.length = 0; aoSpots.length = 0; bubbles = null; objective = null;
   clearAmbushes(); ENEMIES.slice().forEach(removeEnemy); NPCS.slice().forEach(removeNPC);
   resetTerrain();
 }
@@ -2269,20 +3024,61 @@ let trigState = [], alarmT = 0;
 /**
  * Réarme toutes les zones de déclenchement du niveau et coupe l'alarme.
  */
-function resetTriggers() { trigState = LV.triggers.map(() => false); alarmT = 0; }
+function resetTriggers() { trigState = LV.triggers.map(() => false); alarmT = 0; alarmed = false; }
+/**
+ * Zone à quatre (victoire, ou message avec `all`) : la mission ne finit, ou le message ne part, que si tous les héros de l'équipe sont libres dans la zone (un blessé, un capturé ou un enfermé ne comptent pas). Un héros seul qui entre reçoit un message de refus, au plus un toutes les 6 s.
+ * @param {any} t zone de victoire (`all`)
+ * @param {number} i index de la zone
+ */
+function stepWinAll(t, i) {
+  const team = HEROES.filter((x) => x.active), inside = team.filter((x) => isFree(x) && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r);
+  if (!inside.length) return;
+  if (inside.length === team.length) {
+    trigState[i] = true;
+    if (t.t === 'msg') {
+      if (t.text) { ui.log(t.text, 'info'); dialog.push([{ who: null, text: t.text }]); audio.play('zone'); }
+      if (t.ev) emitEvent(t.ev);
+      return;
+    }
+    emitEvent('sortie_quatre'); if (t.ev) emitEvent(t.ev);
+    if (!game.ended) endMission(inside[0]);
+    return;
+  }
+  if (t.t === 'msg') return;
+  if (T - (trigDeny[i] ?? -99) > 6) { trigDeny[i] = T; const m = 'Il manque des héros : toute l\'équipe doit être là'; toast(m, true); ui.log(m, 'info'); }
+}
+/**
+ * Piège scripté (filet de l'acte III) : après l'alarme, le héros visé qui entre dans la zone est blessé sur place, sans animation de capture. Si un autre héros est déjà blessé, c'est lui qui est à secourir et le filet ne tombe pas : son secours relèvera le filet.
+ * @param {any} t zone `hurt`
+ * @param {any} h héros visé, libre et dans la zone
+ * @returns {boolean} vrai si le piège est consommé
+ */
+function hurtTrap(t, h) {
+  if (!alarmed && LV.triggers.some((q) => q.t === 'alarm')) return false;
+  if (!h.active || h.locked) return false;
+  const w = HEROES.find((x) => x !== h && x.active && !x.dead && x.state === 'wounded');
+  if (w) { w.net = true; return true; }
+  cancelUse(h); h.state = 'wounded'; h.rescueT = 0; h.net = true; h.target = null; h.queue = []; h.run = false; h.mk.visible = false;
+  if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => isFree(x)); if (n >= 0) select(n); }
+  ui.log(h.name + ' est pris dans le filet', 'alert'); audio.play('alert'); emitEvent('blesse');
+  return true;
+}
 /**
  * Fait vivre les zones de déclenchement : message, alarme ou victoire quand un héros y entre, et effet de l'alarme sur les gardes.
  * @param {number} dt temps écoulé
  */
 function updateTriggers(dt) {
-  if (alarmT > 0) { alarmT -= dt; ENEMIES.forEach((e) => { if (e.kind !== 'meduse' && !e.harmless) e.alert = Math.max(e.alert, 0.5); }); }
+  if (alarmT > 0) { alarmT -= dt; ENEMIES.forEach((e) => { if (e.kind !== 'meduse' && !e.harmless) { e.alert = Math.max(e.alert, 0.5); e.gauge = 1; e.inv = null; } }); }
   LV.triggers.forEach((t, i) => {
     if (trigState[i]) return;
-    const h = HEROES.find((x) => x.active && !x.dead && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r); if (!h) return;
+    if (t.all && (t.t === 'win' || t.t === 'msg')) { stepWinAll(t, i); return; }
+    const h = HEROES.find((x) => isFree(x) && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r && (!t.hero || x.id === t.hero)); if (!h) return;
+    if (t.t === 'hurt') { if (hurtTrap(t, h)) trigState[i] = true; if (trigState[i] && t.ev) emitEvent(t.ev); return; }
     trigState[i] = true;
-    if (t.t === 'msg') { ui.log(t.text || 'Zone franchie', 'info'); toast(t.text || 'Zone franchie', true); audio.play('zone'); }
-    else if (t.t === 'alarm') { detected('Alarme déclenchée par ' + h.name); alarmT = 8; }
+    if (t.t === 'msg') { if (t.text || !t.ev) { ui.log(t.text || 'Zone franchie', 'info'); dialog.push([{ who: null, text: t.text || 'Zone franchie' }]); audio.play('zone'); } }
+    else if (t.t === 'alarm') { detected('Alarme déclenchée par ' + h.name, null, { x: h.pos.x, z: h.pos.y }); alarmT = 8; alarmed = true; }
     else if (t.t === 'win' && !game.ended) endMission(h);
+    if (t.ev) emitEvent(t.ev);
   });
 }
 /* reconstruit tout le monde à partir d'un niveau : relief, décor, objets, épave, ennemis, PNJ, départ */
@@ -2425,7 +3221,7 @@ const tmpV = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
-  const raw = dt, rdt = Math.min(dt, 0.05); dt = rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
+  const raw = dt, rdt = Math.min(dt, 0.05); cinemaTick(rdt); dt = cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
   hazMats.ring.opacity = 0.34 + 0.14 * Math.sin(RT * 1.8); hazMats.fill.opacity = 0.4 + 0.05 * Math.sin(RT * 1.2);
   const live = isLive(); if (live) game.time += dt;
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }
@@ -2437,12 +3233,14 @@ function frame(now) {
     dbg.update(); return;
   }
 
-  stepFow();
+  stepFow(); stepDialog(rdt);
   HEROES.forEach((h, i) => {
-    if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } return; }
+    if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } h.rescueS.visible = false; return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
-    let moving = false;
-    if (h.target) {
+    let moving = false; const ox = h.pos.x, oy = h.pos.y;
+    if (h.dash && (h.locked || h.dead || h.state !== 'free' || game.state === 'edit')) h.dash = null;
+    if (h.dash) { moving = true; stepDash(h, dt); }
+    else if (h.target) {
       const dx = h.target.x - h.pos.x, dy = h.target.y - h.pos.y, d = Math.hypot(dx, dy);
       if (d < 0.15) { const nx = h.queue && h.queue.shift(); if (nx) h.target = new THREE.Vector2(nx[0], nx[1]); else { h.target = null; h.run = false; } }
       else {
@@ -2455,10 +3253,21 @@ function frame(now) {
         h.yaw += angDiff(Math.atan2(dx, dy), h.yaw) * Math.min(1, dt * 9);
       }
     }
-    obstacles.forEach((o) => { const ox = h.pos.x - o.x, oz = h.pos.y - o.z, od = Math.hypot(ox, oz), mn = o.r + 0.8; if (od < mn && od > 0.001) { h.pos.x = o.x + ox / od * mn; h.pos.y = o.z + oz / od * mn; } });
-    if (hazards.length && !h.dead && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : une plante-poisson guette, il faut contourner la zone', true); } }
+    // obstacles : le pas est coupé en morceaux de 0,5 m au plus, pour qu'un grand pas (image lente, vitesse x3) ne traverse pas une herse fine
+    const blk = obstacles.filter((o) => blocksAt(o, h.alt / LV_H));
+    if (blk.length) {
+      const ex = h.pos.x, ey = h.pos.y, n = Math.max(1, Math.ceil(Math.hypot(ex - ox, ey - oy) / PUSH_STEP)), sx = (ex - ox) / n, sy = (ey - oy) / n;
+      h.pos.x = ox; h.pos.y = oy;
+      for (let k = 0; k < n; k++) { h.pos.x += sx; h.pos.y += sy; blk.forEach((o) => { const p = pushOut(o, h.pos.x, h.pos.y, HERO_PAD); if (p) { h.pos.x = p[0]; h.pos.y = p[1]; } }); }
+    }
+    stepUse(h, dt);
+    const gone = h.dead || h.state !== 'free';
+    if (hazards.length && !gone && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : une plante-poisson guette, il faut contourner la zone', true); } }
     if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); h.pos.x = cx; h.pos.y = cz; }
-    if (h.lvl > 0 && !h.fish) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); if (r.lvl === 0) h.autoDown = true; h.lvl = r.lvl; h.lvT = r.timer; }
+    // au dessus d'un obstacle qui le bloquerait plus bas, un héros ne redescend pas : la descente automatique est suspendue et reprend dès qu'il en sort
+    const fl = obstacles.length ? levelFloor(obstacles, h.pos.x, h.pos.y, h.alt, HERO_PAD) : 0;
+    if (h.lvl < fl && !h.atk && !gone) { h.lvl = fl; h.autoDown = false; }
+    if (h.locked) { h.lvl = h.lockLv; h.lvT = 0; } else if (h.lvl > 0 && !h.fish && h.lvl - 1 >= fl) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); if (r.lvl === 0) h.autoDown = true; h.lvl = r.lvl; h.lvT = r.timer; }
     const alT = h.lvl * LV_H; if (!h.atk) h.alt = stepAlt(h.alt, alT, dt, !!h.autoDown); if (h.alt === alT) h.autoDown = false;
     h.mv = lerp(h.mv, moving ? 1 : 0, Math.min(1, dt * 8));
     h.rs = lerp(h.rs, moving && h.run ? 1 : 0, Math.min(1, dt * 6)); h.at += dt * (1 + 0.7 * h.rs);
@@ -2466,23 +3275,33 @@ function frame(now) {
     const sy = Math.sin(h.yaw), cy = Math.cos(h.yaw), hf = H(px + sy * 0.9, pz + cy * 0.9), hb = H(px - sy * 0.9, pz - cy * 0.9), hr = H(px + cy * 0.7, pz - sy * 0.7), hl = H(px - cy * 0.7, pz + sy * 0.7);
     const flat = 1 - Math.min(1, h.alt / LV_H) * 0.85, k = Math.min(1, dt * 8); h.pitch = lerp(h.pitch, -Math.atan2(hf - hb, 1.8) * 0.9 * flat, k); h.roll = lerp(h.roll, Math.atan2(hr - hl, 1.4) * 0.9 * flat, k);
     const wy = gy + h.hover + bob + h.alt;
-    if (!h.dead) { h.g.position.set(px, wy, pz); h.g.rotation.set(h.pitch, h.yaw, h.roll); }
+    if (!gone) { h.g.position.set(px, wy, pz); h.g.rotation.set(h.pitch, h.yaw, h.roll); }
     else if (!h.atk || h.atk.t < 0) { h.g.position.set(px, wy + (h.atk ? 0 : DEAD_LIFT) + Math.sin(T * 0.9 + i) * 0.07, pz); h.g.rotation.set(h.atk ? h.pitch : DEAD_PITCH, h.yaw, (h.atk ? h.roll : DEAD_ROLL + Math.sin(T * 0.7 + i) * 0.06)); }
-    h.camo = !h.dead && h.id === 'seiche' && h.mv < 0.15;
+    h.spd = dt > 1e-4 && h.px != null ? Math.hypot(px - h.px, pz - h.pz) / dt : 0; h.px = px; h.pz = pz;
+    h.camo = !gone && h.id === 'seiche' && h.spd < DET.stillSpeed;
+    h.alSeen = Math.max(0, h.alSeen - dt);
+    if (live && !gone && h.run && h.spd >= DET.stillSpeed) emitNoise({ x: px, z: pz, radius: NOISE.run, source: 'course' });
     h.c.update(h.at, h.mv, h.camo);
+    const rn = h.state === 'wounded' && !h.dead && game.state !== 'menu' ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * GAUGE_STEPS) : -1;
+    h.rescueS.visible = rn >= 0;
+    { const rp = h.state === 'wounded' && !h.dead ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * 100) : -1; if (rp !== h.rgP && h.rg) { h.rgP = rp; h.rg.style.display = rp >= 0 ? 'block' : 'none'; if (rp >= 0) h.rg.style.setProperty('--r', (rp / 100).toFixed(2)); } }
+    if (rn >= 0) { h.rescueS.position.set(px, wy + 2.4, pz); if (h.rescueS.userData.n !== rn) { h.rescueS.userData.n = rn; h.rescueS.material.map = rescueTex[rn]; } }
     const ss = 1.5 + h.hover * 0.2 + h.alt * 0.06; h.shadow.position.set(px, gy + 0.08, pz); h.shadow.scale.set(ss, 1, ss);
     if (h.alt > 0.5) { setDrop(h.drop, px, wy - 0.3, gy + 0.1, pz); h.drop.visible = true; } else h.drop.visible = false;
     if (h.target) { h.mk.visible = true; h.mk.scale.setScalar(1 + Math.sin(RT * (h.run ? 9 : 5)) * 0.08); } else h.mk.visible = false;
     h.seenT = Math.max(0, h.seenT - dt); if (live && h.lvl > game.maxLvl) game.maxLvl = h.lvl;
-    const lab = h.dead ? 'Mort' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (h.fish ? ', libre' : ', ' + Math.ceil(h.lvT) + ' s') : h.role;
+    if (live) h.cd = cdStep(h.cd, dt);
+    const skl = skillOf(h.id); if (skl) updateSkillChip(h, skl);
+    if (aim && aim.i === i && (h.state !== 'free' || h.locked || h.dead)) cancelAim();
+    const lab = h.locked ? 'Enfermé' : h.dead ? 'Mort' : h.state === 'captured' ? 'Capturé' : h.state === 'wounded' ? 'Blessé' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (h.fish ? ', libre' : ', ' + Math.ceil(h.lvT) + ' s') : h.role;
     if (lab !== h.chipTxt) { h.chipTxt = lab; h.chipSpan.textContent = lab; }
-    const cls = h.dead ? 3 : h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); h.chip.classList.toggle('dead', cls === 3); }
+    const cls = h.locked ? 5 : h.dead ? 3 : h.state !== 'free' ? 4 : h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); h.chip.classList.toggle('dead', cls === 3); h.chip.classList.toggle('wounded', cls === 4); h.chip.classList.toggle('locked', cls === 5); }
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
     if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + (h.fish ? 1 : clamp(h.lvT / HOVER_T, 0, 1)).toFixed(3) + ')';
   });
-  if (live) updateTriggers(dt);
-  if (live && !game.ended) { const w = HEROES.find((h) => h.active && !h.dead && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
-  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && sh.active && !sh.dead; selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
+  if (live) { updateTriggers(dt); stepProps(dt); stepReinforce(dt); stepSkills(dt); }
+  if (live && !game.ended && !LV.triggers.some((t) => t.t === 'win' && t.all)) { const w = HEROES.find((h) => isFree(h) && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
+  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && isFree(sh); selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
   if (rippleT < 0.9) { rippleT += rdt; const k = rippleT / 0.9; ripple.scale.setScalar(1 + k * 3); ripple.material.opacity = 0.9 * (1 - k); }
 
   // son : écouteur, altitude du héros choisi, mouvement, tension, étouffement pendant la pause
@@ -2490,7 +3309,7 @@ function frame(now) {
     audio.setListener(camS.tx, camS.tz, camS.yaw);
     const act = game.state === 'play' || game.state === 'paused';
     let mv = 0, alarm = false;
-    if (live) { HEROES.forEach((h) => { if (h.active && !h.dead) mv = Math.max(mv, h.mv * (h.run ? 1 : 0.55)); }); alarm = ENEMIES.some((e) => !e.demo && e.alert > 0); }
+    if (live) { HEROES.forEach((h) => { if (isFree(h)) mv = Math.max(mv, h.mv * (h.run ? 1 : 0.55)); }); alarm = ENEMIES.some((e) => !e.demo && e.alert > 0); }
     tens += ((alarm ? 1 : 0) - tens) * Math.min(1, dt * (alarm ? 1.5 : 0.18));
     audio.update({ alt: act && sh.active ? sh.lvl : 0, tension: act ? tens : 0, motion: mv });
     const ps = game.state === 'paused' || (game.state === 'play' && speedIdx === 0); if (ps !== audPaused) { audPaused = ps; audio.setPaused(ps); }
@@ -2503,13 +3322,19 @@ function frame(now) {
       const vs = game.vision, k = (T % 3.2) / 3.2; if (e.pk != null && k < e.pk && live && Math.hypot(e.x - camS.tx, e.z - camS.tz) < 70) sfxAt('sonar', e.x, e.z); e.pk = k; e.pulse.scale.setScalar((1 + k * 4.2) * vs); e.ring.scale.setScalar(vs); e.pulse.material.opacity = 0.55 * (1 - k);
       const hidS = (fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0)) || (game.state === 'edit' && !editView.guards); e.g.visible = e.shadow.visible = !hidS; e.ring.visible = e.pulse.visible = zoneShown(e) && aids && !hidS && !e.harmless;
       let first = null;
-      if (live && !game.god && !e.harmless) HEROES.forEach((h) => { if (h.active && !h.dead && !h.camo && levelOfAlt(h.alt) <= 1 && Math.hypot(h.pos.x - e.x, h.pos.y - e.z) < 5 * vs && WALK.clear(e.x, e.z, h.pos.x, h.pos.y)) { h.seenT = 1.4; first = first || h; } });
+      if (live && !game.god && !e.harmless) HEROES.forEach((h) => { if (isFree(h) && !h.camo && levelOfAlt(h.alt) <= 1 && Math.hypot(h.pos.x - e.x, h.pos.y - e.z) < 5 * vs && WALK.clear(e.x, e.z, h.pos.x, h.pos.y)) { h.seenT = 1.4; first = first || h; } });
       if (first) { if (e.alert <= 0) detected('Sonar : ' + first.name + ' détecté', e); e.alert = 1.4; }
       if (e.alert > 0) { e.alert -= dt; e.ring.material.color.set(0xff3a30); e.pulse.material.color.set(0xff3a30); } else { e.ring.material.color.set(0x66e6ff); e.pulse.material.color.set(0x66e6ff); }
       return;
     }
     const d = e.d, lv = e.lv;
-    if (game.state !== 'edit' && !e.demo && !e.atk && !game.freeze) e.patrol.step(e, dt); e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
+    if (game.state !== 'edit' && !e.demo && !e.atk && !game.freeze) {
+      if (e.hunter && e.retreat) stepRetreat(e, dt);
+      else if (e.alert <= 0 && e.gauge > 0 && e.last) { e.mv = 0; e.scan = 0; e.heading = Math.atan2(e.last.x - e.x, e.last.z - e.z); }
+      else if (e.inv && (e.alert <= 0 || e.hunter)) stepInvestigation(e, dt);
+      else { e.inv = null; e.patrol.step(e, dt); }
+    }
+    e.yaw += angDiff(e.heading + e.scan, e.yaw) * Math.min(1, dt * d.turn);
     if (!e.atk && e.dy) e.dy = Math.abs(e.dy) < 0.02 ? 0 : e.dy * Math.max(0, 1 - dt * 2.5);
     const gy = H(e.x, e.z), wy = guardY(e.sky, gy, lv, d.hover) + (e.dy || 0) + Math.sin(T * 1.6 + e.x) * d.bob, hid = (fowOn && !fowVisible(seers, e.x, e.z, e.alert > 0 || !!e.atk)) || (game.state === 'edit' && !editView.guards);
     e.g.visible = e.shadow.visible = !hid; e.g.position.set(e.x, wy, e.z); e.g.rotation.y = e.yaw; const biting = e.atk && e.atk.t >= 0; e.c.update(T, e.demo || biting ? 0.4 : e.mv, e.alert > 0, e.demo && eat ? attackPose(eat.t / ATTACK_PERIOD) : biting ? attackPose(e.atk.t / ATTACK_PERIOD) : undefined);
@@ -2525,19 +3350,44 @@ function frame(now) {
     } else {
       const z = e.zone; z.show(vis); if (vis) { z.shell.position.set(e.x, wy, e.z); z.wire.position.copy(z.shell.position); z.ring.position.set(e.x, gy + 0.16, e.z); }
     }
-    let first = null;
-    if (live && !e.demo && !e.atk && !e.harmless) HEROES.forEach((h) => { if (seesHero(e, h, wy)) { h.seenT = 1.4; first = first || h; } });
-    if (first) { if (e.alert <= 0) detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré', e); e.alert = 1.4; startAttack(e, first); }
-    if (e.alert > 0) e.alert -= dt;
-    const st = e.alert > 0 ? 1 : 0; if (st !== e.fs) { e.fs = st; const col = st ? [1, 0.1, 0.08] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
+    const vm = visionMul(visionFx, e.grp, e.kind, T); if (vm !== e.vm) { e.vm = vm; setGuardVision(e); }
+    let first = null, tFill = null; const seenL = [];
+    const blind = INK.length > 0 && inkOn(INK, T, e.x, e.z);
+    if (live && !e.demo && !e.atk && !e.harmless && !blind) HEROES.forEach((h) => {
+      const fr = sight(e, h, wy); if (fr === null) return;
+      seenL.push(h); if (e.alert > 0) h.alSeen = 0.2;
+      const t = fillTime(fr, heroPace(h.spd || 0, h.run)); if (tFill === null || t < tFill) { tFill = t; first = h; }
+    });
+    if (first) { e.last = { x: first.pos.x, z: first.pos.y }; lastSeen = { x: first.pos.x, z: first.pos.y }; if (e.hunter && !e.retreat) e.inv = { x: first.pos.x, z: first.pos.y, phase: 'go', t: 0, stay: ALERT_COST.search }; }
+    if (live && !e.demo && !e.atk && !e.harmless) {
+      const r = gaugeStep({ g: e.gauge, alert: e.alert }, tFill, dt); e.gauge = r.g; e.alert = r.alert;
+      if (r.fired) { if (!e.hunter) e.inv = null; detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré', e); }
+      if (first && e.alert > 0) {
+        first.seenT = DET.hold;
+        let prey = null, pd = Infinity;
+        seenL.forEach((h) => { const dh = Math.hypot(h.pos.x - e.x, h.pos.y - e.z); if (dh < pd && canCapture(game.attack, true, true, h, dh)) { pd = dh; prey = h; } });
+        if (prey) startAttack(e, prey);
+      }
+    }
+    if (live && DECOYS.length && !blind && !e.demo && !e.atk && !e.harmless && !e.hunter && e.alert <= 0 && !(e.inv && e.inv.src === 'mirage')) {
+      const dc = DECOYS.find((q) => !q.by.has(e) && sightAt(e, q.x, q.y, q.z, 0, false, wy) !== null);
+      if (dc) { dc.by.add(e); e.inv = { x: dc.x, z: dc.z, phase: 'go', t: 0, src: 'mirage' }; }
+    }
+    const gs = guardState(e.gauge, e.alert, !!e.inv), st = gs === 'alerte' ? 1 : gs === 'suspicion' ? 2 : 0;
+    const gn = e.alert <= 0 && e.gauge > 0 ? Math.max(1, Math.round(e.gauge * GAUGE_STEPS)) : 0, gv = gn > 0 && !hid && aids;
+    e.gaugeS.visible = gv; if (gv) { e.gaugeS.position.set(e.x, wy + 3.9, e.z); if (e.gaugeS.userData.n !== gn) { e.gaugeS.userData.n = gn; e.gaugeS.material.map = gaugeTex[gn]; } }
+    if (st !== e.fs) { e.fs = st; const col = st === 1 ? [1, 0.1, 0.08] : st === 2 ? [1, 0.88, 0.12] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
   });
-  stepEat(dt); stepAttacks(dt); stepAmbush(dt);
+  if (retired.length) retired.splice(0).forEach(removeEnemy);
+  stepEat(dt); stepAttacks(dt); stepAmbush(dt); stepRescue(dt);
   NPCS.forEach((n) => {
-    n.g.visible = qi >= n.minQ && !n.eaten && (game.state !== 'edit' || editView.npcs); if (n.shadow) n.shadow.visible = n.g.visible && !n.amb;
+    n.g.visible = qi >= n.minQ && !n.eaten && (game.state !== 'edit' || editView.npcs) && (game.state === 'edit' || !n.hid || firedEv.has(n.hid)); if (n.shadow) n.shadow.visible = n.g.visible && !n.amb;
     if (!n.g.visible) { n.fan.m.visible = false; return; }
     if (n.amb) { n.c.update(T + n.ph, 0.3); n.fan.m.visible = false; return; }
     let gy;
-    if (n.kind === 'hippo') {
+    if (n.kind === 'lampion') {
+      n.x = n.pts[0][0]; n.z = n.pts[0][1]; gy = H(n.x, n.z); n.g.position.set(n.x, gy + n.hover + Math.sin(T * 0.8 + n.ph) * n.bob, n.z); n.g.rotation.y = n.yaw;
+    } else if (n.kind === 'hippo') {
       const bx = n.pts[0][0], bz = n.pts[0][1]; n.x = bx + Math.sin(T * 0.3 + n.ph) * 3; n.z = bz + Math.cos(T * 0.25 + n.ph) * 3; n.yaw = Math.sin(T * 0.2 + n.ph) * 1.2 + n.ph;
       gy = H(n.x, n.z); n.g.position.set(n.x, gy + n.hover + Math.sin(T * 0.8 + n.ph) * n.bob, n.z); n.g.rotation.y = n.yaw;
     } else {
@@ -2597,7 +3447,7 @@ function frame(now) {
 }
 const dbg = createDebug({
   game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles, audio, opts, setOpt: setDebugOpt,
-  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, spawnGuard, removeSpawned, startEat, applyDifficulty, setDifficulty, setAllZones,
+  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, sight, emitNoise, spawnGuard, removeSpawned, startEat, applyDifficulty, setDifficulty, setAllZones,
   selected: () => selected, qi: () => qi, toast, report: showReport, restart: () => startMission(), start: () => startMission(),
   info: () => { const n = Math.min(60, fpsBuf.length), ms = n ? fpsBuf.slice(-n).reduce((a, b) => a + b, 0) / n * 1000 : 0; return { fps: fpsShow, ms, calls: lastInfo.calls, triangles: lastInfo.triangles, w: W, h: Hh, pr: curPR, gpu: gpuName() }; },
 });
@@ -2609,9 +3459,9 @@ setState('menu', 'menu');
 requestAnimationFrame(frame);
 /** @type {any} */ (window).__sea = {
   screenOf(o) { v3.set(o.g.position.x, o.g.position.y + 0.9, o.g.position.z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
-  get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, spawnGuard, removeSpawned, applyDifficulty,
+  get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, sight, emitNoise, spawnGuard, removeSpawned, applyDifficulty,
   startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
-  startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
+  startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, get selected() { return selected; }, get props() { return PROPS; }, get npcs() { return NPCS; }, useSkill, castSkill, cancelAim, get aim() { return aim; }, get cinema() { return CIN; }, cinemaSkip, cinemaOn, get endAfter() { return endAfter; }, get ink() { return INK; }, get skillFxCount() { return skillFx.length; }, get decoys() { return DECOYS; }, get obstacles() { return obstacles; }, get reinf() { return REINF; }, get visionFx() { return visionFx; }, detected, get calmT() { return calmT; }, useProp, unlockHero, get dialog() { return dialog; }, emitEvent, get firedEv() { return firedEv; }, playScene, get trigState() { return trigState; }, get alarmT() { return alarmT; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
   get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   get ambushes() { return AMBUSHES; },

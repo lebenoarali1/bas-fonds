@@ -81,3 +81,50 @@ test('libellés : durée et résumé d\'une sauvegarde', async () => {
   assert.equal(d.title, 'Grand récif'); assert.match(d.detail, /^3 min 12 s · 2 héros sur 3 · 2 alertes · normal$/);
   assert.equal(S.describeSave(S.cleanSnapshot(sample({ alerts: 1, level: { kind: 'builtin', key: 'grotte', name: '' } }))).title, 'Grande grotte');
 });
+
+test('événements déjà émis : noms valides gardés, noms invalides écartés, plafond, nettoyage idempotent', async () => {
+  const S = await import('../src/saves.js');
+  const a = S.cleanSnapshot(sample({ ev: ['go', 'cle_prise', 'mauvais nom', 42, '', 'x'.repeat(40)] }));
+  assert.deepEqual(a.ev, ['go', 'cle_prise', 'xxxxxxxxxxxxxxxx']);
+  assert.deepEqual(S.cleanSnapshot(a), a);
+  assert.deepEqual(S.cleanSnapshot(sample()).ev, [], 'une ancienne sauvegarde sans champ ev reste lisible');
+  assert.equal(S.cleanSnapshot(sample({ ev: Array.from({ length: 200 }, (_, i) => 'e' + i) })).ev.length, 80);
+});
+
+test('v2 : recharges, action sur un objet, renforts, effets de vision et répliques en attente traversent le nettoyage', async () => {
+  const S = await import('../src/saves.js');
+  const h0 = { a: true, d: false, lk: false, nt: false, w: 'free', rt: 0, x: 1, z: 2, yaw: 0, alt: 0, lvl: 0, lvT: 0, ad: false, run: false, seen: 0, tg: null, q: [], gy: 0, gp: 0, gr: 0, cd: 7.5, pa: [3, 1.5] };
+  const snap = sample({
+    heroes: [h0, { ...h0, w: 'wounded', rt: 1.2, cd: 0, pa: null }],
+    rf: { p: 'live', t: 4.5, f: [10, 20], s: false, n: 2 },
+    hn: [{ x: 5, z: 6, h: 1, yaw: 1, al: 1, ga: 1, rt: [30, 40], iv: [8, 9] }],
+    vf: [{ g: 'cour', f: 0.5, l: 12.5 }, { g: 'x', f: 1, l: 0 }],
+    dl: [{ who: 'seiche', text: 'Bonjour' }, { who: 'inconnu', text: '' }, { who: 'avis', text: 'Avis' }],
+  });
+  const a = S.cleanSnapshot(snap);
+  assert.equal(a.heroes[0].cd, 7.5); assert.deepEqual(a.heroes[0].pa, [3, 1.5]); assert.equal(a.heroes[1].w, 'wounded'); assert.equal(a.heroes[1].rt, 1.2); assert.equal(a.heroes[1].pa, null);
+  assert.deepEqual(a.rf, { p: 'live', t: 4.5, f: [10, 20], s: false, n: 2 });
+  assert.equal(a.hn.length, 1); assert.deepEqual(a.hn[0].rt, [30, 40]); assert.deepEqual(a.hn[0].iv, [8, 9]);
+  assert.deepEqual(a.vf, [{ g: 'cour', f: 0.5, l: 12.5 }], 'un effet terminé est écarté');
+  assert.deepEqual(a.dl.map((l) => l.text), ['Bonjour', 'Avis'], 'une réplique sans texte est écartée');
+  assert.deepEqual(S.cleanSnapshot(a), a, 'nettoyer deux fois donne la même chose');
+});
+
+test('v2 : une sauvegarde d\'avant la v2 se charge, les champs nouveaux prennent leur valeur vide', async () => {
+  const S = await import('../src/saves.js'), a = S.cleanSnapshot(sample());
+  assert.ok(a); assert.deepEqual(a.rf, { p: 'idle', t: 0, f: null, s: false, n: 0 }); assert.deepEqual(a.hn, []); assert.deepEqual(a.vf, []); assert.deepEqual(a.dl, []);
+  assert.ok(a.heroes.every((h) => h.cd === 0 && h.pa === null));
+});
+
+test('v2 : valeurs hors bornes ramenées, listes plafonnées, carte intégrée bagne reconnue', async () => {
+  const S = await import('../src/saves.js');
+  const a = S.cleanSnapshot(sample({
+    rf: { p: 'inconnu', t: -3, f: 'x', n: 1e9 }, hn: new Array(40).fill({ x: 1e9 }), vf: new Array(40).fill({ g: 'cour', f: 99, l: 1e9 }), dl: new Array(60).fill({ who: 'seiche', text: 'a' }),
+    heroes: [{ a: true, cd: 1e9, pa: [99, -4] }], level: { kind: 'builtin', key: 'bagne', name: 'Bagne de la Vase' },
+  }));
+  assert.equal(a.rf.p, 'idle'); assert.equal(a.rf.t, 0); assert.equal(a.rf.f, null); assert.equal(a.rf.n, 1000);
+  assert.equal(a.hn.length, S.LIMITS.hunters); assert.equal(a.hn[0].x, 600); assert.equal(a.vf.length, S.LIMITS.vision); assert.equal(a.vf[0].f, 3); assert.equal(a.vf[0].l, 120); assert.equal(a.dl.length, S.LIMITS.lines);
+  assert.equal(a.heroes[0].cd, 120); assert.deepEqual(a.heroes[0].pa, [S.LIMITS.props - 1, 0]);
+  assert.equal(a.level.key, 'bagne');
+  assert.equal(S.cleanSnapshot(sample({ level: { kind: 'builtin', key: 'constructor' } })), null, 'une clé héritée d\'Object n\'est pas une carte');
+});

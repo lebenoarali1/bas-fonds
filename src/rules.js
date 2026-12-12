@@ -1,7 +1,7 @@
 /**
  * @file Règles de jeu pures : niveaux d'altitude, détection par cône ou sphère, vitesse, temps.
  *
- * Rôle : une seule définition des règles qui décident si un garde voit un héros (cône pour les niveaux 0 et 1, sphère pour 2 à 4),
+ * Rôle : une seule définition des règles qui décident si un garde voit un héros (cône pour les niveaux 0 et 1, sphère pour 2 à 4), de la jauge de détection progressive, des bruits et de l'enquête des gardes, de la capture, de la blessure et du secours des héros (v2),
  * de la hauteur d'un niveau, de la redescente automatique, de la vitesse de marche et de l'échelle de temps (pause, 1x, 2x, atelier).
  * Utilisé par : main.js (jeu), debug.js (scénarios de test), ui.js (difficultés), tests/rules.test.js.
  * Comment : module pur, sans rendu ni DOM, donc testable sans navigateur (npm test). Les angles sont en radians, les longueurs en mètres.
@@ -227,4 +227,177 @@ export function panStep(keys, yaw, dist, dt) {
   const n = Math.hypot(f, r), k = PAN_RATE * dist * dt / n;
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
   return { dx: (fx * f + rx * r) * k, dz: (fz * f + rz * r) * k };
+}
+
+/* ------------------------------------------------------------ détection progressive, bruit (v2, lot 1) */
+
+/**
+ * Réglages de la détection progressive. Toutes ces valeurs sont des hypothèses de la spécification v2, à régler en jouant.
+ * `near` et `far` : temps de remplissage de la jauge d'un garde, de 0,6 s (héros contre le garde) à 2,4 s (limite de la portée) ;
+ * `run` et `still` : coefficients sur ce temps (0,5 en courant, donc deux fois plus vite ; 1,5 immobile) ;
+ * `decay` : secondes pour vider une jauge pleine ; `hold` : secondes d'alerte gardées après la dernière vue (valeur d'origine du jeu) ;
+ * `stillSpeed` : vitesse en dessous de laquelle un héros est dit immobile (m/s) ; `camoRadius` : distance en dessous de laquelle la Seiche immobile reste repérable.
+ */
+export const DET = { near: 0.6, far: 2.4, run: 0.5, still: 1.5, decay: 3, hold: 1.4, stillSpeed: 0.1, camoRadius: 2 };
+
+/**
+ * Allure d'un héros pour la jauge : immobile sous 0,1 m/s, course s'il court, marche sinon.
+ * @param {number} speed vitesse mesurée en m/s
+ * @param {boolean} running vrai si l'ordre en cours est une course
+ * @returns {'still'|'run'|'walk'}
+ */
+export const heroPace = (speed, running) => (speed < DET.stillSpeed ? 'still' : running ? 'run' : 'walk');
+
+/**
+ * Temps de remplissage de la jauge pour un héros vu : varie linéairement avec la distance, puis coefficient d'allure.
+ * @param {number} frac distance au garde divisée par la portée (cône) ou le rayon (sphère), ramenée dans [0, 1]
+ * @param {'still'|'run'|'walk'} pace allure du héros
+ * @returns {number} secondes
+ */
+export function fillTime(frac, pace) {
+  const t = DET.near + (DET.far - DET.near) * clamp(frac, 0, 1);
+  return t * (pace === 'run' ? DET.run : pace === 'still' ? DET.still : 1);
+}
+
+/**
+ * Un pas de la jauge de détection d'un garde. Jauge `g` de 0 (calme) à 1 (alerte) ; `alert` : secondes d'alerte restantes.
+ * Un héros vu (T non nul) fait monter la jauge de dt/T ; à 1, le garde passe en alerte et la garde tant qu'un héros est vu, plus DET.hold secondes ;
+ * personne vu : la jauge retombe (1 en DET.decay secondes) ; à la fin de l'alerte la jauge repart de 0.
+ * @param {{g:number,alert:number}} s état avant le pas
+ * @param {number|null} T temps de remplissage du héros le plus rapide vu à cet instant, ou null si personne n'est vu
+ * @param {number} dt durée du pas en secondes
+ * @returns {{g:number,alert:number,fired:boolean}} nouvel état ; fired est vrai au pas où l'alerte se déclenche
+ */
+export function gaugeStep(s, T, dt) {
+  let { g, alert } = s, fired = false;
+  if (alert > 0) {
+    if (T != null) alert = DET.hold; else alert -= dt;
+    if (alert <= 0) { alert = 0; g = 0; } else g = 1;
+    return { g, alert, fired };
+  }
+  if (T != null) { g = Math.min(1, g + dt / Math.max(T, 1e-3)); if (g >= 1) { g = 1; alert = DET.hold; fired = true; } }
+  else g = Math.max(0, g - dt / DET.decay);
+  return { g, alert, fired };
+}
+
+/**
+ * État lisible d'un garde : alerte, suspicion (jauge entamée ou enquête sur un bruit) ou calme.
+ * @param {number} g jauge de 0 à 1
+ * @param {number} alert secondes d'alerte restantes
+ * @param {boolean} [investigating] vrai si le garde enquête sur un bruit
+ * @returns {'alerte'|'suspicion'|'calme'}
+ */
+export const guardState = (g, alert, investigating = false) => (alert > 0 ? 'alerte' : g > 0 || investigating ? 'suspicion' : 'calme');
+
+/**
+ * Le camouflage de la Seiche protège-t-il d'un garde donné ? Seulement au delà de DET.camoRadius.
+ * @param {boolean} camo vrai si le héros est camouflé (Seiche immobile)
+ * @param {number} dist distance du garde au héros en mètres
+ * @returns {boolean}
+ */
+export const camoHides = (camo, dist) => camo && dist > DET.camoRadius;
+
+/** Bruits : rayon d'écoute d'un héros qui court, d'une distraction bruyante, et durée d'attente du garde sur place. Hypothèses de la spécification v2. */
+export const NOISE = { run: 12, loud: 25, stay: 4, arrive: 0.6 };
+
+/**
+ * Un garde entend-il ce bruit ? Distance au sol dans le rayon ; le test de roche (WALK.clear) est fait par l'appelant, car il dépend de la carte.
+ * @param {{x:number,z:number,radius:number}} n bruit
+ * @param {number} ex position du garde
+ * @param {number} ez position du garde
+ * @returns {boolean}
+ */
+export const hearsNoise = (n, ex, ez) => Math.hypot(ex - n.x, ez - n.z) <= n.radius;
+
+/**
+ * Un pas de l'enquête d'un garde : il va au point du bruit, y reste NOISE.stay secondes (ou `inv.stay` pour un renfort qui cherche 8 s), puis l'enquête est finie.
+ * @param {{x:number,z:number,phase:'go'|'look',t:number,stay?:number}} inv enquête en cours
+ * @param {number} ex position du garde
+ * @param {number} ez position du garde
+ * @param {number} dt durée du pas en secondes
+ * @returns {{phase:'go'|'look'|'done',t:number}} nouvelle phase ; en 'go' le garde doit avancer vers (x, z)
+ */
+export function investigateStep(inv, ex, ez, dt) {
+  if (inv.phase === 'go') return Math.hypot(inv.x - ex, inv.z - ez) < NOISE.arrive ? { phase: 'look', t: 0 } : { phase: 'go', t: 0 };
+  const t = inv.t + dt;
+  return t >= (inv.stay ?? NOISE.stay) ? { phase: 'done', t } : { phase: 'look', t };
+}
+
+/**
+ * Indice du point de passage le plus proche d'une position : le garde le rejoint après une enquête pour reprendre sa ronde.
+ * @param {number[][]} pts points de passage [x, z]
+ * @param {number} x position du garde
+ * @param {number} z position du garde
+ * @returns {number}
+ */
+export function nearestPoint(pts, x, z) {
+  let b = 0, bd = Infinity;
+  pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - z); if (d < bd) { bd = d; b = i; } });
+  return b;
+}
+
+/* ------------------------------------------------------------ capture, blessure, secours (v2, OBJ06) */
+/**
+ * Règles de capture et de secours, toutes des hypothèses de réglage sauf celles que la spécification chiffre :
+ * reach 3 m (garde en alerte), spit 4,2 s (durée de la boucle d'attaque, ATTACK_PERIOD de attack.js), rescueR 1,5 m et rescueT 3 s (secours), defeatT 1,8 s.
+ */
+export const CAPTURE = { reach: 3, rescueR: 1.5, rescueT: 3, defeatT: 1.8 };
+/** Valeurs du mode attaque du panneau Debug : désactivé, capture (par défaut), mort (l'ancien mode : le héros repéré est dévoré). */
+export const ATTACK_MODES = ['off', 'capture', 'mort'];
+/**
+ * Ramène une valeur lue du stockage au mode attaque : une valeur connue est gardée, `true` donne capture, `false` désactivé, le reste capture.
+ * @param {any} v valeur brute
+ * @returns {'off'|'capture'|'mort'}
+ */
+export const attackMode = (v) => (v === 'off' || v === 'capture' || v === 'mort' ? v : v === false ? 'off' : 'capture');
+/**
+ * Un héros est libre s'il est actif, déverrouillé, vivant et ni capturé ni blessé : lui seul se sélectionne, se commande, est vu, secourt et compte pour ne pas perdre.
+ * @param {{active?:boolean,dead?:boolean,locked?:boolean,state?:string,[k:string]:any}} h héros (état absent : libre)
+ * @returns {boolean}
+ */
+export const isFree = (h) => !!h.active && !h.dead && !h.locked && (h.state || 'free') === 'free';
+/**
+ * Un garde capture-t-il ce héros ? En mode capture, il faut un garde en alerte, un héros libre qu'il voit, à CAPTURE.reach mètres au plus ; en mode mort, tout héros libre vu par un garde en alerte, à toute distance (ancien comportement) ; mode désactivé : jamais.
+ * @param {'off'|'capture'|'mort'} mode mode attaque
+ * @param {boolean} alerted le garde est en alerte
+ * @param {boolean} seen le garde voit ce héros
+ * @param {{active?:boolean,dead?:boolean,locked?:boolean,state?:string,[k:string]:any}} h héros visé
+ * @param {number} distH distance horizontale garde-héros en mètres
+ * @returns {boolean}
+ */
+export function canCapture(mode, alerted, seen, h, distH) {
+  if (mode === 'off' || !alerted || !seen || !isFree(h)) return false;
+  return mode === 'mort' || distH <= CAPTURE.reach;
+}
+/**
+ * Un pas de la jauge de secours d'un blessé : elle monte tant qu'un secoureur est en place, sinon elle repart de zéro.
+ * @param {number} t temps accumulé en secondes
+ * @param {boolean} ok un héros libre immobile est à portée, sans ordre de déplacement et hors de vue d'un garde en alerte
+ * @param {number} dt durée du pas en secondes
+ * @returns {{t:number,done:boolean}} nouveau temps ; done quand le blessé est relevé
+ */
+export function rescueStep(t, ok, dt) {
+  if (!ok) return { t: 0, done: false };
+  const n = t + dt; return { t: Math.min(n, CAPTURE.rescueT), done: n >= CAPTURE.rescueT };
+}
+/**
+ * Un secoureur convient-il pour ce blessé ? Libre, à moins de CAPTURE.rescueR mètres en trois dimensions, immobile (pas d'ordre ni de déplacement) et pas vu par un garde en alerte.
+ * @param {{x:number,z:number,alt:number}} w blessé
+ * @param {{x:number,z:number,alt:number,spd:number,moving:boolean,seenAlert:boolean}} r secoureur possible
+ * @returns {boolean}
+ */
+export const canRescue = (w, r) => !r.moving && !r.seenAlert && r.spd < DET.stillSpeed && Math.hypot(r.x - w.x, r.z - w.z, r.alt - w.alt) < CAPTURE.rescueR;
+/**
+ * Un pas du chronomètre de défaite : il court tant qu'aucun héros n'est libre (et qu'il y a au moins un héros actif déverrouillé), il se remet à zéro sinon et pendant l'alarme scriptée.
+ * @param {number} t temps accumulé en secondes
+ * @param {{active?:boolean,dead?:boolean,locked?:boolean,state?:string,[k:string]:any}[]} heroes tous les héros
+ * @param {boolean} noLose vrai pendant l'alarme générale scriptée de l'acte III (ne fait jamais perdre)
+ * @param {boolean} busy vrai tant qu'une attaque ou une embuscade est en cours
+ * @param {number} dt durée du pas en secondes
+ * @returns {{t:number,defeat:boolean}}
+ */
+export function defeatStep(t, heroes, noLose, busy, dt) {
+  const team = heroes.filter((h) => h.active && !h.locked);
+  if (noLose || busy || !team.length || team.some(isFree)) return { t: 0, defeat: false };
+  const n = t + dt; return { t: n, defeat: n > CAPTURE.defeatT };
 }

@@ -76,7 +76,7 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
 
     await step('détection : journal, carte du héros, compteur', async () => {
       await ev('(() => { const h = __sea.HEROES[0]; __sea.spawnGuard("baudroie", 0, h.pos.x + Math.sin(0.5) * 5, h.pos.y + Math.cos(0.5) * 5, 0.5 + Math.PI); })()');
-      await settle(page, 0.6);
+      await settle(page, 4); // la jauge de détection met jusqu'à 3,6 s à se remplir pour un héros immobile
       assert.ok(await ev('document.querySelectorAll("#log .ev.alert").length') >= 1);
       assert.equal(await ev('document.querySelector("#chips .chip.seen") !== null'), true);
       assert.ok(await ev('__sea.game.alerts') >= 1);

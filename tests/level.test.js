@@ -72,7 +72,7 @@ test('un fichier abîmé est réparé : valeurs bornées, types forcés, listes 
   const n = L.normalizeLevel({ format: 'sls-level', v: 1, half: 9999, seed: 'x', start: { x: 'a' }, objects: [{ t: 'pillar', x: 1, z: 1, r: 99, h: -4 }, { t: 'inconnu' }, null], enemies: [{ k: 'requin', lv: 9, pts: [[1, 2], 'oups'] }, { k: 'dragon', pts: [[0, 0]] }], triggers: [{ t: 'msg', x: 1, z: 2, r: 999, text: 'a'.repeat(300) }], terrain: { bumps: Array.from({ length: 999 }, (_, i) => [i, i, 5, 1]) } });
   assert.equal(n.half, 110); assert.equal(n.objects.length, 1); assert.equal(n.objects[0].r, 6); assert.equal(n.objects[0].h, 2);
   assert.equal(n.enemies.length, 1); assert.equal(n.enemies[0].lv, 4); assert.equal(n.enemies[0].pts.length, 1);
-  assert.equal(n.triggers[0].r, 40); assert.equal(n.triggers[0].text.length, 80);
+  assert.equal(n.triggers[0].r, 40); assert.equal(n.triggers[0].text.length, 100);
   assert.equal(n.terrain.bumps.length, L.LIMITS.bumps); assert.equal(n.start.x, -84);
 });
 

@@ -1,7 +1,8 @@
 /**
  * @file Éditeur de niveaux : outils à la souris, annuler et rétablir, grille, patrouilles, validation, fichiers.
  *
- * Rôle : permettre de créer ou modifier un niveau (relief, canyon, objets, gardes, sonars, PNJ, zones, déclencheurs, départ des héros).
+ * Rôle : permettre de créer ou modifier un niveau (relief, canyon, objets, gardes, sonars, PNJ, zones, déclencheurs, départ des héros,
+ * événements, scènes, objets interactifs et départ par héros).
  * Utilisé par : main.js (createEditor, ouverture depuis l'écran de sélection, test du niveau édité).
  * Comment : l'éditeur travaille sur une copie du niveau (ed.L, format de level.js) et redemande à main.js de reconstruire
  * le monde après chaque action validée. Les actions sont des instantanés (annuler et rétablir, 80 au maximum) ;
@@ -12,7 +13,10 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
-import { CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn } from './level.js';
+import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
+import { SPEAKER_IDS, SPEAKERS, DIALOG, lineChars, textRoom } from './dialog.js';
+import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, propStart } from './props.js';
+import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
 import { fixedLevelOf } from './species.js';
 
 const TAU = Math.PI * 2;
@@ -45,18 +49,33 @@ export const TOOLS = [
   { id: 'enemy', name: 'Ennemis et PNJ', key: '5', hint: 'Clic : poser un ennemi au niveau choisi, ou un PNJ (tortue, raie, hippocampe). Cliquer un PNJ en mode Sélection montre sa trajectoire, qu\'on peut déplacer point par point.' },
   { id: 'patrol', name: 'Patrouille', key: '6', hint: 'Choisir un ennemi, puis cliquer pour ajouter ses points de passage dans l\'ordre. Retour arrière : retirer le dernier point.' },
   { id: 'mark', name: 'Départ, objectif', key: '7', hint: 'Clic : placer le départ de l\'équipe ou l\'épave à atteindre.' },
+  { id: 'wall', name: 'Mur', key: '9', hint: 'Deux clics : début, puis fin du mur. Épaisseur et hauteur à droite, au pas de 0,5 m ; le cadre vert montre le volume. Alt : sans aimantation. Échap : annuler. En mode Sélection : glisser un bout pour le déplacer.' },
+  { id: 'prop', name: 'Interactifs', key: '0', hint: 'Clic : poser un objet interactif (levier, cage, râtelier, registre, clé, filet, herse, lanterne, treuil, lampe). Herse : deux clics, début puis fin. Héros autorisés, durée et liaisons se règlent à droite. Alt : sans aimantation. Échap : annuler.' },
+  { id: 'hstart', name: 'Départ par héros', key: 'H', code: 'KeyH', hint: 'Clic : placer le départ du héros choisi (un marqueur de sa couleur), enfermé ou libre. Sans départ séparé, les quatre héros partent groupés autour du départ de l\'équipe.' },
+  { id: 'spawn', name: 'Point d\'apparition', key: 'P', code: 'KeyP', hint: 'Clic : poser un point où arrivent les renforts quand un garde donne l\'alerte (8 au plus). Un point doit être hors des murs, hors des zones dangereuses et à plus de 14 m du départ ; le cercle montre la distance minimale aux héros. Glisser pour déplacer.' },
   { id: 'trigger', name: 'Déclencheurs', key: '8', hint: 'Clic : poser une zone qui affiche un message, déclenche l\'alarme ou termine la mission.' },
 ];
 const ZONE_NAMES = { kelp: 'Algues', reef: 'Corail', vent: 'Sources chaudes', grass: 'Herbier', rock: 'Roches' };
 const ZONE_COL = { kelp: 0x3fbf6a, reef: 0xff7aa8, vent: 0xff8a3a, grass: 0xa6e04a, rock: 0xb0b8c0 };
-const TRIG_NAMES = { msg: 'Message', alarm: 'Alarme', win: 'Victoire' };
-const TRIG_COL = { msg: 0x6fc3ff, alarm: 0xff4a3a, win: 0xffd25a };
+const TRIG_NAMES = { msg: 'Message', alarm: 'Alarme', win: 'Victoire', hurt: 'Piège (blesse un héros)' };
+/** Libellés des actions d'une liaison d'événement. */
+const EV_NAMES = { scene: 'Jouer une scène', unlock: 'Déverrouiller un héros', open: 'Ouvrir un objet', cutcost: 'Couper le coût de l\'alerte', spawn: 'Faire apparaître un PNJ', vision: 'Effet de vision' };
+/** Noms des héros dans les listes de l'éditeur. */
+const HERO_NAMES = { murene: 'Murène', crabe: 'Crabe', calamar: 'Calamar', seiche: 'Seiche' };
+const TRIG_COL = { msg: 0x6fc3ff, alarm: 0xff4a3a, win: 0xffd25a, hurt: 0xc77dff };
+/** Couleurs des objets interactifs et des héros dans l'éditeur. */
+const PROP_COL = { cle: 0xe9c46a, levier: 0xff6a4a, cage: 0x9fb4c4, registre: 0xf2e8c9, ratelier: 0xc08a50, filet: 0xcfd8dc, herse: 0xff9f43, lanterne: 0xffcf5a, treuil: 0xa0a8b0, lampe: 0xfff3b0 };
+const HERO_COL = { murene: 0x6fcf7a, crabe: 0xf0693a, calamar: 0xe06fb0, seiche: 0xe9c46a };
+/** Clés des héros dans l'ordre de la barre des héros. */
+const HERO_KEYS = ['murene', 'crabe', 'calamar', 'seiche'];
 const ENEMY_NAMES = { baudroie: 'Baudroie', requin: 'Requin', homard: 'Homard', globe: 'Poisson-globe', baleine: 'Baleine', sonar: 'Méduse sonar' };
 const ENEMY_COL = { baudroie: 0xffb020, requin: 0xd6e2ec, homard: 0xe0603a, globe: 0xf0e050, baleine: 0x6fa0d0, sonar: 0x66e6ff };
-const NPC_NAMES = { tortue: 'Tortue', raie: 'Raie', hippo: 'Hippocampe' };
-const NPC_COL = { tortue: 0x8fdc6a, raie: 0xd9b987, hippo: 0xffd24a };
+const NPC_NAMES = { tortue: 'Tortue', raie: 'Raie', hippo: 'Hippocampe', lampion: 'Lampion' };
+const NPC_COL = { tortue: 0x8fdc6a, raie: 0xd9b987, hippo: 0xffd24a, lampion: 0xffb02e };
+/** PNJ qui restent sur un seul point, sans trajectoire. */
+const fixedPt = (/** @type {string} */ k) => k === 'hippo' || k === 'lampion';
 const NPC_LOOP = { tortue: 14, raie: 18 };
-const OBJ_NAMES = { pillar: 'Pilier de roche', bommie: 'Tête de corail', hazard: 'Corail dangereux', arch: 'Arche', vent: 'Cheminée' };
+const OBJ_NAMES = { wall: 'Mur', pillar: 'Pilier de roche', bommie: 'Tête de corail', hazard: 'Corail dangereux', arch: 'Arche', vent: 'Cheminée' };
 /**
  * Champ de forme d'un corail neuf : la forme choisie, ou une forme tirée au hasard pour « varié ». La tête ronde d'origine n'écrit rien.
  * @param {string} choice 'varied' ou une clé de CORAL
@@ -76,9 +95,9 @@ export function createEditor(api) {
   const root = el('div'); root.id = 'ed'; app.appendChild(root);
   const ed = {
     on: false, paused: false, L: null, slotId: null, tool: 'select', sel: null, hist: [], hi: -1, savedStr: '', snap: true, grid: 2, drag: null, hover: null, issues: null, armed: {},
-    o: { relief: { mode: 'up', r: 8, h: 1.2, imp: 0 }, object: { kind: 'pillar', coral: 'varied' }, zone: { kind: 'kelp', r: 16, k: 1 }, enemy: { kind: 'baudroie', lv: 0 }, mark: { which: 'start' }, trigger: { type: 'msg', r: 10, text: 'Message à afficher' } },
+    o: { relief: { mode: 'up', r: 8, h: 1.2, imp: 0 }, object: { kind: 'pillar', coral: 'varied' }, zone: { kind: 'kelp', r: 16, k: 1 }, enemy: { kind: 'baudroie', lv: 0 }, wall: { w: 8, h: 12 }, spawn: {}, prop: { kind: 'levier' }, hstart: { hero: 'seiche', locked: false, lv: 0 }, mark: { which: 'start' }, trigger: { type: 'msg', r: 10, text: 'Message à afficher', ev: '' } },
     layers: { zones: false, relief: false, triggers: true, paths: true, grid: true },
-    view: { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true },
+    view: { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true, wall: true, prop: true },
   };
   /**
    * Hauteur du fond marin en un point, d'après le niveau en cours d'édition.
@@ -112,6 +131,11 @@ export function createEditor(api) {
    * @param {number} z position
    * @returns {number[]} point borné
    */
+  /**
+   * Recalcule le milieu et le cap d'un mur après le déplacement d'un de ses bouts.
+   * @param {any} it objet mur (ax, az, bx, bz)
+   */
+  const fixWall = (it) => { it.x = r2((it.ax + it.bx) / 2); it.z = r2((it.az + it.bz) / 2); it.yaw = r2(Math.atan2(it.bz - it.az, it.bx - it.ax)); };
   const bound = (x, z) => { const W = makeWalk(ed.L); return W.walk(x, z, 1) ? [x, z] : caveOn(ed.L) ? W.clampTo(x, z, 1) : [inb(x), inb(z)]; };
   /**
    * Élément du niveau désigné par une sélection (départ, objectif, objet, garde, sonar, zone, bosse, cheminée, déclencheur, PNJ).
@@ -122,7 +146,7 @@ export function createEditor(api) {
     const L = ed.L; if (!s) return null;
     switch (s.kind) {
       case 'start': return L.start; case 'objective': return L.objective;
-      case 'enemy': return L.enemies[s.i]; case 'npc': return L.npcs[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': return L.objects[s.i]; case 'vent': return L.vents[s.i];
+      case 'enemy': return L.enemies[s.i]; case 'npc': return L.npcs[s.i]; case 'sonar': return L.sonars[s.i]; case 'object': case 'wallend': return L.objects[s.i]; case 'spawn': return (L.spawns || [])[s.i]; case 'prop': case 'propend': return (L.props || [])[s.i]; case 'hstart': return (L.heroStarts || [])[s.i]; case 'vent': return L.vents[s.i];
       case 'canyon': return L.terrain.canyon[s.i]; case 'fault': return L.terrain.faults[s.i]; case 'room': return L.terrain.cave.rooms[s.i]; case 'passage': return L.terrain.cave.passages[s.i]; case 'mouth': return L.terrain.cave.mouths[s.i]; case 'trigger': return L.triggers[s.i]; case 'zone': return L.zones[s.zk][s.i]; case 'reef': return L.terrain.reefs[s.i]; case 'bump': return L.terrain.bumps[s.i];
       default: return null;
     }
@@ -134,7 +158,9 @@ export function createEditor(api) {
    */
   function getPos(s) {
     const it = itemOf(s); if (!it) return null;
-    if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') return { x: it.x, z: it.z };
+    if (s.kind === 'wallend') return s.wp ? { x: it.bx, z: it.bz } : { x: it.ax, z: it.az };
+    if (s.kind === 'propend') return s.wp ? { x: it.x2, z: it.z2 } : { x: it.x, z: it.z };
+    if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger' || s.kind === 'prop' || s.kind === 'hstart' || s.kind === 'spawn') return { x: it.x, z: it.z };
     if (s.kind === 'enemy' || s.kind === 'npc') { const p = it.pts[s.wp || 0] || it.pts[0]; return { x: p[0], z: p[1] }; }
     if (s.kind === 'passage') return { x: (it[0] + it[2]) / 2, z: (it[1] + it[3]) / 2 };
     return { x: it[0], z: it[1] };
@@ -175,8 +201,31 @@ export function createEditor(api) {
       const mx = (it[0] + it[2]) / 2, mz = (it[1] + it[3]) / 2, dx = clamp(x - mx, -half() - Math.min(it[0], it[2]), half() - Math.max(it[0], it[2])), dz = clamp(z - mz, -half() - Math.min(it[1], it[3]), half() - Math.max(it[1], it[3]));
       it[0] = r2(it[0] + dx); it[2] = r2(it[2] + dx); it[1] = r2(it[1] + dz); it[3] = r2(it[3] + dz); return;
     }
+    if (s.kind === 'wallend') {
+      // un bout de mur : jusqu'au bord de la carte, mais jamais un mur de moins de 1 m
+      const nx = r2(clamp(x, -half(), half())), nz = r2(clamp(z, -half(), half())), fx = s.wp ? it.ax : it.bx, fz = s.wp ? it.az : it.bz;
+      if (Math.hypot(nx - fx, nz - fz) < 1) return;
+      if (s.wp) { it.bx = nx; it.bz = nz; } else { it.ax = nx; it.az = nz; }
+      fixWall(it); return;
+    }
+    if (s.kind === 'propend') {
+      // un bout de herse : jamais une herse de moins de 1 m
+      const nx = r2(clamp(x, -half(), half())), nz = r2(clamp(z, -half(), half())), fx = s.wp ? it.x : it.x2, fz = s.wp ? it.z : it.z2;
+      if (Math.hypot(nx - fx, nz - fz) < 1) return;
+      if (s.wp) { it.x2 = nx; it.z2 = nz; } else { it.x = nx; it.z = nz; }
+      return;
+    }
+    if (s.kind === 'prop' && it.k === 'herse') {
+      const dx = r2(clamp(x - (it.x + it.x2) / 2, -half() - Math.min(it.x, it.x2), half() - Math.max(it.x, it.x2))), dz = r2(clamp(z - (it.z + it.z2) / 2, -half() - Math.min(it.z, it.z2), half() - Math.max(it.z, it.z2)));
+      it.x = r2(it.x + dx); it.x2 = r2(it.x2 + dx); it.z = r2(it.z + dz); it.z2 = r2(it.z2 + dz); return;
+    }
+    if (s.kind === 'object' && it.t === 'wall') {
+      // tout le mur suit, sans que ses bouts sortent de la carte
+      const dx = r2(clamp(x - it.x, -half() - Math.min(it.ax, it.bx), half() - Math.max(it.ax, it.bx))), dz = r2(clamp(z - it.z, -half() - Math.min(it.az, it.bz), half() - Math.max(it.az, it.bz)));
+      it.ax = r2(it.ax + dx); it.bx = r2(it.bx + dx); it.az = r2(it.az + dz); it.bz = r2(it.bz + dz); fixWall(it); return;
+    }
     [x, z] = bound(x, z); x = r2(x); z = r2(z);
-    if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger') { it.x = x; it.z = z; }
+    if (s.kind === 'start' || s.kind === 'objective' || s.kind === 'object' || s.kind === 'trigger' || s.kind === 'prop' || s.kind === 'hstart' || s.kind === 'spawn') { it.x = x; it.z = z; }
     else if (s.kind === 'enemy' || s.kind === 'npc') { const p = it.pts[s.wp || 0] || it.pts[0]; p[0] = x; p[1] = z; } else { it[0] = x; it[1] = z; }
   }
   /**
@@ -187,7 +236,8 @@ export function createEditor(api) {
   const radiusOf = (s) => {
     const it = itemOf(s); if (!it) return 3;
     switch (s.kind) {
-      case 'object': return it.t === 'pillar' ? it.r : it.t === 'bommie' ? coralRadius(it) : 3.6 * it.s;
+      case 'object': return it.t === 'wall' ? it.w / 2 : it.t === 'pillar' ? it.r : it.t === 'bommie' ? coralRadius(it) : 3.6 * it.s;
+      case 'prop': return it.k === 'herse' ? Math.max(2, it.w / 2) : 2; case 'hstart': return 2.2; case 'spawn': return 2.2;
       case 'trigger': return it.r; case 'zone': return it[2]; case 'reef': return it[2]; case 'bump': return it[2];
       case 'start': return 3; case 'objective': return 6; case 'room': return Math.min(it[2], it[3]) * 0.5; case 'passage': return it[4] * 0.5; case 'mouth': return it[3] * 0.5; default: return 2.4;
     }
@@ -207,7 +257,7 @@ export function createEditor(api) {
    * Texte JSON du niveau privé de ses objets : s'il n'a pas bougé depuis la dernière reconstruction, seuls les objets ont changé.
    * @returns {string}
    */
-  function baseOf() { const o = ed.L.objects; ed.L.objects = []; const s = JSON.stringify(ed.L); ed.L.objects = o; return s; }
+  function baseOf() { const o = ed.L.objects, p = ed.L.props, sp = ed.L.spawns, ac = ed.L.alertCost; ed.L.objects = []; delete ed.L.props; delete ed.L.spawns; delete ed.L.alertCost; const s = JSON.stringify(ed.L); ed.L.objects = o; if (p) ed.L.props = p; if (sp) ed.L.spawns = sp; if (ac !== undefined) ed.L.alertCost = ac; return s; }
   /**
    * Après toute modification : reconstruit le monde, corrige la sélection, rafraîchit calques, validation, panneaux et barre du haut.
    */
@@ -264,7 +314,14 @@ export function createEditor(api) {
       if (live) c.push({ kind: 'npc', i, wp: 0, x: live.x, z: live.z, r: 3.4, p: 1, live: true });
     });
     L.sonars.forEach((p, i) => c.push({ kind: 'sonar', i, x: p[0], z: p[1], r: 2.4, p: 0 }));
-    L.objects.forEach((o, i) => c.push({ kind: 'object', i, x: o.x, z: o.z, r: o.t === 'pillar' ? o.r : o.t === 'bommie' ? coralRadius(o) : 3.6 * o.s, p: 1 }));
+    L.objects.forEach((o, i) => c.push(o.t === 'wall' ? { kind: 'object', i, x: o.x, z: o.z, r: o.w / 2, seg: [o.ax, o.az, o.bx, o.bz], p: 1 } : { kind: 'object', i, x: o.x, z: o.z, r: o.t === 'pillar' ? o.r : o.t === 'bommie' ? coralRadius(o) : 3.6 * o.s, p: 1 }));
+    const sw = ed.sel && ed.sel.kind === 'object' && L.objects[ed.sel.i] && L.objects[ed.sel.i].t === 'wall' ? ed.sel.i : -1;
+    if (sw >= 0) { const o = L.objects[sw]; c.push({ kind: 'wallend', i: sw, wp: 0, x: o.ax, z: o.az, r: 2.2, p: 0 }, { kind: 'wallend', i: sw, wp: 1, x: o.bx, z: o.bz, r: 2.2, p: 0 }); }
+    if (ed.view.prop) (L.props || []).forEach((o, i) => c.push(o.k === 'herse' ? { kind: 'prop', i, x: (o.x + o.x2) / 2, z: (o.z + o.z2) / 2, r: Math.max(1.5, o.w / 2), seg: [o.x, o.z, o.x2, o.z2], p: 1 } : { kind: 'prop', i, x: o.x, z: o.z, r: 2, p: 1 }));
+    const sp = ed.sel && ed.sel.kind === 'prop' && (L.props || [])[ed.sel.i] && L.props[ed.sel.i].k === 'herse' ? ed.sel.i : -1;
+    if (sp >= 0) { const o = L.props[sp]; c.push({ kind: 'propend', i: sp, wp: 0, x: o.x, z: o.z, r: 2.2, p: 0 }, { kind: 'propend', i: sp, wp: 1, x: o.x2, z: o.z2, r: 2.2, p: 0 }); }
+    if (ed.view.heroes) (L.heroStarts || []).forEach((e, i) => c.push({ kind: 'hstart', i, x: e.x, z: e.z, r: 2.2, p: 0 }));
+    (L.spawns || []).forEach((e, i) => c.push({ kind: 'spawn', i, x: e.x, z: e.z, r: 2.2, p: 0 }));
     L.vents.forEach((p, i) => c.push({ kind: 'vent', i, x: p[0], z: p[1], r: 1.8, p: 1 }));
     L.terrain.canyon.forEach((p, i) => c.push({ kind: 'canyon', i, x: p[0], z: p[1], r: 2.6, p: 1 }));
     L.terrain.faults.forEach((f, i) => c.push({ kind: 'fault', i, x: f[0], z: f[1], r: 3.2, p: 1 }));
@@ -282,7 +339,7 @@ export function createEditor(api) {
    */
   function pick(x, z) {
     let best = null;
-    for (const c of candidates()) { const d = Math.hypot(x - c.x, z - c.z); if (d > c.r) continue; const k = c.p * 1000 + d; if (!best || k < best.k) best = { ...c, k }; }
+    for (const c of candidates()) { const d = c.seg ? obsDist({ x: c.x, z: c.z, ax: c.seg[0], az: c.seg[1], bx: c.seg[2], bz: c.seg[3] }, x, z) : Math.hypot(x - c.x, z - c.z); if (d > c.r) continue; const k = c.p * 1000 + d; if (!best || k < best.k) best = { ...c, k }; }
     return best;
   }
   /**
@@ -305,7 +362,10 @@ export function createEditor(api) {
     const s = ed.sel; if (!s) return false; const L = ed.L;
     if (s.kind === 'start' || s.kind === 'objective') { api.toast('Le départ et l\'objectif ne se suppriment pas : déplacez-les', true); return false; }
     const label = 'Supprimer';
-    if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'npc') L.npcs.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
+    if (s.kind === 'prop') { const id = (L.props || [])[s.i] && L.props[s.i].id; L.props.splice(s.i, 1); L.props.forEach((p) => { if (p.opens) { p.opens = p.opens.filter((v) => v !== id); if (!p.opens.length) delete p.opens; } }); if (!L.props.length) delete L.props; }
+    else if (s.kind === 'hstart') { L.heroStarts.splice(s.i, 1); if (!L.heroStarts.length) delete L.heroStarts; }
+    else if (s.kind === 'spawn') { L.spawns.splice(s.i, 1); if (!L.spawns.length) delete L.spawns; if (typeof L.alertCost === 'boolean' && L.alertCost === alertCostOf({ spawns: L.spawns })) delete L.alertCost; }
+    else if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'npc') L.npcs.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
     else if (s.kind === 'canyon') L.terrain.canyon.splice(s.i, 1); else if (s.kind === 'fault') L.terrain.faults.splice(s.i, 1); else if (s.kind === 'trigger') L.triggers.splice(s.i, 1); else if (s.kind === 'zone') L.zones[s.zk].splice(s.i, 1);
     else if (s.kind === 'reef') L.terrain.reefs.splice(s.i, 1); else if (s.kind === 'bump') L.terrain.bumps.splice(s.i, 1);
     else if (s.kind === 'passage') L.terrain.cave.passages.splice(s.i, 1);
@@ -325,7 +385,7 @@ export function createEditor(api) {
   function dupSel() {
     const s = ed.sel; if (!s || s.kind === 'start' || s.kind === 'objective') return;
     const L = ed.L, it = itemOf(s), off = 4; let n = null;
-    if (s.kind === 'object') { if (L.objects.length >= LIMITS.objects) return api.toast('Nombre maximal d\'objets atteint', false); L.objects.push({ ...clone(it), x: r2(inb(it.x + off)), z: r2(inb(it.z + off)) }); n = { kind: 'object', i: L.objects.length - 1 }; }
+    if (s.kind === 'object') { if (L.objects.length >= LIMITS.objects) return api.toast('Nombre maximal d\'objets atteint', false); const cp = clone(it); if (it.t === 'wall') { const dx = clamp(off, -half() - Math.min(it.ax, it.bx), half() - Math.max(it.ax, it.bx)), dz = clamp(off, -half() - Math.min(it.az, it.bz), half() - Math.max(it.az, it.bz)); cp.ax = r2(it.ax + dx); cp.bx = r2(it.bx + dx); cp.az = r2(it.az + dz); cp.bz = r2(it.bz + dz); fixWall(cp); } else { cp.x = r2(inb(it.x + off)); cp.z = r2(inb(it.z + off)); } L.objects.push(cp); n = { kind: 'object', i: L.objects.length - 1 }; }
     else if (s.kind === 'enemy') { if (L.enemies.length >= LIMITS.enemies) return api.toast('Nombre maximal d\'ennemis atteint', false); const c = clone(it); c.pts = c.pts.map((p) => [r2(inb(p[0] + off)), r2(inb(p[1] + off))]); L.enemies.push(c); n = { kind: 'enemy', i: L.enemies.length - 1, wp: 0 }; }
     else if (s.kind === 'npc') { if (L.npcs.length >= LIMITS.npcs) return api.toast('Nombre maximal de PNJ atteint', false); const c = clone(it); c.pts = c.pts.map((p) => [r2(inb(p[0] + off)), r2(inb(p[1] + off))]); L.npcs.push(c); n = { kind: 'npc', i: L.npcs.length - 1, wp: 0 }; }
     else if (s.kind === 'sonar') { L.sonars.push([r2(inb(it[0] + off)), r2(inb(it[1] + off))]); n = { kind: 'sonar', i: L.sonars.length - 1 }; }
@@ -342,7 +402,8 @@ export function createEditor(api) {
    */
   function rotateSel(d) {
     const s = ed.sel, it = itemOf(s); if (!it) return;
-    if (s.kind === 'object') it.yaw = r2(it.yaw + d); else if (s.kind === 'enemy') it.heading = r2((it.heading || 0) + d); else if (s.kind === 'room') it[4] = r2(it[4] + d); else return;
+    if (s.kind === 'object' && it.t === 'wall') { const c = Math.cos(d), sn = Math.sin(d), rot = (px, pz) => [r2(it.x + (px - it.x) * c - (pz - it.z) * sn), r2(it.z + (px - it.x) * sn + (pz - it.z) * c)], a = rot(it.ax, it.az), b = rot(it.bx, it.bz); if (Math.max(...[a[0], a[1], b[0], b[1]].map(Math.abs)) > half()) return api.toast('Le mur sortirait de la carte', true); [it.ax, it.az] = a; [it.bx, it.bz] = b; fixWall(it); }
+    else if (s.kind === 'object') it.yaw = r2(it.yaw + d); else if (s.kind === 'enemy') it.heading = r2((it.heading || 0) + d); else if (s.kind === 'room') it[4] = r2(it[4] + d); else return;
     commit('Tourner');
   }
   /**
@@ -351,13 +412,21 @@ export function createEditor(api) {
    */
   function scaleSel(f) {
     const s = ed.sel, it = itemOf(s); if (!it) return;
-    if (s.kind === 'object') { if (it.t === 'pillar') it.r = r2(clamp(it.r * f, 0.6, 6)); else if (it.t === 'bommie') it.s = r2(clamp(it.s * f, 0.6, 6)); else it.s = r2(clamp(it.s * f, 0.6, 2.4)); }
+    if (s.kind === 'object') { if (it.t === 'wall') { const k = clamp(Math.hypot(it.bx - it.ax, it.bz - it.az) * f, 1, 2 * half()) / (Math.hypot(it.bx - it.ax, it.bz - it.az) || 1), ex = [it.x + (it.ax - it.x) * k, it.z + (it.az - it.z) * k, it.x + (it.bx - it.x) * k, it.z + (it.bz - it.z) * k]; if (Math.max(...ex.map(Math.abs)) > half()) return; [it.ax, it.az, it.bx, it.bz] = ex.map(r2); fixWall(it); } else if (it.t === 'pillar') it.r = r2(clamp(it.r * f, 0.6, 6)); else if (it.t === 'bommie') it.s = r2(clamp(it.s * f, 0.6, 6)); else it.s = r2(clamp(it.s * f, 0.6, 2.4)); }
     else if (s.kind === 'trigger') it.r = r2(clamp(it.r * f, 3, 40)); else if (s.kind === 'zone') it[2] = r2(clamp(it[2] * f, 3, 60)); else if (s.kind === 'bump') it[2] = r2(clamp(it[2] * f, 1.5, 40));
     else if (s.kind === 'reef') { it[2] = r2(clamp(it[2] * f, 1, 60)); it[3] = r2(Math.max(it[3] * f, it[2] + 1)); }
     else if (s.kind === 'room') { it[2] = r2(clamp(it[2] * f, ROOM_RANGES.r[0], ROOM_RANGES.r[1])); it[3] = r2(clamp(it[3] * f, ROOM_RANGES.r[0], ROOM_RANGES.r[1])); } else return;
     commit('Taille');
   }
 
+  /**
+   * Donne un identifiant libre à un nouvel objet interactif (nom du genre puis numéro, 12 caractères au plus).
+   * @param {string} k genre de l'objet
+   * @returns {string}
+   */
+  function freeId(k) {
+    const taken = new Set((ed.L.props || []).map((p) => p.id)); let n = 1; while (taken.has(k.slice(0, 9) + n)) n++; return k.slice(0, 9) + n;
+  }
   /**
    * Pose un élément avec l'outil courant (objet, zone, ennemi, déclencheur, repère, PNJ), dans la limite du nombre autorisé.
    * @param {number} x position au sol
@@ -370,13 +439,38 @@ export function createEditor(api) {
       if (o.kind === 'vent') { if (L.vents.length >= LIMITS.vents) return api.toast('Nombre maximal de cheminées atteint (' + LIMITS.vents + ')', false); L.vents.push([x, z]); ed.sel = { kind: 'vent', i: L.vents.length - 1 }; commit('Poser une cheminée'); return; }
       if (L.objects.length >= LIMITS.objects) return api.toast('Nombre maximal d\'objets atteint (' + LIMITS.objects + ')', false);
       L.objects.push({ ...OBJ_DEF[o.kind](o.coral), x, z }); ed.sel = { kind: 'object', i: L.objects.length - 1 }; commit('Poser : ' + OBJ_NAMES[o.kind]);
+    } else if (t === 'wall') {
+      if (!ed.pending) { ed.pending = [x, z]; api.toast('Cliquez sur la fin du mur', true); refreshOverlay(); updateGhost(); return; }
+      const [ax, az] = ed.pending;
+      if (Math.hypot(x - ax, z - az) < 1) return api.toast('Mur trop court : cliquez plus loin', true);
+      if (L.objects.length >= LIMITS.objects) { ed.pending = null; refreshOverlay(); return api.toast('Nombre maximal d\'objets atteint (' + LIMITS.objects + ')', false); }
+      ed.pending = null; const w = { t: 'wall', ax, az, bx: x, bz: z, w: o.w, h: o.h, x: 0, z: 0, yaw: 0 }; fixWall(w); L.objects.push(w); ed.sel = { kind: 'object', i: L.objects.length - 1 }; commit('Poser : Mur');
+    } else if (t === 'prop') {
+      if ((L.props || []).length >= LIMITS.props) { ed.pending = null; return api.toast('Nombre maximal d\'objets interactifs atteint (' + LIMITS.props + ')', false); }
+      const k = o.kind, id = freeId(k);
+      if (k === 'herse') {
+        if (!ed.pending) { ed.pending = [x, z]; api.toast('Cliquez sur la fin de la herse', true); refreshOverlay(); updateGhost(); return; }
+        const [ax, az] = ed.pending; if (Math.hypot(x - ax, z - az) < 1) return api.toast('Herse trop courte : cliquez plus loin', true);
+        ed.pending = null; (L.props || (L.props = [])).push({ id, k, x: ax, z: az, x2: x, z2: z, w: 2, h: 28 });
+      } else (L.props || (L.props = [])).push({ id, k, x, z, ...(PROP_LIT.includes(k) ? {} : {}) });
+      ed.sel = { kind: 'prop', i: L.props.length - 1 }; commit('Poser : ' + PROP_NAMES[k]);
+    } else if (t === 'spawn') {
+      if ((L.spawns || []).length >= SPAWN_LIMIT) return api.toast('Nombre maximal de points d\'apparition atteint (' + SPAWN_LIMIT + ')', false);
+      (L.spawns || (L.spawns = [])).push({ x, z }); if (L.alertCost === true && L.spawns.length === 1) delete L.alertCost;
+      ed.sel = { kind: 'spawn', i: L.spawns.length - 1 }; commit('Poser : Point d\'apparition');
+    } else if (t === 'hstart') {
+      const hi = HERO_KEYS.indexOf(o.hero), cur = (L.heroStarts || []).findIndex((e) => e.k === o.hero);
+      const e = { k: o.hero, x, z, ...(o.locked ? { locked: true } : {}), ...(o.locked && o.lv ? { lv: o.lv } : {}) };
+      void hi; if (cur >= 0) L.heroStarts[cur] = e; else (L.heroStarts || (L.heroStarts = [])).push(e);
+      ed.sel = { kind: 'hstart', i: cur >= 0 ? cur : L.heroStarts.length - 1 }; commit('Départ de ' + HERO_NAMES[o.hero]);
     } else if (t === 'zone') {
       if (L.zones[o.kind].length >= LIMITS.zones) return api.toast('Nombre maximal de zones atteint', false);
       L.zones[o.kind].push([x, z, o.r, o.k]); ed.sel = { kind: 'zone', zk: o.kind, i: L.zones[o.kind].length - 1 }; commit('Zone : ' + ZONE_NAMES[o.kind]);
     } else if (t === 'enemy') {
       if (NPC_NAMES[o.kind]) {
         if (L.npcs.length >= LIMITS.npcs) return api.toast('Nombre maximal de PNJ atteint (' + LIMITS.npcs + ')', false);
-        const d = NPC_LOOP[o.kind], pts = o.kind === 'hippo' ? [[x, z]] : [[x - d, z - d], [x + d, z - d], [x + d, z + d], [x - d, z + d]].map((p) => [r2(inb(p[0])), r2(inb(p[1]))]);
+        if (o.kind === 'lampion' && L.npcs.some((q) => q.k === 'lampion')) return api.toast('Un seul Lampion par niveau', false);
+        const d = NPC_LOOP[o.kind], pts = fixedPt(o.kind) ? [[x, z]] : [[x - d, z - d], [x + d, z - d], [x + d, z + d], [x - d, z + d]].map((p) => [r2(inb(p[0])), r2(inb(p[1]))]);
         L.npcs.push({ k: o.kind, pts }); ed.sel = { kind: 'npc', i: L.npcs.length - 1, wp: 0 }; commit('Poser : ' + NPC_NAMES[o.kind]); return;
       }
       if (o.kind === 'sonar') { if (L.sonars.length >= LIMITS.sonars) return api.toast('Nombre maximal de sonars atteint', false); L.sonars.push([x, z]); ed.sel = { kind: 'sonar', i: L.sonars.length - 1 }; commit('Poser un sonar'); return; }
@@ -385,7 +479,9 @@ export function createEditor(api) {
       L.enemies.push({ k: o.kind, lv: fixedLevelOf(o.kind) ?? o.lv, heading: 0, pts }); ed.sel = { kind: 'enemy', i: L.enemies.length - 1, wp: 0 }; commit('Poser : ' + ENEMY_NAMES[o.kind]);
     } else if (t === 'trigger') {
       if (L.triggers.length >= LIMITS.triggers) return api.toast('Nombre maximal de déclencheurs atteint', false);
-      L.triggers.push({ t: o.type, x, z, r: o.r, text: o.type === 'msg' ? o.text : '' }); ed.sel = { kind: 'trigger', i: L.triggers.length - 1 }; commit('Déclencheur : ' + TRIG_NAMES[o.type]);
+      const tr = { t: o.type, x, z, r: o.r, text: o.type === 'msg' ? o.text : '' }; if (evName(o.ev)) tr.ev = evName(o.ev);
+      if (o.type === 'win' && o.all) tr.all = true; if (o.type === 'hurt') tr.hero = o.hero || 'crabe';
+      L.triggers.push(tr); ed.sel = { kind: 'trigger', i: L.triggers.length - 1 }; commit('Déclencheur : ' + TRIG_NAMES[o.type]);
     } else if (t === 'mark') {
       const it = o.which === 'start' ? L.start : L.objective; it.x = x; it.z = z; ed.sel = { kind: o.which === 'start' ? 'start' : 'objective', i: 0 }; commit(o.which === 'start' ? 'Placer le départ' : 'Placer l\'objectif');
     }
@@ -400,7 +496,7 @@ export function createEditor(api) {
     if (!s || (s.kind !== 'enemy' && s.kind !== 'npc')) return api.toast('Choisissez d\'abord un ennemi ou un PNJ (clic dessus)', true);
     if (s.kind === 'npc') {
       const n = L.npcs[s.i];
-      if (n.k === 'hippo') return api.toast('Un hippocampe reste autour de son point : il n\'a pas de trajectoire', true);
+      if (fixedPt(n.k)) return api.toast('Ce PNJ reste sur son point : il n\'a pas de trajectoire', true);
       if (n.pts.length >= LIMITS.pts) return api.toast('12 points au maximum par trajectoire', false);
       n.pts.push([x, z]); ed.sel = { kind: 'npc', i: s.i, wp: n.pts.length - 1 }; commit('Point de trajectoire'); return;
     }
@@ -474,12 +570,14 @@ export function createEditor(api) {
     if (type === 'hover') return;
     if (type === 'cancel') { if (ed.drag) { ed.drag = null; ed.L = JSON.parse(ed.hist[ed.hi].s); refreshOverlay(); } return; }
     if (!g) return;
-    const caveMode = ed.tool === 'relief' && (ed.o.relief.mode === 'room' || ed.o.relief.mode === 'passage' || ed.o.relief.mode === 'mouth');
+    const caveMode = ed.tool === 'wall' || (ed.tool === 'prop' && ed.o.prop.kind === 'herse') || (ed.tool === 'relief' && (ed.o.relief.mode === 'room' || ed.o.relief.mode === 'passage' || ed.o.relief.mode === 'mouth'));
     const [x, z] = caveMode ? [clamp(snapV(g.x, e), -half(), half()), clamp(snapV(g.z, e), -half(), half())] : bound(snapV(g.x, e), snapV(g.z, e));
     if (type === 'down') {
       if (ed.tool === 'select') {
         const c = pick(g.x, g.z);
-        if (c) { select(c); const p = getPos(c); ed.drag = { s: ed.sel, ox: p.x - g.x, oz: p.z - g.z, moved: false, whole: (e.shiftKey || !!c.live) && (c.kind === 'enemy' || c.kind === 'npc'), last: p }; }
+        if (c && c.kind === 'propend') { select({ kind: 'prop', i: c.i }); const p = getPos(c); ed.drag = { s: { kind: 'propend', i: c.i, wp: c.wp }, ox: p.x - g.x, oz: p.z - g.z, moved: false, whole: false, last: p }; }
+        else if (c && c.kind === 'wallend') { select({ kind: 'object', i: c.i }); const p = getPos(c); ed.drag = { s: { kind: 'wallend', i: c.i, wp: c.wp }, ox: p.x - g.x, oz: p.z - g.z, moved: false, whole: false, last: p }; }
+        else if (c) { select(c); const p = getPos(c); ed.drag = { s: ed.sel, ox: p.x - g.x, oz: p.z - g.z, moved: false, whole: (e.shiftKey || !!c.live) && (c.kind === 'enemy' || c.kind === 'npc'), last: p }; }
         else { select(null); }
       } else if (ed.tool === 'patrol') {
         const c = pick(g.x, g.z);
@@ -507,7 +605,7 @@ export function createEditor(api) {
   }
 
   /* ---------- clavier */
-  const TOOL_BY_CODE = Object.fromEntries(TOOLS.map((t) => ['Digit' + t.key, t.id]));
+  const TOOL_BY_CODE = Object.fromEntries(TOOLS.map((t) => [t.code || 'Digit' + t.key, t.id]));
   /**
    * Choisit l'outil courant et rafraîchit les calques et le panneau.
    * @param {string} id identifiant de l'outil
@@ -547,7 +645,7 @@ export function createEditor(api) {
     if (k === 'g') { ed.layers.grid = !ed.layers.grid; refreshOverlay(); refreshPanel(); updateGhost(); return true; }
     if (e.code === 'Delete') { removeSel(); return true; }
     if (e.code === 'Backspace') {
-      if (ed.tool === 'patrol' && ed.sel && (ed.sel.kind === 'enemy' || ed.sel.kind === 'npc')) { const en = ed.sel.kind === 'npc' ? ed.L.npcs[ed.sel.i] : ed.L.enemies[ed.sel.i]; if (en.k !== 'globe' && en.k !== 'hippo' && en.pts.length > 1) { en.pts.pop(); ed.sel.wp = en.pts.length - 1; commit('Retirer un point'); } return true; }
+      if (ed.tool === 'patrol' && ed.sel && (ed.sel.kind === 'enemy' || ed.sel.kind === 'npc')) { const en = ed.sel.kind === 'npc' ? ed.L.npcs[ed.sel.i] : ed.L.enemies[ed.sel.i]; if (en.k !== 'globe' && !fixedPt(en.k) && en.pts.length > 1) { en.pts.pop(); ed.sel.wp = en.pts.length - 1; commit('Retirer un point'); } return true; }
       removeSel(); return true;
     }
     if (e.code === 'Escape') {
@@ -612,6 +710,29 @@ export function createEditor(api) {
   const gridGeo = new THREE.BufferGeometry(), GN = 12, GM = 6, gridLines = new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0xcdf3ff, transparent: true, opacity: 0.2, depthTest: false })); gridLines.renderOrder = 18; gridLines.frustumCulled = false; ov.add(gridLines);
   const selRing = new THREE.Mesh(ringGeo, gMat(0xffffff, 1)); selRing.renderOrder = 41; selRing.visible = false; ov.add(selRing);
   let dyn = [];
+  /**
+   * Cadre filaire d'un mur (sol, sommet et quatre arêtes) : montre l'épaisseur et la hauteur avant et après la pose.
+   * @param {number} color couleur
+   * @returns {THREE.LineSegments}
+   */
+  const mkBox = (color) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3)); const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false })); l.renderOrder = 40; l.frustumCulled = false; l.visible = false; ov.add(l); return l; };
+  const wallPrev = mkBox(0x7dffb0), wallSel = mkBox(0xffffff);
+  /**
+   * Place le cadre d'un mur entre deux points, avec son épaisseur et sa hauteur au dessus du relief.
+   * @param {THREE.LineSegments} l cadre créé par mkBox
+   * @param {number} ax début
+   * @param {number} az début
+   * @param {number} bx fin
+   * @param {number} bz fin
+   * @param {number} w épaisseur
+   * @param {number} h hauteur
+   */
+  function setBox(l, ax, az, bx, bz, w, h) {
+    const len = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / len * w / 2, nz = (bx - ax) / len * w / 2, y0 = Math.min(H(ax, az), H(bx, bz)) + 0.3, y1 = H((ax + bx) / 2, (az + bz) / 2) + h;
+    const c = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]], v = [];
+    for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4]; v.push(a[0], y0, a[1], b[0], y0, b[1], a[0], y1, a[1], b[0], y1, b[1], a[0], y0, a[1], a[0], y1, a[1]); }
+    l.geometry.attributes.position.array.set(v); l.geometry.attributes.position.needsUpdate = true; l.visible = true;
+  }
   /**
    * Matériau de ligne des calques : couleur et opacité, sans test de profondeur.
    * @param {number} c couleur
@@ -724,6 +845,14 @@ export function createEditor(api) {
     });
     L.sonars.forEach(([x, z]) => { disc(x, z, 1.6, ENEMY_COL.sonar, 0.9); dot(x, z, 0.8, ENEMY_COL.sonar); });
     L.vents.forEach(([x, z]) => dot(x, z, 1.0, 0xff8a3a));
+    if (ed.view.prop) (L.props || []).forEach((p) => {
+      const col = PROP_COL[p.k];
+      if (p.k === 'herse') { addLine([new THREE.Vector3(p.x, H(p.x, p.z) + 1.2, p.z), new THREE.Vector3(p.x2, H(p.x2, p.z2) + 1.2, p.z2)], col, 0.95, false, 24); disc(p.x, p.z, 1.3, col, 0.9); disc(p.x2, p.z2, 1.3, col, 0.9); if (p.full) circle((p.x + p.x2) / 2, (p.z + p.z2) / 2, 2.4, col, 0.9); }
+      else { disc(p.x, p.z, 1.5, col, 0.9); dot(p.x, p.z, 0.7, col); if (p.lv) circle(p.x, p.z, 2.4, col, 0.7); }
+    });
+    (L.spawns || []).forEach((e) => { const sel = !!ed.sel && ed.sel.kind === 'spawn' && L.spawns[ed.sel.i] === e; disc(e.x, e.z, 1.8, 0xb86bff, 0.95); dot(e.x, e.z, 0.8, 0xb86bff); if (sel || ed.tool === 'spawn') circle(e.x, e.z, ALERT_COST.minDist, 0xb86bff, 0.5); });
+    if (ed.view.heroes) (L.heroStarts || []).forEach((e) => { const col = HERO_COL[e.k]; disc(e.x, e.z, 1.8, col, 0.95); dot(e.x, e.z, 0.8, col); if (e.locked) circle(e.x, e.z, 3, col, 0.9); });
+    if ((T === 'prop' && ed.pending) ) { disc(ed.pending[0], ed.pending[1], 2, PROP_COL.herse, 0.95); dot(ed.pending[0], ed.pending[1], 0.9, PROP_COL.herse); }
     if (showT) L.triggers.forEach((t) => { circle(t.x, t.z, t.r, TRIG_COL[t.t], 0.9); dot(t.x, t.z, 0.8, TRIG_COL[t.t]); });
     if (showZ) ZONE_KINDS.forEach((k) => L.zones[k].forEach((z) => circle(z[0], z[1], z[2], ZONE_COL[k], 0.35 + 0.55 * z[3])));
     if (showR) {
@@ -749,9 +878,14 @@ export function createEditor(api) {
     }
     L.terrain.faults.forEach((f) => { const g = faultGeom(f); addLine([new THREE.Vector3(g.x, H(g.x, g.z) + 0.8, g.z), new THREE.Vector3(g.ex, H(g.ex, g.ez) + 0.8, g.ez)], 0xffa94d, 0.95, false, 8); circle(g.ex, g.ez, g.cr, 0xffa94d, 0.85); dot(g.x, g.z, 1.2, 0xffa94d); });
     if (ed.drag && ed.drag.stamps) ed.drag.stamps.forEach((b) => circle(b[0], b[1], b[2], 0xffffff, 0.9));
+    // mur sélectionné : cadre du volume et poignées aux deux bouts ; départ d'un mur en cours de pose
+    const sw = ed.sel && ed.sel.kind === 'object' ? L.objects[ed.sel.i] : null;
+    if (sw && sw.t === 'wall') { setBox(wallSel, sw.ax, sw.az, sw.bx, sw.bz, sw.w, sw.h); disc(sw.ax, sw.az, 1.6, 0x7dffb0); disc(sw.bx, sw.bz, 1.6, 0x7dffb0); } else wallSel.visible = false;
+    if (T === 'wall' && ed.pending) { disc(ed.pending[0], ed.pending[1], 2, 0x7dffb0, 0.95); dot(ed.pending[0], ed.pending[1], 0.9, 0x7dffb0); }
     // zone d'effet de l'objet sélectionné
     const s = ed.sel;
-    if (s) {
+    if (s && sw && sw.t === 'wall') selRing.visible = false;
+    else if (s) {
       const p = getPos(s); if (p) { selRing.visible = true; const r = Math.max(radiusOf(s), 1.6); selRing.scale.set(r + 0.8, 1, r + 0.8); selRing.position.set(p.x, H(p.x, p.z) + 0.6, p.z); } else selRing.visible = false;
     } else selRing.visible = false;
     updateGrid();
@@ -781,6 +915,10 @@ export function createEditor(api) {
     const t = ed.tool, o = ed.o[t]; let r = 0, col = 0xffffff;
     if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : o.mode === 'room' || o.mode === 'passage' ? 0xc9a8ff : o.mode === 'mouth' ? 0x8be9ff : o.mode === 'up' && o.imp ? 0xff2d2d : 0x7dffb0; if (o.mode === 'mouth') r = 8; if (o.mode === 'fault') r = 3; if (o.mode === 'room') r = 12; if (o.mode === 'passage') r = 3; }
     else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'hazard' ? 6 : o.kind === 'arch' ? 4.3 : 1.2; col = o.kind === 'hazard' ? 0xff5a4a : 0xcfe8ff; }
+    else if (t === 'wall') { r = o.w / 2; col = 0x7dffb0; }
+    else if (t === 'prop') { r = 1.8; col = PROP_COL[o.kind]; }
+    else if (t === 'hstart') { r = 2.2; col = HERO_COL[o.hero]; }
+    else if (t === 'spawn') { r = ALERT_COST.minDist; col = 0xb86bff; }
     else if (t === 'zone') { r = o.r; col = ZONE_COL[o.kind]; }
     else if (t === 'enemy' && NPC_NAMES[o.kind]) { r = 2; col = NPC_COL[o.kind]; }
     else if (t === 'enemy') { const inf = o.kind === 'sonar' ? { range: 5 } : api.enemyInfo(o.kind); r = o.kind === 'sonar' ? 5 : ((fixedLevelOf(o.kind) ?? o.lv) >= 2 ? inf.sph : inf.range); col = ENEMY_COL[o.kind]; }
@@ -788,7 +926,9 @@ export function createEditor(api) {
     else if (t === 'mark') { r = o.which === 'start' ? 2.4 : 7; col = o.which === 'start' ? 0x7dffb0 : 0xffd25a; }
     else if (t === 'patrol') { r = 0.9; col = 0xffffff; }
     const x = h.sx, z = h.sz; ghost.visible = true; ghostRing.visible = r > 0; ghostRing.scale.set(Math.max(r, 0.1), 1, Math.max(r, 0.1)); ghostRing.material.color.set(col); ghostDot.material.color.set(col);
-    const y = H(x, z) + 0.5; ghostRing.position.set(x, y, z); ghostDot.position.set(x, y, z); updateGrid();
+    const y = H(x, z) + 0.5; ghostRing.position.set(x, y, z); ghostDot.position.set(x, y, z);
+    if (t === 'wall' && ed.pending) setBox(wallPrev, ed.pending[0], ed.pending[1], clamp(x, -half(), half()), clamp(z, -half(), half()), o.w, o.h); else wallPrev.visible = false;
+    updateGrid();
   }
 
   /* ---------- interface */
@@ -840,7 +980,7 @@ export function createEditor(api) {
     const lay = el('div', 'lay'); lay.appendChild(el('h4', '', 'Affichage'));
     [['paths', 'Patrouilles'], ['zones', 'Zones de décor'], ['relief', 'Relief et canyon'], ['triggers', 'Déclencheurs']].forEach(([k, n]) => { const l = el('label', ''); const c = el('input'); c.type = 'checkbox'; c.checked = ed.layers[k]; c.addEventListener('change', () => { ed.layers[k] = c.checked; refreshOverlay(); }); l.append(c, document.createTextNode(' ' + n)); lay.appendChild(l); });
     lay.appendChild(el('h4', '', 'Objets et personnages'));
-    [['heroes', 'Héros'], ['npcs', 'PNJ'], ['guards', 'Gardes'], ['coral', 'Coraux'], ['hazard', 'Coraux dangereux'], ['pillar', 'Piliers'], ['arch', 'Arches']].forEach(([k, n]) => {
+    [['heroes', 'Héros'], ['npcs', 'PNJ'], ['guards', 'Gardes'], ['coral', 'Coraux'], ['hazard', 'Coraux dangereux'], ['pillar', 'Piliers'], ['arch', 'Arches'], ['wall', 'Murs'], ['prop', 'Interactifs']].forEach(([k, n]) => {
       const l = el('label', ''), c = el('input'); c.type = 'checkbox'; c.checked = ed.view[k]; c.dataset.view = k;
       c.addEventListener('change', () => { ed.view[k] = c.checked; api.setView({ [k]: c.checked }); }); l.append(c, document.createTextNode(' ' + n)); lay.appendChild(l);
     });
@@ -851,7 +991,7 @@ export function createEditor(api) {
     right.innerHTML = '';
     const tool = el('section'); tool.appendChild(el('h3', '', TOOLS.find((t) => t.id === ed.tool).name)); buildToolOpts(tool); right.appendChild(tool);
     const props = el('section', 'props'); buildProps(props); right.appendChild(props);
-    right.appendChild(buildLevel()); right.appendChild(buildValid()); right.appendChild(buildFile());
+    right.appendChild(buildLevel()); right.appendChild(buildEvents()); right.appendChild(buildScenes()); right.appendChild(buildValid()); right.appendChild(buildFile());
     updateTop(); updateStatus();
   }
   /**
@@ -891,11 +1031,14 @@ export function createEditor(api) {
       box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['hazard', 'Corail dangereux'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
       if (o.kind === 'bommie' || o.kind === 'hazard') box.append(seg([['varied', 'Varié'], ...CORAL_KINDS.map((k) => [k, CORAL[k].name])], o.coral, (v) => { o.coral = v; re(); }));
       box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : o.kind === 'hazard' ? 'Corail rouge entouré d\'une zone interdite aux héros, à contourner. Réglez son rayon (2 à ' + HAZARD_MAX + ' m) dans la sélection. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
+    } else if (t === 'wall') {
+      box.append(range('Épaisseur', o.w, WALL.wMin, WALL.wMax, 0.5, (v) => v + ' m', (v) => { o.w = v; re(); }), range('Hauteur', o.h, WALL.hMin, WALL.hMax, 0.5, (v) => v + ' m', (v) => { o.h = v; re(); }));
+      box.append(el('p', 'tip', 'Un mur bloque les héros et la vue des gardes plus bas que sa hauteur : 12 m bloque les niveaux 0 et 1, 28 m les niveaux 0 à 3, 32 m jamais le niveau 4. Gardez au moins 3 m pour une porte. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
     } else if (t === 'zone') {
       box.append(seg(ZONE_KINDS.map((k) => [k, ZONE_NAMES[k]]), o.kind, (v) => { o.kind = v; re(); }));
       box.append(range('Rayon', o.r, 6, 40, 1, (v) => v + ' m', (v) => { o.r = v; re(); }), range('Densité', o.k, 0.1, 1, 0.1, (v) => Math.round(v * 100) + ' %', (v) => { o.k = v; }));
     } else if (t === 'enemy') {
-      box.append(seg([['baudroie', 'Baudroie'], ['requin', 'Requin'], ['homard', 'Homard'], ['globe', 'Globe'], ['baleine', 'Baleine'], ['sonar', 'Sonar'], ['tortue', 'Tortue'], ['raie', 'Raie'], ['hippo', 'Hippocampe']], o.kind, (v) => { o.kind = v; re(); }));
+      box.append(seg([['baudroie', 'Baudroie'], ['requin', 'Requin'], ['homard', 'Homard'], ['globe', 'Globe'], ['baleine', 'Baleine'], ['sonar', 'Sonar'], ['tortue', 'Tortue'], ['raie', 'Raie'], ['hippo', 'Hippocampe'], ['lampion', 'Lampion']], o.kind, (v) => { o.kind = v; re(); }));
       if (o.kind !== 'sonar' && !NPC_NAMES[o.kind] && fixedLevelOf(o.kind) == null) box.append(el('div', 'rw', '<label>Niveau</label>')), box.lastChild.appendChild(seg([0, 1, 2, 3, 4].map((n) => [n, 'N' + n]), o.lv, (v) => { o.lv = v; re(); }));
       box.append(el('p', 'tip', NPC_NAMES[o.kind] ? 'PNJ neutre : il ne détecte personne. ' + ed.L.npcs.length + ' sur ' + LIMITS.npcs + '. En mode Sélection, un clic sur lui montre sa trajectoire.' : o.kind === 'sonar' ? 'Cercle de détection fixe autour de la méduse.' : o.kind === 'baleine' ? 'La baleine vole au dessus des falaises, hors de l\'échelle des niveaux : décor vivant, elle ne détecte personne.' : o.lv <= 1 ? 'Niveaux 0 et 1 : cône de vision.' : 'Niveaux 2 à 4 : sphère de détection en 3D.'));
     } else if (t === 'mark') {
@@ -904,8 +1047,21 @@ export function createEditor(api) {
     } else if (t === 'trigger') {
       box.append(seg(Object.entries(TRIG_NAMES), o.type, (v) => { o.type = v; re(); }));
       box.append(range('Rayon', o.r, 3, 40, 1, (v) => v + ' m', (v) => { o.r = v; re(); }));
-      if (o.type === 'msg') { const i = el('input', 'txt'); i.type = 'text'; i.maxLength = 80; i.value = o.text; i.setAttribute('aria-label', 'Texte du message'); i.addEventListener('change', () => { o.text = i.value; }); box.append(i); }
+      if (o.type === 'win') { const lk = el('label', ''), c = el('input'); c.type = 'checkbox'; c.checked = !!o.all; c.dataset.all = '1'; c.addEventListener('change', () => { o.all = c.checked; }); lk.append(c, document.createTextNode(' Tous les héros')); box.appendChild(lk); }
+      if (o.type === 'hurt') box.append(seg(HERO_KEYS.map((k) => [k, HERO_NAMES[k]]), o.hero || 'crabe', (v) => { o.hero = v; re(); }));
+      const ei = el('input', 'txt'); ei.type = 'text'; ei.maxLength = EV_MAX; ei.value = o.ev || ''; ei.placeholder = 'Événement (facultatif)'; ei.setAttribute('aria-label', 'Événement émis par la zone'); ei.addEventListener('change', () => { o.ev = evName(ei.value); ei.value = o.ev; }); box.append(ei);
+      if (o.type === 'msg') { const i = el('input', 'txt'); i.type = 'text'; i.maxLength = DIALOG.maxChars; i.value = o.text; i.setAttribute('aria-label', 'Texte du message'); i.addEventListener('change', () => { o.text = i.value; }); box.append(i); }
       box.append(el('p', 'tip', o.type === 'msg' ? 'Le texte s\'affiche quand un héros entre dans la zone.' : o.type === 'alarm' ? 'Tous les ennemis passent en alerte pendant 8 secondes.' : 'Un héros dans la zone termine la mission.'));
+    } else if (t === 'prop') {
+      box.append(seg(PROP_KINDS.map((k) => [k, PROP_NAMES[k]]), o.kind, (v) => { o.kind = v; ed.pending = null; re(); }));
+      box.append(el('p', 'tip', 'Un identifiant de 12 caractères est donné à chaque objet : un levier ou une clé l\'utilise pour en ouvrir un autre (champ Ouvre). La herse demande deux clics. ' + (ed.L.props || []).length + ' sur ' + LIMITS.props + '.'));
+    } else if (t === 'spawn') {
+      box.append(el('p', 'tip', 'Un clic pose un point d\'apparition. ' + (ed.L.spawns || []).length + ' sur ' + SPAWN_LIMIT + '. Un garde qui passe en alerte appelle ' + ALERT_COST.count + ' renforts ' + ALERT_COST.delay + ' s plus tard au point le plus proche de lui, hors de la vue des héros et à plus de ' + ALERT_COST.minDist + ' m. Le coût de l\'alerte se règle dans la section Niveau.'));
+    } else if (t === 'hstart') {
+      box.append(seg(HERO_KEYS.map((k) => [k, HERO_NAMES[k]]), o.hero, (v) => { o.hero = v; re(); }));
+      const lk = el('label', ''), c = el('input'); c.type = 'checkbox'; c.checked = !!o.locked; c.dataset.locked = '1'; c.addEventListener('change', () => { o.locked = c.checked; re(); }); lk.append(c, document.createTextNode(' Enfermé au départ')); box.appendChild(lk);
+      if (o.locked) box.append(range('Altitude de la cage', o.lv, 0, 4, 1, (v) => 'niveau ' + v, (v) => { o.lv = v; }));
+      box.append(el('p', 'tip', 'Un héros enfermé reste là, grisé, jusqu\'à ce qu\'un événement le déverrouille (panneau Événements, action « Déverrouiller un héros »). Sans départ séparé, les héros partent groupés.'));
     } else if (t === 'patrol') {
       const s = ed.sel; box.append(el('p', 'tip', s && s.kind === 'enemy' ? 'Ennemi choisi : ' + ENEMY_NAMES[ed.L.enemies[s.i].k] + ', ' + ed.L.enemies[s.i].pts.length + ' point(s). Cliquez pour ajouter un point.' : s && s.kind === 'npc' ? 'PNJ choisi : ' + NPC_NAMES[ed.L.npcs[s.i].k] + ', ' + ed.L.npcs[s.i].pts.length + ' point(s). Cliquez pour ajouter un point.' : 'Aucun ennemi ni PNJ choisi : cliquez sur l\'un d\'eux.'));
     } else box.append(el('p', 'tip', 'Cliquez sur un élément pour le choisir, puis glissez pour le déplacer.'));
@@ -948,17 +1104,22 @@ export function createEditor(api) {
     else if (s.kind === 'objective') { title('Objectif : l\'épave'); posF(); }
     else if (s.kind === 'object') {
       title(it.t === 'bommie' && it.hz > 0 ? OBJ_NAMES.hazard : OBJ_NAMES[it.t]); posF();
-      if (it.t === 'pillar') { field(box, 'Rayon', () => it.r, (v) => { it.r = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Hauteur', () => it.h, (v) => { it.h = r2(v); }, { min: 2, max: 16, step: 0.5 }); }
+      if (it.t === 'wall') {
+        field(box, 'Épaisseur (m)', () => it.w, (v) => { it.w = r2(v); }, { min: WALL.wMin, max: WALL.wMax, step: 0.5 }); field(box, 'Hauteur (m)', () => it.h, (v) => { it.h = r2(v); }, { min: WALL.hMin, max: WALL.hMax, step: 0.5 });
+        box.appendChild(el('div', 'tip', 'Longueur ' + r2(Math.hypot(it.bx - it.ax, it.bz - it.az)) + ' m. Glissez un bout (disque vert) pour l\'allonger ou le tourner. R tourne le mur, + et - l\'allongent ou le raccourcissent.'));
+      }
+      else if (it.t === 'pillar') { field(box, 'Rayon', () => it.r, (v) => { it.r = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Hauteur', () => it.h, (v) => { it.h = r2(v); }, { min: 2, max: 16, step: 0.5 }); }
       else if (it.t === 'bommie') {
         field(box, 'Forme', () => it.k || 'head', (v) => { if (v === 'head') delete it.k; else it.k = v; }, { opts: CORAL_KINDS.map((k) => [k, CORAL[k].name]) });
         field(box, 'Taille', () => it.s, (v) => { it.s = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Étirement', () => it.sy, (v) => { it.sy = r2(v); }, { min: 0.5, max: 1.6, step: 0.1 });
         field(box, 'Zone dangereuse (m, 0 : aucune)', () => it.hz || 0, (v) => { if (+v > 0) it.hz = r2(clamp(+v, HAZARD_MIN, HAZARD_MAX)); else delete it.hz; }, { min: 0, max: HAZARD_MAX, step: 1 });
       }
       else field(box, 'Taille', () => it.s, (v) => { it.s = r2(v); }, { min: 0.6, max: 2.4, step: 0.1 });
-      field(box, 'Rotation (°)', () => deg(it.yaw), (v) => { it.yaw = r2(rad(v)); }, { min: 0, max: 360, step: 15 });
+      if (it.t !== 'wall') field(box, 'Rotation (°)', () => deg(it.yaw), (v) => { it.yaw = r2(rad(v)); }, { min: 0, max: 360, step: 15 });
     } else if (s.kind === 'vent') { title('Cheminée'); posF(); }
     else if (s.kind === 'enemy') {
       title(ENEMY_NAMES[it.k] + ' ' + (s.i + 1) + (it.test ? ' (rangée d\'essai)' : '')); posF();
+      field(box, 'Groupe', () => it.grp || '', (v) => { const g = cleanGrp(v); if (g) it.grp = g; else delete it.grp; }, { text: true, max: 8 });
       if (fixedLevelOf(it.k) != null) box.appendChild(el('div', 'tip', 'Niveau imposé : ' + it.lv + ' (toujours au dernier niveau).'));
       else field(box, 'Niveau', () => it.lv, (v) => { it.lv = +v; }, { opts: [0, 1, 2, 3, 4].map((n) => [n, 'Niveau ' + n + (n <= 1 ? ' : cône' : ' : sphère')]) });
       if (it.k === 'globe') field(box, 'Cap (°)', () => deg(it.heading || 0), (v) => { it.heading = r2(rad(v)); }, { min: 0, max: 360, step: 15 });
@@ -970,8 +1131,11 @@ export function createEditor(api) {
       }
     } else if (s.kind === 'npc') {
       title(NPC_NAMES[it.k] + ' ' + (s.i + 1) + ' (PNJ)'); posF();
-      field(box, 'Espèce', () => it.k, (v) => { it.k = v; if (v === 'hippo') { it.pts = [it.pts[0]]; s.wp = 0; } else if (it.pts.length < 2) { const [x, z] = it.pts[0], d = NPC_LOOP[v]; it.pts = [[x, z], [r2(inb(x + d)), z], [r2(inb(x + d)), r2(inb(z + d))]]; } }, { opts: Object.entries(NPC_NAMES) });
-      if (it.k === 'hippo') box.appendChild(el('div', 'tip', 'Il reste autour de ce point, dans un rayon de 3 m.'));
+      field(box, 'Espèce', () => it.k, (v) => { it.k = v; if (v !== 'lampion') delete it.hidden; if (fixedPt(v)) { it.pts = [it.pts[0]]; s.wp = 0; } else if (it.pts.length < 2) { const [x, z] = it.pts[0], d = NPC_LOOP[v]; it.pts = [[x, z], [r2(inb(x + d)), z], [r2(inb(x + d)), r2(inb(z + d))]]; } }, { opts: Object.entries(NPC_NAMES) });
+      if (it.k === 'lampion') {
+        box.appendChild(el('div', 'tip', 'Lieutenant : une baudroie 1,6 fois plus grande à la lanterne dorée, immobile à une hauteur de 8 m, sans détection ni attaque. Un seul par niveau. Quand l\'événement ci dessous part, il apparaît et l\'événement acte3 est émis : il arrête le coût de l\'alerte.'));
+        field(box, 'Caché jusqu\'à l\'événement', () => it.hidden || '', (v) => { const e = evName(v); if (e) it.hidden = e; else delete it.hidden; }, { text: true, max: EV_MAX });
+      } else if (it.k === 'hippo') box.appendChild(el('div', 'tip', 'Il reste autour de ce point, dans un rayon de 3 m.'));
       else {
         box.appendChild(el('div', 'tip', it.pts.length + ' point(s) de trajectoire, parcourus en boucle. Point choisi : ' + ((s.wp || 0) + 1) + '. Glissez un point pour le déplacer, Majuscule pour déplacer toute la trajectoire.'));
         const row = el('div', 'acts2');
@@ -983,7 +1147,49 @@ export function createEditor(api) {
       title('Déclencheur'); posF();
       field(box, 'Type', () => it.t, (v) => { it.t = v; }, { opts: Object.entries(TRIG_NAMES) });
       field(box, 'Rayon', () => it.r, (v) => { it.r = r2(v); }, { min: 3, max: 40, step: 1 });
-      if (it.t === 'msg') field(box, 'Texte', () => it.text, (v) => { it.text = String(v).slice(0, 80); }, { text: true });
+      if (it.t === 'msg') field(box, 'Texte', () => it.text, (v) => { it.text = String(v).slice(0, DIALOG.maxChars); }, { text: true, max: DIALOG.maxChars });
+      field(box, 'Événement', () => it.ev || '', (v) => { const e = evName(v); if (e) it.ev = e; else delete it.ev; }, { text: true, max: EV_MAX });
+      if (it.t === 'msg') field(box, 'Héros qui déclenche', () => it.hero || '', (v) => { if (v) it.hero = v; else delete it.hero; }, { opts: [['', 'N\'importe lequel'], ...HERO_KEYS.map((k) => [k, HERO_NAMES[k]])] });
+      if (it.t === 'win' || it.t === 'msg') field(box, 'Tous les héros', () => (it.all ? 1 : 0), (v) => { if (+v) it.all = true; else delete it.all; }, { opts: [[0, 'Non : un seul héros suffit'], [1, 'Oui : toute l\'équipe']] });
+      if (it.t === 'hurt') field(box, 'Héros visé', () => it.hero || 'crabe', (v) => { it.hero = v; }, { opts: HERO_KEYS.map((k) => [k, HERO_NAMES[k]]) });
+    } else if (s.kind === 'prop') {
+      title(PROP_NAMES[it.k] + ' « ' + it.id + ' »'); posF();
+      field(box, 'Identifiant', () => it.id, (v) => {
+        const n = idName(v); if (!n || (ed.L.props || []).some((q, j) => j !== s.i && q.id === n)) return;
+        const old = it.id; (ed.L.props || []).forEach((q) => { if (q.opens) q.opens = q.opens.map((x) => (x === old ? n : x)); }); (ed.L.events || []).forEach((b) => { if (b.do === 'open' && b.id === old) b.id = n; }); it.id = n;
+      }, { text: true, max: 12 });
+      if (it.k === 'herse') {
+        field(box, 'Fin x', () => it.x2, (v) => { it.x2 = r2(clamp(+v, -half(), half())); }, { min: -half(), max: half(), step: 0.5 });
+        field(box, 'Fin z', () => it.z2, (v) => { it.z2 = r2(clamp(+v, -half(), half())); }, { min: -half(), max: half(), step: 0.5 });
+        field(box, 'Épaisseur (m)', () => it.w, (v) => { it.w = r2(clamp(+v, PROP_LIMITS.wMin, PROP_LIMITS.wMax)); }, { min: PROP_LIMITS.wMin, max: PROP_LIMITS.wMax, step: 0.5 });
+        field(box, 'Hauteur (m)', () => it.h, (v) => { it.h = r2(clamp(+v, 2, PROP_LIMITS.hMax)); }, { min: 2, max: PROP_LIMITS.hMax, step: 0.5 });
+        field(box, 'Ferme à l\'alerte', () => (it.alert ? 1 : 0), (v) => { if (+v) it.alert = true; else delete it.alert; }, { opts: [[0, 'Non'], [1, 'Oui : se ferme en 3 s']] });
+        field(box, 'Plafond', () => (it.full ? 1 : 0), (v) => { if (+v) it.full = true; else delete it.full; }, { opts: [[0, 'Non : suit sa hauteur'], [1, 'Oui : bloque tous les niveaux']] });
+      }
+      field(box, 'Départ', () => propStart(it), (v) => { if (v === (PROP_LIT.includes(it.k) ? 'open' : 'closed')) delete it.st; else it.st = v; }, { opts: [['closed', it.k === 'lanterne' || it.k === 'lampe' ? 'Éteint' : 'Fermé'], ['open', it.k === 'lanterne' || it.k === 'lampe' ? 'Allumé' : 'Ouvert']] });
+      if (!PROP_INERT.includes(it.k) || it.k === 'herse') {
+        const w = el('div', 'lay'); w.appendChild(el('h4', '', 'Héros autorisés'));
+        HERO_KEYS.forEach((k) => {
+          const l = el('label', ''), c = el('input'); c.type = 'checkbox'; c.dataset.who = k; c.checked = !it.who || it.who.includes(k);
+          c.addEventListener('change', () => {
+            const cur = it.who ? [...it.who] : [...HERO_KEYS], nx = c.checked ? HERO_KEYS.filter((h) => cur.includes(h) || h === k) : cur.filter((h) => h !== k);
+            if (!nx.length) { c.checked = true; api.toast('Au moins un héros doit être autorisé', false); return; }
+            if (nx.length === HERO_KEYS.length) delete it.who; else it.who = nx; commit('Interactif : héros autorisés');
+          }); l.append(c, document.createTextNode(' ' + HERO_NAMES[k])); w.appendChild(l);
+        });
+        box.appendChild(w);
+        field(box, 'Niveau minimal', () => it.lv || 0, (v) => { const n = Math.round(clamp(+v, 0, 4)); if (n) it.lv = n; else delete it.lv; }, { min: 0, max: 4, step: 1 });
+        field(box, 'Durée d\'action (s)', () => it.t ?? PROP_T[it.k], (v) => { const n = r2(clamp(+v, PROP_LIMITS.tMin, PROP_LIMITS.tMax)); if (n === PROP_T[it.k]) delete it.t; else it.t = n; }, { min: PROP_LIMITS.tMin, max: PROP_LIMITS.tMax, step: 0.5 });
+      }
+      if (it.k === 'lanterne') field(box, 'Groupe', () => it.grp || '', (v) => { const g = cleanGrp(v); if (g) it.grp = g; else delete it.grp; }, { text: true, max: 8 });
+      field(box, 'Événement émis', () => it.ev || '', (v) => { const e = evName(v); if (e) it.ev = e; else delete it.ev; }, { text: true, max: EV_MAX });
+      field(box, 'Exige l\'événement', () => it.need || '', (v) => { const e = evName(v); if (e) it.need = e; else delete it.need; }, { text: true, max: EV_MAX });
+      field(box, 'Ouvre (identifiants)', () => (it.opens || []).join(' '), (v) => { const l = String(v).split(/[\s,]+/).map(idName).filter((x, j, a) => x && a.indexOf(x) === j).slice(0, PROP_LIMITS.opens); if (l.length) it.opens = l; else delete it.opens; }, { text: true, max: 80 });
+      const ids = (ed.L.props || []).map((q) => q.id).filter((x) => x !== it.id); box.appendChild(el('p', 'tip', ids.length ? 'Identifiants existants : ' + ids.join(', ') + '.' : 'Aucun autre objet dans le niveau.'));
+    } else if (s.kind === 'hstart') {
+      title('Départ de ' + HERO_NAMES[it.k]); posF();
+      field(box, 'Enfermé', () => (it.locked ? 1 : 0), (v) => { if (+v) it.locked = true; else { delete it.locked; delete it.lv; } }, { opts: [[0, 'Non : libre'], [1, 'Oui : enfermé']] });
+      if (it.locked) field(box, 'Altitude de la cage', () => it.lv || 0, (v) => { const n = Math.round(clamp(+v, 0, 4)); if (n) it.lv = n; else delete it.lv; }, { min: 0, max: 4, step: 1 });
     } else if (s.kind === 'zone') { title('Zone : ' + ZONE_NAMES[s.zk]); posF(); field(box, 'Rayon', () => it[2], (v) => { it[2] = r2(v); }, { min: 3, max: 60, step: 1 }); field(box, 'Densité (%)', () => Math.round(it[3] * 100), (v) => { it[3] = r2(v / 100); }, { min: 5, max: 100, step: 5 }); }
     else if (s.kind === 'bump') { title(it[4] > 0 ? 'Relief infranchissable' : it[3] >= 0 ? 'Bosse' : 'Creux'); posF(); if (it[3] > 0) field(box, 'Type', () => (it[4] > 0 ? 1 : 0), (v) => { if (+v) it[4] = 1; else it.length = 4; }, { opts: [[0, 'Franchissable'], [1, 'Infranchissable (coraux dangereux)']] }); field(box, 'Rayon', () => it[2], (v) => { it[2] = r2(v); }, { min: 1.5, max: 40, step: 0.5 }); field(box, 'Hauteur', () => it[3], (v) => { it[3] = r2(v); }, { min: -8, max: 8, step: 0.2 }); }
     else if (s.kind === 'reef') { title('Récif de base'); posF(); field(box, 'Rayon plein', () => it[2], (v) => { it[2] = r2(v); it[3] = Math.max(it[3], it[2] + 1); }, { min: 1, max: 60, step: 1 }); field(box, 'Rayon total', () => it[3], (v) => { it[3] = r2(Math.max(v, it[2] + 1)); }, { min: 2, max: 80, step: 1 }); field(box, 'Hauteur', () => it[4], (v) => { it[4] = r2(v); }, { min: -6, max: 6, step: 0.1 }); }
@@ -1032,6 +1238,7 @@ export function createEditor(api) {
       else if (v === 'square' && caveOn(L)) { L.terrain.cave = { rooms: [], passages: [], mouths: [] }; ed.sel = null; commit('Carte carrée'); }
     }));
     box.appendChild(el('p', 'tip', caveOn(L) ? L.terrain.cave.rooms.length + ' salle(s) et ' + L.terrain.cave.passages.length + ' passage(s), ' + L.terrain.cave.mouths.length + ' bouche(s). Outil Relief, modes Salle, Passage et Bouche.' : 'Falaise carrée. Passer en grotte crée trois salles reliées.'));
+    field(box, 'Coût de l\'alerte', () => (typeof L.alertCost === 'boolean' ? (L.alertCost ? 'on' : 'off') : 'auto'), (v) => { if (v === 'auto') delete L.alertCost; else { const b = v === 'on'; if (b === alertCostOf({ spawns: L.spawns })) delete L.alertCost; else L.alertCost = b; } }, { opts: [['auto', 'Automatique (actif avec des points d\'apparition)'], ['on', 'Actif'], ['off', 'Inactif']] });
     const team = teamOf(L), tw = el('div', 'lay'); tw.appendChild(el('h4', '', 'Équipe de départ (au moins un héros)'));
     ['Murène', 'Crabe', 'Calamar', 'Seiche'].forEach((n, i) => {
       const l = el('label', ''), c = el('input'); c.type = 'checkbox'; c.checked = team[i]; c.dataset.hero = String(i);
@@ -1044,6 +1251,91 @@ export function createEditor(api) {
     box.appendChild(tw);
     field(box, 'Graine du décor', () => L.seed, (v) => { L.seed = Math.max(0, Math.floor(+v)) >>> 0; }, { min: 0, max: 4294967295, step: 1 });
     box.append(range('Densité du décor', L.decor.density, 0, 2, 0.1, (v) => Math.round(v * 100) + ' %', (v) => { L.decor.density = r2(v); commit('Densité du décor'); }));
+    return box;
+  }
+  /**
+   * Construit la section Événements : la table des liaisons `{ev, do, ...}` du niveau. Chaque ligne donne le nom de l'événement, ce qu'il fait et ses paramètres ; la liste de noms proposée vient des zones, des liaisons et des événements du jeu.
+   * Toute modification passe par `commit` (annuler, rétablir, Historique).
+   * @returns {HTMLElement}
+   */
+  function buildEvents() {
+    const box = el('section'), L = ed.L; box.dataset.panel = 'events'; box.appendChild(el('h3', '', 'Événements'));
+    const binds = L.events || [];
+    const known = [...new Set([...emittedEvents(L), ...binds.map((b) => b.ev), ...SYSTEM_EVENTS])];
+    const dl = el('datalist'); dl.id = 'ev-names'; known.forEach((n) => dl.appendChild(new Option(n))); box.appendChild(dl);
+    box.appendChild(el('p', 'tip', 'Un événement est un nom de 12 caractères (lettres, chiffres, tiret bas) émis par une zone de déclenchement. Il ne part qu\'une fois. Chaque ligne dit ce qu\'il fait. ' + binds.length + ' sur ' + LIMITS.events + '.'));
+    binds.forEach((b, i) => {
+      const row = el('div', 'evrow'); row.dataset.i = String(i);
+      const n = el('input', 'txt'); n.type = 'text'; n.maxLength = EV_MAX; n.value = b.ev; n.setAttribute('list', 'ev-names'); n.setAttribute('aria-label', 'Nom de l\'événement'); n.addEventListener('change', () => { b.ev = evName(n.value) || b.ev; commit('Événement : nom'); });
+      const d = el('select', 'sel'); d.setAttribute('aria-label', 'Action'); EVENT_DO.forEach((k) => { const o = new Option(EV_NAMES[k], k); o.selected = b.do === k; d.appendChild(o); });
+      d.addEventListener('change', () => {
+        const k = d.value; ['id', 'n', 'grp', 'f', 't'].forEach((p) => delete b[p]); b.do = k;
+        if (k === 'scene') b.id = (L.scenes && L.scenes[0] ? L.scenes[0].id : ''); else if (k === 'unlock') b.id = 'murene'; else if (k === 'open') b.id = ''; else if (k === 'spawn') b.n = 0; else if (k === 'vision') { b.grp = ''; b.f = 0.5; b.t = 10; }
+        commit('Événement : action');
+      });
+      row.append(n, d);
+      if (b.do === 'scene') {
+        const s = el('select', 'sel'); s.setAttribute('aria-label', 'Scène'); s.appendChild(new Option('(choisir)', '')); (L.scenes || []).forEach((sc) => { const o = new Option(sc.id, sc.id); o.selected = b.id === sc.id; s.appendChild(o); });
+        s.addEventListener('change', () => { b.id = s.value; commit('Événement : scène'); }); row.appendChild(s);
+      } else if (b.do === 'unlock') {
+        const s = el('select', 'sel'); s.setAttribute('aria-label', 'Héros'); HERO_IDS.forEach((h) => { const o = new Option(HERO_NAMES[h], h); o.selected = b.id === h; s.appendChild(o); });
+        s.addEventListener('change', () => { b.id = s.value; commit('Événement : héros'); }); row.appendChild(s);
+      } else if (b.do === 'open') {
+        const t = el('input', 'txt'); t.type = 'text'; t.maxLength = 12; t.value = b.id || ''; t.placeholder = 'objet'; t.setAttribute('aria-label', 'Identifiant de l\'objet'); t.addEventListener('change', () => { b.id = evName(t.value); commit('Événement : objet'); }); row.appendChild(t);
+      } else if (b.do === 'spawn') {
+        const t = el('input', 'num'); t.type = 'number'; t.min = '0'; t.max = String(LIMITS.npcs - 1); t.value = String(b.n || 0); t.setAttribute('aria-label', 'Numéro du PNJ'); t.addEventListener('change', () => { b.n = Math.max(0, Math.min(LIMITS.npcs - 1, Math.round(+t.value || 0))); commit('Événement : PNJ'); }); row.appendChild(t);
+      } else if (b.do === 'vision') {
+        const g = el('input', 'txt'); g.type = 'text'; g.maxLength = 12; g.value = b.grp || ''; g.placeholder = 'groupe'; g.setAttribute('aria-label', 'Groupe de gardes'); g.addEventListener('change', () => { b.grp = evName(g.value); commit('Événement : groupe'); });
+        const f = el('input', 'num'); f.type = 'number'; f.step = '0.1'; f.min = '0'; f.max = '3'; f.value = String(b.f ?? 1); f.title = 'Facteur de vision'; f.setAttribute('aria-label', 'Facteur de vision'); f.addEventListener('change', () => { b.f = r2(clamp(+f.value || 0, 0, 3)); commit('Événement : facteur'); });
+        const t = el('input', 'num'); t.type = 'number'; t.step = '1'; t.min = '0'; t.max = '120'; t.value = String(b.t ?? 10); t.title = 'Durée en secondes'; t.setAttribute('aria-label', 'Durée de l\'effet'); t.addEventListener('change', () => { b.t = r2(clamp(+t.value || 0, 0, 120)); commit('Événement : durée'); });
+        row.append(g, f, t);
+      }
+      row.appendChild(btn('×', 'sb', () => { binds.splice(i, 1); if (!binds.length) delete L.events; commit('Événement : retirer'); }, 'Retirer cette liaison'));
+      box.appendChild(row);
+    });
+    const add = btn('Ajouter une liaison', 'sb', () => {
+      if (binds.length >= LIMITS.events) return api.toast('Nombre maximal de liaisons atteint (' + LIMITS.events + ')', false);
+      if (!L.events) L.events = binds; binds.push({ ev: 'evt' + (binds.length + 1), do: 'scene', id: L.scenes && L.scenes[0] ? L.scenes[0].id : '' }); commit('Événement : ajouter');
+    });
+    box.appendChild(add);
+    return box;
+  }
+  /**
+   * Construit la section Scènes : chaque scène a un identifiant et jusqu'à 8 répliques (locuteur, texte, compteur de caractères sur 100, nom du locuteur compris).
+   * @returns {HTMLElement}
+   */
+  function buildScenes() {
+    const box = el('section'), L = ed.L; box.dataset.panel = 'scenes'; box.appendChild(el('h3', '', 'Scènes'));
+    const scenes = L.scenes || [];
+    box.appendChild(el('p', 'tip', 'Une scène est une suite d\'au plus ' + LIMITS.lines + ' répliques, jouées l\'une après l\'autre quand un événement les appelle. ' + DIALOG.maxChars + ' caractères au plus par réplique, nom du locuteur compris. ' + scenes.length + ' sur ' + LIMITS.scenes + '.'));
+    scenes.forEach((sc, i) => {
+      const card = el('div', 'scn'); card.dataset.i = String(i);
+      const head = el('div', 'evrow');
+      const id = el('input', 'txt'); id.type = 'text'; id.maxLength = 12; id.value = sc.id; id.setAttribute('aria-label', 'Identifiant de la scène');
+      id.addEventListener('change', () => {
+        const v = idName(id.value); if (!v || scenes.some((o, j) => j !== i && o.id === v)) { id.value = sc.id; return; }
+        (L.events || []).forEach((b) => { if (b.do === 'scene' && b.id === sc.id) b.id = v; }); sc.id = v; commit('Scène : identifiant');
+      });
+      head.append(id, btn('Ajouter une réplique', 'sb', () => { if (sc.lines.length >= LIMITS.lines) return api.toast('Une scène ne peut avoir que ' + LIMITS.lines + ' répliques', false); sc.lines.push({ who: 'seiche', text: '' }); commit('Scène : réplique'); }), btn('×', 'sb', () => { scenes.splice(i, 1); if (!scenes.length) delete L.scenes; commit('Scène : retirer'); }, 'Supprimer cette scène'));
+      card.appendChild(head);
+      sc.lines.forEach((ln, j) => {
+        const row = el('div', 'evrow sline'); row.dataset.j = String(j);
+        const w = el('select', 'sel'); w.setAttribute('aria-label', 'Locuteur'); w.appendChild(new Option('(sans locuteur)', '')); SPEAKER_IDS.forEach((k) => { const o = new Option(SPEAKERS[k].name, k); o.selected = ln.who === k; w.appendChild(o); });
+        const t = el('input', 'txt'); t.type = 'text'; t.maxLength = DIALOG.maxChars; t.value = ln.text; t.setAttribute('aria-label', 'Réplique');
+        const cnt = el('span', 'cnt', lineChars(ln.who, ln.text) + '/' + DIALOG.maxChars);
+        t.addEventListener('input', () => { const room = textRoom(w.value || null); if (t.value.length > room) t.value = t.value.slice(0, room); cnt.textContent = lineChars(w.value || null, t.value) + '/' + DIALOG.maxChars; });
+        t.addEventListener('change', () => { ln.text = t.value.slice(0, textRoom(w.value || null)); commit('Scène : texte'); });
+        w.addEventListener('change', () => { ln.who = w.value || null; ln.text = ln.text.slice(0, textRoom(ln.who)); commit('Scène : locuteur'); });
+        row.append(w, t, cnt, btn('×', 'sb', () => { sc.lines.splice(j, 1); commit('Scène : retirer une réplique'); }, 'Retirer cette réplique'));
+        card.appendChild(row);
+      });
+      box.appendChild(card);
+    });
+    box.appendChild(btn('Ajouter une scène', 'sb', () => {
+      if (scenes.length >= LIMITS.scenes) return api.toast('Nombre maximal de scènes atteint (' + LIMITS.scenes + ')', false);
+      let k = scenes.length + 1; while (scenes.some((o) => o.id === 'S' + k)) k++;
+      if (!L.scenes) L.scenes = scenes; scenes.push({ id: 'S' + k, lines: [] }); commit('Scène : ajouter');
+    }));
     return box;
   }
   /**

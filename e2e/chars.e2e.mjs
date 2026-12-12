@@ -132,12 +132,12 @@ test('caractéristiques des personnages : régler, enregistrer, jouer, retrouver
       assert.equal(await ev(`__sea.ENEMIES[${gi}].alert`), 0, 'le requin décoché ne repère pas');
       assert.equal(await ev(`__sea.ENEMIES[${gi}].fan.m.visible`), false, 'pas de cône pour un garde inoffensif');
       // baudroie (ennemie d'origine) au même endroit : repère le héros
-      gi = await stage('baudroie'); await settle(page, 1.5);
+      gi = await stage('baudroie'); await settle(page, 4.2);
       assert.equal(await ev(`__sea.ENEMIES[${gi}].harmless`), false);
       assert.ok(await ev(`__sea.ENEMIES[${gi}].alert`) > 0, 'la baudroie repère le héros');
       // PNJ coché : même comportement
       const kind = await ev("['tortue', 'raie', 'hippo'].find((k) => __sea.ENEMIES.some((e) => e.kind === k && !e.spawned))");
-      gi = await stage(kind); await settle(page, 1.5);
+      gi = await stage(kind); await settle(page, 4.2);
       assert.equal(await ev(`__sea.ENEMIES[${gi}].harmless`), false);
       assert.ok(await ev(`__sea.ENEMIES[${gi}].alert`) > 0, kind + ' coché repère le héros');
     });

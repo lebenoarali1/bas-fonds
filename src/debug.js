@@ -5,12 +5,14 @@
  * faites à la main sous forme de scénarios qui répondent PASS, FAIL ou SKIP.
  * Utilisé par : main.js (createDebug, fourni avec l'accès à l'état du jeu), exposé aussi dans window.__sea.runTests().
  * Comment : le panneau est un morceau de DOM construit avec dom.js ; les scénarios appellent les règles pures de rules.js
- * et lisent l'état réel du jeu (héros, gardes, caméra) sans le modifier de façon durable.
- * Manipule : l'état du jeu fourni par main.js, les règles de rules.js, le DOM du panneau.
+ * et lisent l'état réel du jeu (héros, gardes, caméra) sans le modifier de façon durable. Les onze scénarios de la mission 1 (DBG08) viennent de scenarios1.js
+ * et écrivent leur résultat attendu sous le résultat obtenu.
+ * Manipule : l'état du jeu fourni par main.js, les règles de rules.js, les scénarios de scenarios1.js, le DOM du panneau.
  */
 
 import { el } from './dom.js';
 import { LV_H, HOVER_T, RUN, MAX_LEVEL, DIFFICULTY, levelOfAlt, sphereRadius, groundReach, climb as climbRule } from './rules.js';
+import { mission1Scenarios } from './scenarios1.js';
 
 /**
  * Attend un délai en millisecondes (pour les scénarios asynchrones).
@@ -79,7 +81,13 @@ export function createDebug(A) {
    */
   const mkOpt = (label, get, set) => { const b = el('button', 'sb', label); b.classList.toggle('on', !!get()); b.addEventListener('click', () => { set(!get()); b.classList.toggle('on', !!get()); }); optBox.appendChild(b); return b; };
   mkOpt('Brouillard de vision', () => game.fow, (v) => A.setOpt('fow', v));
-  mkOpt('Mode attaque (un héros repéré est dévoré)', () => game.attack, (v) => A.setOpt('attack', v));
+  const atkL = el('span', '', 'Mode attaque : capture (un garde en alerte à 3 m attrape), mort (tout héros repéré est dévoré)'), atkRow = el('div', 'g');
+  /** @type {[string,string][]} */ ([['off', 'Désactivé'], ['capture', 'Capture'], ['mort', 'Mort']]).forEach(([k, lab]) => {
+    const b = el('button', 'sb', lab); b.dataset.attack = k; b.classList.toggle('on', game.attack === k);
+    b.addEventListener('click', () => { A.setOpt('attack', k); atkRow.querySelectorAll('button').forEach((x) => x.classList.toggle('on', /** @type {HTMLElement} */ (x).dataset.attack === game.attack)); });
+    atkRow.appendChild(b);
+  });
+  optBox.append(atkL, atkRow);
   mkOpt('Son coupé', () => A.opts.muted, (v) => A.setOpt('muted', v));
   mkOpt('Gardes figés', () => game.freeze, (v) => { game.freeze = v; });
   const diffL = el('span', '', 'Difficulté : ' + DIFFICULTY[game.diff].label + ' (' + DIFFICULTY[game.diff].note.toLowerCase() + ')'), diffRow = el('div', 'g');
@@ -233,7 +241,7 @@ export function createDebug(A) {
    */
   const sees = (e, h) => A.seesHero(e, h, e.lv * LV_H);
 
-  /** @type {[string, () => any][]} */
+  /** @type {[string, () => any, string?][]} */
   const SCENARIOS = [
     ['Cône niveau 0 : voit le niveau 0, ignore le niveau 1', () => {
       const e = guardAt('baudroie', 0);
@@ -272,8 +280,9 @@ export function createDebug(A) {
     }],
     ['Sphère : un héros camouflé n\'est pas vu', () => {
       const e = guardAt('globe', 3);
-      if (sees(e, fake(3, 1, 0, true))) return FAIL('héros camouflé vu');
-      if (!sees(e, fake(3, 1, 0, false))) return FAIL('même héros non camouflé non vu');
+      if (sees(e, fake(3, 3, 0, true))) return FAIL('héros camouflé vu à 3 m');
+      if (!sees(e, fake(3, 3, 0, false))) return FAIL('même héros non camouflé non vu');
+      if (!sees(e, fake(3, 1, 0, true))) return FAIL('héros camouflé à moins de 2 m non vu');
       return PASS();
     }],
     ['Mode invisible : plus aucune détection', () => {
@@ -337,14 +346,18 @@ export function createDebug(A) {
       const i = HEROES.findIndex((x) => x.id === 'seiche' && x.active); if (i < 0) return SKIP('Seiche absente de l\'équipe');
       const h = HEROES[i], a = 0.8, gx = h.pos.x + Math.sin(a) * 4, gz = h.pos.y + Math.cos(a) * 4;
       h.target = null; h.lvl = 0; h.seenT = 0;
-      const e = A.spawnGuard('globe', 0, gx, gz, a + Math.PI, { amp: 0.01 }); e.yaw = e.heading = a + Math.PI; // les autres héros, tout près, peuvent être vus : seule la Seiche compte
-      await waitSim(0.9);
-      if (!h.camo) return FAIL('la Seiche immobile n\'est pas camouflée');
-      if (h.seenT > 0) return FAIL('un garde voit la Seiche camouflée');
-      const sx = Math.cos(a), sz = -Math.sin(a), x0 = h.pos.x, z0 = h.pos.y;
-      A.orderMove(i, x0 + sx * 2.5, z0 + sz * 2.5, false); await waitSim(0.5);
-      const seen = h.seenT > 0; h.target = null; h.pos.x = x0; h.pos.y = z0;
-      return seen ? PASS() : FAIL('la Seiche en mouvement n\'est pas vue');
+      const e = A.spawnGuard('globe', 0, gx, gz, a + Math.PI, { amp: 0.01 }); e.yaw = e.heading = a + Math.PI;
+      // les autres héros, tout près, peuvent être vus et feraient monter la jauge : seule la Seiche compte, les autres sont mis de côté le temps du test
+      const others = HEROES.filter((x, k) => k !== i && x.active); others.forEach((o) => { o.active = false; });
+      try {
+        await waitSim(0.9);
+        if (!h.camo) return FAIL('la Seiche immobile n\'est pas camouflée');
+        if (A.seesHero(e, h, 0) || e.gauge > 0) return FAIL('un garde voit la Seiche camouflée');
+        const sx = Math.cos(a), sz = -Math.sin(a), x0 = h.pos.x, z0 = h.pos.y;
+        A.orderMove(i, x0 + sx * 2.5, z0 + sz * 2.5, false); await waitSim(0.5);
+        const seen = A.seesHero(e, h, 0); h.target = null; h.pos.x = x0; h.pos.y = z0;
+        return seen ? PASS() : FAIL('la Seiche en mouvement n\'est pas vue');
+      } finally { others.forEach((o) => { o.active = true; }); }
     }],
     ['Pause : le temps de jeu est gelé', async () => {
       const prev = A.speedIdx(); A.setSpeed(0); const t0 = A.T(); await sleep(350); const t1 = A.T(); A.setSpeed(prev || 1);
@@ -358,11 +371,13 @@ export function createDebug(A) {
       const ok = levelOfAlt(0) === 0 && levelOfAlt(LV_H * 1.4) === 1 && levelOfAlt(LV_H * 1.6) === 2 && levelOfAlt(99) === MAX_LEVEL;
       return ok ? PASS() : FAIL('arrondi inattendu');
     }],
+    // DBG08 : scénarios de la mission 1 (règles pures de scenarios1.js, avec les valeurs d'origine des héros)
+    ...mission1Scenarios(HEROES.map((h) => ({ id: h.id, speed: h.def.speed, lvMax: h.def.lvMax }))),
   ];
 
   /**
    * Lance les scénarios l'un après l'autre : état sauvegardé avant, restauré après, résultat PASS, FAIL ou SKIP pour chacun. Appelée par le bouton du panneau et par window.__sea.runTests.
-   * @returns {Promise<{name:string,status:string,detail:string}[]>}
+   * @returns {Promise<{name:string,status:string,detail:string,want:string}[]>}
    */
   async function runTests() {
     if (testing) return lastTests; testing = true; bRun.disabled = true;
@@ -371,10 +386,10 @@ export function createDebug(A) {
     const sp = A.speedIdx(), god = game.god, diff = game.diff, dist = A.camS.dist, alerts = game.alerts;
     A.setSpeed(1); game.god = false; A.applyDifficulty('normal');
     const res = []; testEl.textContent = 'Tests en cours (' + SCENARIOS.length + ')';
-    for (const [name, fn] of SCENARIOS) {
+    for (const [name, fn, want] of SCENARIOS) {
       let r; try { r = await fn(); } catch (err) { const e = /** @type {any} */ (err); r = FAIL('erreur : ' + (e && e.message ? e.message : e)); }
-      A.removeSpawned(); res.push({ name, ...r });
-      testEl.innerHTML = res.map((x) => '<span class="' + (x.status === 'fail' ? 'fail' : 'pass') + '">' + (x.status === 'pass' ? 'PASS' : x.status === 'fail' ? 'FAIL' : 'SKIP') + '</span> ' + x.name + (x.detail ? '\n       ' + x.detail : '')).join('\n');
+      A.removeSpawned(); res.push({ name, ...r, want: want || '' });
+      testEl.innerHTML = res.map((x) => '<span class="' + (x.status === 'fail' ? 'fail' : 'pass') + '">' + (x.status === 'pass' ? 'PASS' : x.status === 'fail' ? 'FAIL' : 'SKIP') + '</span> ' + x.name + (x.detail ? '\n       ' + x.detail : '') + (x.want ? '\n       attendu : ' + x.want : '')).join('\n');
     }
     HEROES.forEach((h, k) => { const s = saved[k]; h.pos.x = s.x; h.pos.y = s.y; h.lvl = s.lvl; h.lvT = s.lvT; h.alt = s.alt; h.yaw = s.yaw; h.target = s.target; h.run = s.run; });
     game.god = god; game.alerts = alerts; A.applyDifficulty(diff); A.setSpeed(sp); A.camS.dist = dist;

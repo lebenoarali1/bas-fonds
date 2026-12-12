@@ -5,12 +5,14 @@
  * Utilisé par : main.js (createUI avec les actions à appeler : jouer, éditer, atelier, qualité, touches).
  * Comment : createUI construit les écrans une fois, puis les affiche par le nom d'écran (show, go). Les textes d'aide sont déduits
  * de keymap.js pour suivre les touches réaffectées. L'écran Atelier lit l'état de la visionneuse via les commandes de main.js.
- * Manipule : le DOM (classes et attributs de body), keymap.js, rules.js (difficulté), level.js (liste des niveaux), species.js (atelier).
+ * La barre des héros porte, par puce, la pastille de compétence (skills.js) et l'anneau de secours du blessé.
+ * Manipule : le DOM (classes et attributs de body), keymap.js, rules.js (difficulté), skills.js (noms des compétences), level.js (liste des niveaux), species.js (atelier).
  */
 
 import { el, $ } from './dom.js';
 import { ACTIONS, FIXED, describe, labelOf, tokenOf, rebind, defaultMap, byKeyAction } from './keymap.js';
 import { DIFFICULTY } from './rules.js';
+import { skillOf } from './skills.js';
 import { TRAITS } from './chars.js';
 import { store } from './store.js';
 import { describeSave, fmtTime as saveTime } from './saves.js';
@@ -27,6 +29,7 @@ export const fmtTime = (s) => { const m = Math.floor(s / 60), r = Math.floor(s %
 const LEVELS = [
   { id: 'recif', name: 'Grand récif', desc: 'Carte de 220 par 220 : récifs, forêts d\'algues, canyon profond, sources chaudes et quatre failles dans la falaise. Objectif : atteindre l\'épave.' },
   { id: 'grotte', name: 'Grande grotte', desc: 'Une seule falaise creusée de six salles géantes qui s\'enchaînent : galerie des lanternes, sources chaudes, gouffre, grande nef où veille une baleine. Un passage étroit et gardé coupe au plus court. Objectif : atteindre l\'épave.' },
+  { id: 'bagne', name: 'Mission 1 : le Bagne de la Vase', desc: 'Quatre évadés, un bagne de l\'Empire de la Spirale. Seiche est libre au départ : elle libère Murène, puis Crabe et Calamar. Cour aux lanternes, grande herse, sortie à quatre. Environ 28 minutes.' },
   { id: 'gen', name: 'Carte générée', desc: 'Une carte tirée d\'une graine : la même graine redonne toujours la même carte. Taille, densité et ennemis réglables.' },
 ];
 const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre', ambient: 'faune d\'ambiance' };
@@ -465,16 +468,16 @@ export function createUI(api) {
   endBox.prepend(endOk);
   endBox.append(endStats, endActs);
   /**
-   * Remplit l'écran de fin de mission : durée, alertes, héros, altitude maximale, difficulté, héros arrivé. Une défaite (équipe morte) change les titres et retire « Continuer à jouer ».
-   * @param {{won?:boolean,time:number,alerts:number,heroes:number,maxLvl:number,diff:string,by:string}} st statistiques de la partie (won vaut vrai par défaut)
+   * Remplit l'écran de fin de mission : durée, alertes, captures, héros, altitude maximale, difficulté, héros arrivé. Une défaite (équipe hors de combat ou dévorée) change les titres et retire « Continuer à jouer ».
+   * @param {{won?:boolean,time:number,alerts:number,captures?:number,dead?:boolean,heroes:number,maxLvl:number,diff:string,by:string}} st statistiques de la partie (won vaut vrai par défaut)
    */
   function renderEnd(st) {
     /** Construit une ligne de l'écran de fin : un libellé et sa valeur (durée, alertes, etc.). */
     const row = (a, b) => '<span>' + a + '</span><span>' + b + '</span>';
     const won = st.won !== false;
-    endOk.textContent = won ? 'Épave atteinte' : 'Équipe dévorée'; endH.textContent = won ? 'Mission accomplie' : 'Mission échouée'; eCont.style.display = won ? '' : 'none';
+    endOk.textContent = won ? 'Épave atteinte' : st.dead ? 'Équipe dévorée' : 'Équipe hors de combat'; endH.textContent = won ? 'Mission accomplie' : 'Mission échouée'; eCont.style.display = won ? '' : 'none';
     eEd.style.display = game.fromEditor ? '' : 'none';
-    endStats.innerHTML = row('Durée', fmtTime(st.time)) + row('Alertes', st.alerts) + row('Héros dans l\'équipe', st.heroes) + row('Altitude maximale atteinte', 'niveau ' + st.maxLvl) + row('Difficulté', DIFFICULTY[st.diff].label) + (won ? row('Atteint par', st.by) : '');
+    endStats.innerHTML = row('Durée', fmtTime(st.time)) + row('Alertes', st.alerts) + row('Captures', st.captures || 0) + row('Héros dans l\'équipe', st.heroes) + row('Altitude maximale atteinte', 'niveau ' + st.maxLvl) + row('Difficulté', DIFFICULTY[st.diff].label) + (won ? row('Atteint par', st.by) : '');
   }
 
   /**
@@ -567,11 +570,14 @@ export function createUI(api) {
   function buildHeroBar() {
     chipsEl.innerHTML = '';
     HEROES.forEach((h, i) => {
-      const b = el('button', 'chip', '<img class="pt" alt="" src="' + (h.portrait || '') + '"><div class="nm"><b>' + h.name + '</b><em>' + describe(api.keymap(), 'hero' + (i + 1)) + '</em></div><span class="lv">N0</span><span class="st">' + h.role + '</span><u><s></s></u>');
+      const sk = skillOf(h.id);
+      const b = el('button', 'chip', '<img class="pt" alt="" src="' + (h.portrait || '') + '"><i class="rg"></i><div class="nm"><b>' + h.name + '</b><em>' + describe(api.keymap(), 'hero' + (i + 1)) + '</em></div><span class="lv">N0</span><span class="st">' + h.role + '</span><u><s></s></u>'
+        + (sk ? '<span class="sk rdy" role="button" aria-label="' + sk.name + '"><kbd>' + describe(api.keymap(), 'skill') + '</kbd><i>' + sk.name + '</i><b></b></span>' : ''));
       b.style.setProperty('--c', h.css);
       b.title = 'Altitude maximale : niveau ' + h.lvMax + (h.fish ? ' (reste en altitude sans limite de durée)' : '');
-      b.addEventListener('click', () => api.pickHero(i));
+      b.addEventListener('click', (ev) => { if (sk && /** @type {HTMLElement} */ (ev.target).closest('.sk')) api.useSkill(i); else api.pickHero(i); });
       h.chip = b; h.chipSpan = b.querySelector('.st'); h.chipBar = b.querySelector('s'); h.chipLv = b.querySelector('.lv'); h.chipEm = b.querySelector('em'); h.chipImg = b.querySelector('img'); h.chipTxt = h.role; h.chipLvTxt = 'N0';
+      h.rg = b.querySelector('.rg'); h.rgP = -1; h.sk = b.querySelector('.sk'); h.skNum = b.querySelector('.sk b'); h.skKey = b.querySelector('.sk kbd'); h.skTxt = ''; h.skCls = ''; h.skP = -1;
       chipsEl.appendChild(b);
     });
     refreshHeroBar();
@@ -579,7 +585,7 @@ export function createUI(api) {
   /**
    * Met à jour la barre des héros : visibilité, touches et portraits.
    */
-  function refreshHeroBar() { HEROES.forEach((h, i) => { h.chip.style.display = h.active ? '' : 'none'; h.chipEm.textContent = describe(api.keymap(), 'hero' + (i + 1)); if (h.portrait) h.chipImg.src = h.portrait; }); }
+  function refreshHeroBar() { HEROES.forEach((h, i) => { h.chip.style.display = h.active ? '' : 'none'; h.chipEm.textContent = describe(api.keymap(), 'hero' + (i + 1)); if (h.skKey) { h.skKey.textContent = describe(api.keymap(), 'skill'); h.skCls = ''; } if (h.portrait) h.chipImg.src = h.portrait; }); }
   /**
    * Met en évidence la carte du héros sélectionné.
    * @param {number} i index du héros

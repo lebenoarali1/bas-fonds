@@ -38,6 +38,23 @@ test('embuscade des coraux dangereux', { timeout: 300000 }, async (t) => {
       assert.equal(await ev('__sea.HEROES.filter((x) => x.active && !x.dead).length > 0'), true, 'les autres héros vivent');
     });
 
+    await step('en mode attaque capture, la plante-poisson capture le héros, qui finit blessé et non mort (NIV22)', async () => {
+      await ev(`(() => { const L = JSON.parse(JSON.stringify(__sea.level)); L.npcs = []; __sea.loadLevel(L); __sea.game.fromEditor = true; })()`);
+      await ev('__sea.startMission()'); await page.waitForFunction('__sea.state === "play"'); await settle(page, 0.3);
+      await ev('__sea.game.attack = "capture"');
+      const caps = await ev('__sea.game.captures');
+      await ev(`(() => { const h = __sea.HEROES[0]; const z = __sea.level.objects[0]; h.pos.set(z.x + 6.4, z.z); })()`);
+      await settle(page, 0.3);
+      assert.equal(await ev('__sea.HEROES[0].dead'), false, 'le héros ne meurt pas en mode capture');
+      assert.equal(await ev('__sea.HEROES[0].state'), 'captured', 'il est capturé pendant que la plante le tient');
+      assert.equal(await ev('__sea.game.captures'), caps + 1, 'la capture est comptée');
+      await settle(page, 8);
+      assert.equal(await ev('__sea.ambushes.length'), 0);
+      assert.equal(await ev('__sea.HEROES[0].state'), 'wounded', 'relâché, il est blessé et un camarade peut le relever');
+      assert.equal(await ev('__sea.state'), 'play', 'la partie continue');
+      await ev('__sea.game.attack = "off"');
+    });
+
     await step('un héros qu\'on envoie vers la zone s\'arrête hors de portée', async () => {
       await ev('__sea.startMission()'); await settle(page, 0.3);
       await ev(`(() => { const z = __sea.level.objects[0]; __sea.orderMove(1, z.x, z.z); })()`);
