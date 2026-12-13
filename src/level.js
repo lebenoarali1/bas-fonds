@@ -1005,7 +1005,6 @@ const segHitsCircle = (ax, az, bx, bz, c) => {
 };
 
 /* ------------------------------------------------------------ validation */
-const ENEMY_RANGE = { baudroie: 10, requin: 26, homard: 8, globe: 9.5 };
 /**
  * Vérifie un niveau : départ, objectif, accessibilité à pied, gardes dans des rochers, patrouilles, sonars, déclencheurs. Distingue erreurs bloquantes, avertissements et informations.
  * @param {any} L niveau normalisé

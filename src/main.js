@@ -681,12 +681,13 @@ const plankton = points(600, 0.32, 0x66f0ff, 0.8, 44, 14);
  */
 function driftPoints(p, dt, t, fall, sway2) {
   const a = p.geometry.attributes.position, { n, yMax } = p.userData, n2 = p.geometry.drawRange.count === Infinity ? n : Math.min(n, p.geometry.drawRange.count);
-  for (let i = 0; i < n2; i++) {
-    let y = a.getY(i) - fall * dt * (0.6 + (i % 5) * 0.2);
+  const arr = /** @type {Float32Array} */ (a.array), sx = sway2 * dt, fd = fall * dt;
+  for (let i = 0, j = 0; i < n2; i++, j += 3) {
+    let y = arr[j + 1] - fd * (0.6 + (i % 5) * 0.2);
     if (y < 0.2) y = yMax;
-    a.setY(i, y);
-    a.setX(i, a.getX(i) + Math.sin(t * 0.5 + i) * sway2 * dt);
-    a.setZ(i, a.getZ(i) + Math.cos(t * 0.4 + i * 1.3) * sway2 * dt);
+    arr[j + 1] = y;
+    arr[j] += Math.sin(t * 0.5 + i) * sx;
+    arr[j + 2] += Math.cos(t * 0.4 + i * 1.3) * sx;
   }
   a.needsUpdate = true;
 }
@@ -714,10 +715,12 @@ function buildVents() {
  */
 function updateBubbles(t) {
   if (!bubbles) return;
-  const { per, n } = bubbles.userData, a = bubbles.geometry.attributes.position;
-  for (let i = 0; i < n; i++) {
-    const v = Math.floor(i / per), k = (t * 0.35 + (i % per) / per) % 1, [vx, vz] = vents[v];
-    a.setXYZ(i, vx + Math.sin(i * 12.9 + t) * 0.35 * k, H(vx, vz) + 1.8 + k * 13, vz + Math.cos(i * 7.7 + t) * 0.35 * k);
+  const { per, n } = bubbles.userData, a = bubbles.geometry.attributes.position, arr = /** @type {Float32Array} */ (a.array);
+  // hauteur du sol de chaque source : calculée une fois par source, pas une fois par bulle
+  const base = vents.map(([vx, vz]) => H(vx, vz) + 1.8);
+  for (let i = 0, j = 0; i < n; i++, j += 3) {
+    const v = Math.floor(i / per), k = (t * 0.35 + (i % per) / per) % 1, vx = vents[v][0], vz = vents[v][1];
+    arr[j] = vx + Math.sin(i * 12.9 + t) * 0.35 * k; arr[j + 1] = base[v] + k * 13; arr[j + 2] = vz + Math.cos(i * 7.7 + t) * 0.35 * k;
   }
   a.needsUpdate = true;
 }
@@ -3569,6 +3572,13 @@ let last = performance.now(), T = 0, RT = 0, fpsShow = 0, fpsAcc = 0, fpsN = 0, 
 const tmpV = new THREE.Vector3();
 /** Mesures des tests : appelées après chaque pas simulé par `__sea.advance`. @type {Array<() => void>} */
 const probes = [];
+/** Profil de la boucle (TEC17) : temps de CPU par étape de `stepWorld`, rempli seulement quand `prof.on`. @type {{on:boolean,last:number,acc:Record<string,number[]>}} */
+const prof = { on: false, last: 0, acc: {} };
+/**
+ * Note la fin d'une étape de la boucle dans le profil (sans effet hors mesure).
+ * @param {string} name nom de l'étape qui vient de se terminer
+ */
+const pf = (name) => { if (!prof.on) return; const n = performance.now(); (prof.acc[name] || (prof.acc[name] = [])).push(n - prof.last); prof.last = n; };
 /**
  * Un pas de simulation : cinéma, temps, héros, gardes, règles, caméra et brouillard. Aucun dessin : `__sea.advance` l'appelle seul pour avancer le monde sans le rendre (TEC16).
  * @param {number} rdt durée du pas en secondes, déjà bornée à 0,05
@@ -3583,7 +3593,8 @@ function stepWorld(rdt, raw) {
   const q = QUAL[qi];
   if (game.state === 'atelier') return 'atelier';
 
-  stepFow(); guarded('stepDialog', () => stepDialog(rdt), healCinema);
+  if (prof.on) prof.last = performance.now();
+  stepFow(); guarded('stepDialog', () => stepDialog(rdt), healCinema); pf('brouillard et dialogue');
   HEROES.forEach((h, i) => {
     if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } h.rescueS.visible = false; return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
@@ -3649,6 +3660,7 @@ function stepWorld(rdt, raw) {
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
     if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + clamp(h.lvT / HOVER_T, 0, 1).toFixed(3) + ')';
   });
+  pf('héros');
   if (live) { guarded('updateTriggers', () => updateTriggers(dt)); guarded('stepProps', () => stepProps(dt)); guarded('stepReinforce', () => stepReinforce(dt)); guarded('stepSkills', () => stepSkills(dt)); guarded('stepOrders', () => stepOrders()); }
   if (orderCount(ORD)) refreshOrderMarkers();
   if (live && !game.ended && !LV.triggers.some((t) => t.t === 'win' && t.all)) { const w = HEROES.find((h) => isFree(h) && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
@@ -3665,6 +3677,7 @@ function stepWorld(rdt, raw) {
     audio.update({ alt: act && sh.active ? sh.lvl : 0, tension: act ? tens : 0, motion: mv });
     const ps = game.state === 'paused' || (game.state === 'play' && speedIdx === 0); if (ps !== audPaused) { audPaused = ps; audio.setPaused(ps); }
   }
+  pf('règles (zones, objets, compétences, son)');
   let li = 0;
   const aids = game.state !== 'menu';
   ENEMIES.forEach((e) => {
@@ -3729,8 +3742,10 @@ function stepWorld(rdt, raw) {
     e.gaugeS.visible = gv; if (gv) { e.gaugeS.position.set(e.x, wy + 3.9, e.z); if (e.gaugeS.userData.n !== gn) { e.gaugeS.userData.n = gn; e.gaugeS.material.map = gaugeTex[gn]; } }
     if (st !== e.fs) { e.fs = st; const P = CONE_PALETTES[opts.palette] || CONE_PALETTES.contraste, col = st === 1 ? P.alerte : st === 2 ? P.soupcon : P.calme, pat = st === 1 ? 'double' : st === 2 ? 'dash' : 'solid'; if (e.fan) setFanColor(e.fan, col, pat, P.alpha); if (e.fan2) setFanColor(e.fan2, col, pat, P.alpha); if (e.zone) e.zone.color(col); }
   });
+  pf('gardes, cônes et détection');
   if (retired.length) retired.splice(0).forEach(removeEnemy);
   guarded('stepEat', () => stepEat(dt), healEat); guarded('stepAttacks', () => stepAttacks(dt)); guarded('stepAmbush', () => stepAmbush(dt)); guarded('stepRescue', () => stepRescue(dt), () => HEROES.forEach((w) => { w.rescueT = 0; }));
+  pf('attaques');
   NPCS.forEach((n) => {
     n.g.visible = qi >= n.minQ && !n.eaten && (game.state !== 'edit' || editView.npcs) && (game.state === 'edit' || !n.hid || firedEv.has(n.hid)); if (n.shadow) n.shadow.visible = n.g.visible && !n.amb;
     if (!n.g.visible) { n.fan.m.visible = false; return; }
@@ -3753,6 +3768,7 @@ function stepWorld(rdt, raw) {
     const nv = n.zoneOn && aids && Math.hypot(n.x - camS.tx, n.z - camS.tz) < camS.dist * 1.7 + 40;
     n.fan.m.visible = nv; if (nv) updateFan(n.fan, n.x + Math.sin(n.yaw) * n.ahead, n.z + Math.cos(n.yaw) * n.ahead, n.yaw);
   });
+  pf('PNJ');
   if (game.state === 'edit') editor.update(rdt, RT);
   if (toastT > 0) { toastT -= rdt; if (toastT <= 0) $('#toast').classList.remove('on'); }
 
@@ -3770,8 +3786,9 @@ function stepWorld(rdt, raw) {
   snow.position.set(camS.tx, 0, camS.tz); plankton.position.set(camS.tx, 0, camS.tz);
   driftPoints(snow, dt, T, 0.35, 0.25); driftPoints(plankton, dt, T, 0.05, 0.6); updateBubbles(T); updateFish(T);
 
+  pf('décor animé');
   if (game.state === 'menu') camS.yawT += rdt * 0.07;
-  updateCam(rdt);
+  updateCam(rdt); pf('caméra');
   /** @type {THREE.FogExp2} */ (scene.fog).density = q.fog * MOOD.k * clamp(54 / camS.dist, 0.22, 1);
 }
 /**
@@ -3835,7 +3852,7 @@ setState('menu', 'menu');
 requestAnimationFrame(frame);
 /** @type {any} */ (window).__sea = {
   screenOf(o) { v3.set(o.g.position.x, o.g.position.y + 0.9, o.g.position.z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
-  get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, sight, emitNoise, spawnGuard, removeSpawned, applyDifficulty,
+  get scene() { return scene; }, get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, sight, emitNoise, spawnGuard, removeSpawned, applyDifficulty,
   setCones, setPalette, startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
   /**
    * Avance le monde de `seconds` secondes de temps de jeu (le temps `T`, vitesse de jeu comprise) par pas fixes, sans dessiner, puis dessine une image : les tests n'attendent plus en temps réel.
@@ -3844,6 +3861,20 @@ requestAnimationFrame(frame);
    * @param {number} [step] pas réel en secondes (borné à 0,05)
    * @returns {number} nombre de pas joués
    */
+  /**
+   * Profil de la boucle sur `n` pas de simulation (TEC17) : temps de CPU moyen et au 95e centile par étape, temps de dessin, et renderer.info.
+   * @param {number} [n] nombre de pas (600 par défaut)
+   * @returns {{n:number, steps:Record<string,{mean:number,p95:number}>, sim:{mean:number,p95:number}, draw:{mean:number}, info:{calls:number,triangles:number,geometries:number,textures:number}}}
+   */
+  profile(n = 600) {
+    const h = 1 / 30, sc = timeScale(game.state, speedIdx, bench.on) || 1; prof.acc = {}; prof.on = true; /** @type {number[]} */ const whole = [], draw = [];
+    for (let i = 0; i < n; i++) { const t0 = performance.now(); stepWorld(h, h); whole.push(performance.now() - t0); if (i % 30 === 0) { const t1 = performance.now(); renderWorld(h, h); draw.push(performance.now() - t1); } }
+    prof.on = false; void sc;
+    const stat = (/** @type {number[]} */ a) => { const s = [...a].sort((x, y) => x - y); return { mean: a.reduce((p, q) => p + q, 0) / (a.length || 1), p95: s[Math.floor(s.length * 0.95)] || 0 }; };
+    /** @type {Record<string,{mean:number,p95:number}>} */ const steps = {}; Object.keys(prof.acc).forEach((k) => { steps[k] = stat(prof.acc[k]); });
+    const ri = renderer.info;
+    return { n, steps, sim: stat(whole), draw: { mean: stat(draw).mean }, info: { calls: ri.render.calls, triangles: ri.render.triangles, geometries: ri.memory.geometries, textures: ri.memory.textures } };
+  },
   /** Fonctions appelées après chaque pas de `advance` (mesures des tests de bout en bout). */
   probes,
   advance(seconds, step = 1 / 30) { const h = Math.min(Math.max(step, 0.001), 0.05), sc = timeScale(game.state, speedIdx, bench.on), n = Math.max(0, Math.round(seconds / (h * (sc > 0 ? sc : 1)))); if (game.state === 'atelier') return 0; for (let i = 0; i < n; i++) { stepWorld(h, h); if (probes.length) probes.forEach((f) => f()); } renderWorld(h, h); return n; },

@@ -488,8 +488,6 @@ export function nearestPoint(pts, x, z) {
  * reach 3 m (garde en alerte), spit 4,2 s (durée de la boucle d'attaque, ATTACK_PERIOD de attack.js), rescueR 1,5 m et rescueT 3 s (secours), defeatT 1,8 s.
  */
 export const CAPTURE = { reach: 3, rescueR: 1.5, rescueT: 3, defeatT: 1.8 };
-/** Valeurs du mode attaque du panneau Debug : désactivé, capture (par défaut), mort (l'ancien mode : le héros repéré est dévoré). */
-export const ATTACK_MODES = ['off', 'capture', 'mort'];
 /**
  * Ramène une valeur lue du stockage au mode attaque : une valeur connue est gardée, `true` donne capture, `false` désactivé, le reste capture.
  * @param {any} v valeur brute
