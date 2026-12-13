@@ -59,8 +59,9 @@ test('contours, zones masquées, baleine et ombres au sol', { timeout: 900000 },
       assert.ok(w.sx > small, 'ombre de la baleine plus large que celle du globe');
     });
 
-    await step('mantas : grande ombre au sol aussi', async () => {
-      assert.ok(await ev('__sea.mantas.every((m) => !!m.shadow)'));
+    await step('raies d\'ambiance : grande ombre au sol aussi, jamais ennemies', async () => {
+      assert.ok(await ev('__sea.raiesAmbiance.every((m) => !!m.shadow && m.ambient === true)'));
+      assert.ok(await ev('__sea.raiesAmbiance.every((m) => !__sea.ENEMIES.some((e) => e.g === m.g))'));
     });
 
     assert.deepEqual(errors, []);

@@ -32,12 +32,14 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 /**
  * Construit le panneau de debug (touche F9) : état en direct, actions sur les héros et les gardes, et les scénarios automatiques qui donnent PASS ou FAIL. Le jeu lui fournit ses fonctions et ses listes dans A.
  * @param {any} A accès au jeu : game, HEROES, ENEMIES, NPCS, QUAL, camS, T(), setSpeed, spawnGuard, seesHero, applyDifficulty, etc.
- * @returns {{toggle:(v?:boolean)=>void,update:(force?:boolean)=>void,runTests:()=>Promise<any[]>,open:boolean,armed:boolean,disarm:()=>void,SCENARIOS:any[]}} commandes du panneau
+ * @returns {{toggle:(v?:boolean)=>void,update:(force?:boolean)=>void,runTests:()=>Promise<any[]>,note:(msg:string)=>void,notes:string[],open:boolean,armed:boolean,disarm:()=>void,SCENARIOS:any[]}} commandes du panneau
  */
 export function createDebug(A) {
   const { game, HEROES, ENEMIES, NPCS } = A;
   const root = document.getElementById('dbg');
-  const perfEl = el('pre'), simEl = el('pre'), heroEl = el('pre'), guardEl = el('pre'), testEl = el('pre');
+  const perfEl = el('pre'), simEl = el('pre'), heroEl = el('pre'), guardEl = el('pre'), testEl = el('pre'), errEl = el('pre');
+  /** Erreurs consignées par la garde des étapes de simulation (TEC15) : une ligne par message, sans doublon. */
+  const notes = [];
   let open = false, lastUp = 0, armedTp = false, testing = false, lastTests = [];
   const flags = { zones: true, god: false };
 
@@ -51,7 +53,7 @@ export function createDebug(A) {
    * @param {HTMLElement} node contenu de la section
    */
   const sec = (title, node) => { root.appendChild(el('h4', '', title)); root.appendChild(node); };
-  sec('Performance', perfEl); sec('Simulation', simEl); sec('Héros', heroEl); sec('Gardes proches', guardEl);
+  sec('Performance', perfEl); sec('Simulation', simEl); sec('Héros', heroEl); sec('Gardes proches', guardEl); errEl.textContent = 'Aucune erreur.'; sec('Erreurs consignées', errEl);
 
   const tools = el('div', 'g');
   /**
@@ -102,7 +104,7 @@ export function createDebug(A) {
   optBox.append(causL, caus); sec('Options', optBox);
 
   const spawn = el('div', 'g');
-  const selKind = el('select'); ['baudroie', 'requin', 'homard', 'globe', 'baleine'].forEach((k) => selKind.appendChild(new Option(k, k)));
+  const selKind = el('select'); ['baudroie', 'requin', 'homard', 'globe', 'baleine', 'tortue', 'raie', 'hippo'].forEach((k) => selKind.appendChild(new Option(k, k)));
   const selLv = el('select'); [0, 1, 2, 3, 4].forEach((l) => selLv.appendChild(new Option('niveau ' + l, String(l))));
   const bSpawn = el('button', 'sb', 'Poser près du héros'); bSpawn.addEventListener('click', () => {
     const h = HEROES[A.selected()], a = h.yaw;
@@ -115,6 +117,10 @@ export function createDebug(A) {
     A.toast(ok ? 'Attaque de démonstration, sans effet sur la partie' : 'Impossible : héros inactif ou attaque en cours', true);
   });
   spawn.append(selKind, selLv, bSpawn, bClear, bEat); sec('Gardes de test', spawn);
+  // robustesse : arme une exception dans la prochaine attaque ou la prochaine scène, pour vérifier que le jeu continue (jamais appelé en partie)
+  const fl = el('div', 'g');
+  [['attack', 'Injecter une faute : attaque'], ['scene', 'Injecter une faute : scène']].forEach(([k, lab]) => { const b = el('button', 'sb', lab); b.addEventListener('click', () => { A.injectFault(k); A.toast('Faute armée : ' + k, true); }); fl.appendChild(b); });
+  sec('Robustesse', fl);
 
   const lvl = el('div', 'g');
   const selHl = el('select'); [0, 1, 2, 3, 4].forEach((l) => selHl.appendChild(new Option('niveau ' + l, String(l))));
@@ -398,5 +404,10 @@ export function createDebug(A) {
     lastTests = res; testing = false; bRun.disabled = false; return res;
   }
 
-  return { toggle, update, runTests, get open() { return open; }, get armed() { return armedTp; }, disarm() { armedTp = false; game.tp = false; tpBtn.classList.remove('on'); }, SCENARIOS };
+  /**
+   * Consigne une erreur ou un refus dans le panneau (une seule ligne par message).
+   * @param {string} msg texte consigné
+   */
+  function note(msg) { if (notes.includes(msg)) return; notes.push(msg); if (notes.length > 12) notes.shift(); errEl.textContent = notes.join('\n'); }
+  return { toggle, update, runTests, note, get notes() { return notes; }, get open() { return open; }, get armed() { return armedTp; }, disarm() { armedTp = false; game.tp = false; tpBtn.classList.remove('on'); }, SCENARIOS };
 }

@@ -92,15 +92,14 @@ test('caractéristiques des personnages : régler, enregistrer, jouer, retrouver
       await openAtelier('requin');
       assert.deepEqual(await ev("[...document.querySelectorAll('.scr.on .pn h3')].slice(0, 2).map((h) => h.textContent)"), ['Héros', 'PNJ, gardes et faune']);
       const keys = await ev("[...document.querySelectorAll('.scr.on .atb[data-k]')].map((b) => b.dataset.k)");
-      for (const k of ['murene', 'baudroie', 'meduse', 'tortue', 'raie', 'hippo', 'manta']) assert.ok(keys.includes(k), k);
+      for (const k of ['murene', 'baudroie', 'meduse', 'tortue', 'raie', 'hippo']) assert.ok(keys.includes(k), k);
+      assert.ok(!keys.includes('manta'), 'une seule raie : pas de manta');
       const bb = await page.locator('#atBack').boundingBox();
       assert.ok(bb.width > 250 && bb.height >= 38, 'bouton Retour large : ' + Math.round(bb.width) + ' x ' + Math.round(bb.height));
       assert.match(await ev("document.querySelector('#atBack').textContent"), /Retour/);
-      // le requin est ennemi d'origine, la tortue et la manta ne le sont pas, la manta n'a pas la case
+      // le requin est ennemi d'origine, la tortue ne l'est pas
       assert.equal(await ev("document.querySelector('#atEnemy').checked"), true);
       await page.click('.atb[data-k="tortue"]'); await wait(250); assert.equal(await ev("document.querySelector('#atEnemy').checked"), false);
-      await page.click('.atb[data-k="manta"]'); await wait(250); assert.equal(await ev("document.querySelector('#atEnemy')"), null);
-      assert.match(await ev("document.querySelector('#atEnemyNote').textContent"), /décor/);
       await page.click('.atb[data-k="murene"]'); await wait(250); assert.equal(await ev("document.querySelector('#atEnemy')"), null, 'un héros non plus');
       // décocher le requin : modifié, puis enregistré
       await page.click('.atb[data-k="requin"]'); await wait(250);

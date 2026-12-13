@@ -16,7 +16,7 @@ test('caractéristiques réglables selon le rôle', () => {
   assert.deepEqual(traitsOf('murene'), ['color', 'speed', 'size', 'lvMax']);
   assert.deepEqual(traitsOf('requin'), ['color', 'speed', 'vision', 'size', 'enemy']);
   assert.deepEqual(traitsOf('globe'), ['color', 'vision', 'size', 'enemy'], 'le poisson-globe est immobile : pas de vitesse');
-  assert.deepEqual(traitsOf('meduse'), ['color', 'size', 'enemy']); assert.deepEqual(traitsOf('tortue'), ['color', 'size', 'enemy']); assert.deepEqual(traitsOf('manta'), ['color', 'size'], 'la faune d\'ambiance n\'a pas la case Ennemi');
+  assert.deepEqual(traitsOf('meduse'), ['color', 'size', 'enemy']); assert.deepEqual(traitsOf('tortue'), ['color', 'size', 'enemy']); assert.deepEqual(traitsOf('manta'), [], 'la manta n\'existe plus : une seule raie');
   assert.deepEqual(traitsOf('inconnu'), []);
 });
 
@@ -77,6 +77,14 @@ test('la case Ennemi : valeur d\'origine par rôle, réglage explicite prioritai
   assert.equal(isEnemy('requin', { requin: { enemy: false } }), false);
   assert.equal(isEnemy('tortue', { tortue: { enemy: true } }), true);
   assert.equal(isEnemy('tortue', { requin: { enemy: false } }), false, 'un autre réglage ne compte pas');
-  assert.equal(isEnemy('manta', { manta: { enemy: true } }), false, 'la faune d\'ambiance n\'est jamais ennemie');
+  assert.equal(isEnemy('manta', { manta: { enemy: true } }), false, 'une ancienne clé manta n\'est jamais ennemie');
   assert.equal(isEnemy('murene', { murene: { enemy: true } }), false, 'un héros non plus');
+});
+
+test('un fichier de réglages qui contient l\'ancienne clé manta est chargé sans erreur, la clé est ignorée', () => {
+  const raw = { manta: { color: '#112233', size: 1.2, enemy: true }, raie: { color: '#445566', size: 1.1 } };
+  const out = cleanChars(raw);
+  assert.equal(out.manta, undefined);
+  assert.deepEqual(out.raie, { color: '#445566', size: 1.1 });
+  withStorage((mem) => { mem.set('sls.chars', JSON.stringify(raw)); assert.doesNotThrow(() => loadChars()); });
 });

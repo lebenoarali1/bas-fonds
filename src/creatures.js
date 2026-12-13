@@ -266,26 +266,6 @@ export function makeMeduse(c1 = 0x8be0ff, c2 = 0x2aa0d8) {
 }
 
 /**
- * Raie manta d'ambiance : grandes ailes aux battements lents, sans garde ni zone.
- * @returns {Creature}
- */
-export function makeManta() {
-  const g = new THREE.Group(), sk = skin(0x2c4f6b, 'scale', 5, 0.55, 0.02), belly = std(0xdfe9ef);
-  g.add(mesh(G.sph, sk, 2.2, 0.55, 3.2)); g.add(mesh(G.sph, belly, 1.8, 0.3, 2.8, 0, -0.2, 0.05));
-  const wings = [];
-  [-1, 1].forEach((s) => {
-    const w = new THREE.Group(); g.add(w);
-    w.add(mesh(G.sph, sk, 3.8, 0.14, 2.4, s * 1.9, 0, -0.2)); w.add(mesh(G.sph, sk, 2.4, 0.1, 1.2, s * 3.7, 0, -0.9));
-    wings.push([w, s]);
-    const l = mesh(G.cone, sk, 0.34, 1.0, 0.24, s * 0.7, 0, 1.9); l.rotation.x = Math.PI / 2; g.add(l);
-    eye(g, s * 0.55, 0.12, 1.2, 0.07);
-  });
-  const tail = mesh(G.cone, sk, 0.14, 4.2, 0.14, 0, 0, -3.8); tail.rotation.x = -Math.PI / 2; g.add(tail);
-  g.scale.setScalar(1.3);
-  return { g, update(t) { wings.forEach(([w, s]) => { w.rotation.z = s * Math.sin(t * 1.4) * 0.3; }); } };
-}
-
-/**
  * Héros Calamar : manteau, nageoires et dix bras (huit courts, deux longs) qui ondulent selon l'allure mv.
  * @returns {Creature}
  */
@@ -494,18 +474,29 @@ export function makeLurker() {
  * @returns {Creature}
  */
 export function makeTortue() {
-  const g = new THREE.Group(), shell = skin(0x7a8f3c, 'rock', 2.2, 0.8, 0.05), plas = skin(0xd8d09a, 'spot', 2.4, 0.6, 0.03), flesh = skin(0x9aa860, 'scale', 5, 0.55, 0.02);
-  g.add(mesh(G.sph, shell, 2.5, 1.2, 3.1, 0, 0.1, 0)); g.add(mesh(G.sph, plas, 2.2, 0.5, 2.8, 0, -0.35, 0));
-  const hd = new THREE.Group(); hd.position.set(0, 0.0, 1.7); g.add(hd);
+  const g = new THREE.Group(), shell = skin(0x7a8f3c, 'rock', 2.2, 0.8, 0.05), plas = skin(0xd8d09a, 'spot', 2.4, 0.6, 0.03), flesh = skin(0x9aa860, 'scale', 5, 0.55, 0.02), beakM = std(0xc9b36a, { roughness: 0.5 });
+  const body = new THREE.Group(); g.add(body);
+  body.add(mesh(G.sph, shell, 2.5, 1.2, 3.1, 0, 0.1, 0)); body.add(mesh(G.sph, plas, 2.2, 0.5, 2.8, 0, -0.35, 0));
+  const hd = new THREE.Group(); hd.position.set(0, 0.0, 1.7); body.add(hd);
   hd.add(mesh(G.sph, flesh, 0.7, 0.6, 1.0, 0, 0, 0.35)); eye(hd, 0.28, 0.18, 0.7, 0.09); eye(hd, -0.28, 0.18, 0.7, 0.09);
+  // bec : une pointe en haut fixe et une mâchoire basse qui s'ouvre et claque
+  hd.add(mesh(G.cone, beakM, 0.34, 0.5, 0.2, 0, 0.0, 0.82)).rotation.x = Math.PI / 2;
+  const jaw = new THREE.Group(); jaw.position.set(0, -0.2, 0.55); hd.add(jaw); const low = mesh(G.cone, beakM, 0.3, 0.45, 0.14, 0, -0.02, 0.3); low.rotation.x = Math.PI / 2; jaw.add(low);
+  const mouth = new THREE.Object3D(); mouth.position.set(0, -0.12, 0.95); hd.add(mouth);
   const fl = [];
   [-1, 1].forEach((s) => {
-    const f = new THREE.Group(); f.position.set(s * 1.05, -0.1, 0.8); g.add(f); f.add(mesh(G.sph, flesh, 2.0, 0.16, 0.8, s * 0.95, 0, 0)); fl.push([f, s, 0]);
-    const r = new THREE.Group(); r.position.set(s * 0.9, -0.1, -1.1); g.add(r); r.add(mesh(G.sph, flesh, 1.0, 0.12, 0.6, s * 0.45, 0, 0)); fl.push([r, s, 1]);
+    const f = new THREE.Group(); f.position.set(s * 1.05, -0.1, 0.8); body.add(f); f.add(mesh(G.sph, flesh, 2.0, 0.16, 0.8, s * 0.95, 0, 0)); fl.push([f, s, 0]);
+    const r = new THREE.Group(); r.position.set(s * 0.9, -0.1, -1.1); body.add(r); r.add(mesh(G.sph, flesh, 1.0, 0.12, 0.6, s * 0.45, 0, 0)); fl.push([r, s, 1]);
   });
-  const tl = mesh(G.cone, flesh, 0.2, 0.7, 0.2, 0, -0.05, -1.7); tl.rotation.x = -Math.PI / 2; g.add(tl);
+  const tl = mesh(G.cone, flesh, 0.2, 0.7, 0.2, 0, -0.05, -1.7); tl.rotation.x = -Math.PI / 2; body.add(tl);
   g.scale.setScalar(1.15);
-  return { g, update(t) { fl.forEach(([f, s, r]) => { f.rotation.z = s * Math.sin(t * 1.4 - r * 1.2) * 0.38; f.rotation.y = s * Math.cos(t * 1.4 - r * 1.2) * 0.1; }); hd.rotation.y = Math.sin(t * 0.5) * 0.15; } };
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK;
+    fl.forEach(([f, s, r]) => { f.rotation.z = s * Math.sin(t * 1.4 - r * 1.2) * 0.38; f.rotation.y = s * Math.cos(t * 1.4 - r * 1.2) * 0.1; });
+    // le cou s'allonge vers la proie, le bec claque, la carapace gonfle à la déglutition
+    hd.position.z = 1.7 + a.lunge * 1.1 + (flag ? 0.15 : 0); hd.rotation.x = -(flag ? 0.12 : 0) - a.open * 0.1;
+    hd.rotation.y = Math.sin(t * 0.5) * 0.15 * (1 - a.open); jaw.rotation.x = a.open * 0.8; body.scale.setScalar(1 + 0.12 * a.gulp);
+  } };
 }
 
 /**
@@ -514,17 +505,27 @@ export function makeTortue() {
  */
 export function makeRaie() {
   const g = new THREE.Group(), sk = skin(0xa68a62, 'spot', 3.4, 0.7, 0.04), bel = std(0xe8dcc0);
-  g.add(mesh(G.sph, sk, 3.0, 0.36, 3.3, 0, 0, 0)); g.add(mesh(G.sph, bel, 2.6, 0.2, 2.9, 0, -0.14, 0));
-  const nose = mesh(G.cone, sk, 0.9, 1.1, 0.3, 0, 0, 1.9); nose.rotation.x = Math.PI / 2; g.add(nose);
+  const body = new THREE.Group(); g.add(body);
+  body.add(mesh(G.sph, sk, 3.0, 0.36, 3.3, 0, 0, 0)); body.add(mesh(G.sph, bel, 2.6, 0.2, 2.9, 0, -0.14, 0));
+  const nose = mesh(G.cone, sk, 0.9, 1.1, 0.3, 0, 0, 1.9); nose.rotation.x = Math.PI / 2; body.add(nose);
   const w = [];
   [-1, 1].forEach((s) => {
-    const a = new THREE.Group(); a.position.set(s * 0.8, 0, -0.1); g.add(a); a.add(mesh(G.sph, sk, 2.8, 0.1, 3.0, s * 1.1, 0, 0));
+    const a = new THREE.Group(); a.position.set(s * 0.8, 0, -0.1); body.add(a); a.add(mesh(G.sph, sk, 2.8, 0.1, 3.0, s * 1.1, 0, 0));
     const b = new THREE.Group(); b.position.set(s * 1.6, 0, 0); a.add(b); b.add(mesh(G.sph, sk, 2.0, 0.08, 2.2, s * 0.8, 0, -0.3)); w.push([a, b, s]);
-    eye(g, s * 0.4, 0.22, 0.9, 0.1);
+    eye(body, s * 0.4, 0.22, 0.9, 0.1);
   });
-  const tl = mesh(G.cone, sk, 0.12, 4.2, 0.12, 0, 0, -3.4); tl.rotation.x = -Math.PI / 2; g.add(tl);
-  const barb = mesh(G.cone, barbM, 0.06, 0.6, 0.06, 0, 0.1, -2.6); barb.rotation.x = -Math.PI / 2 + 0.2; g.add(barb);
-  return { g, update(t) { w.forEach(([a, b, s]) => { a.rotation.z = s * Math.sin(t * 2.2) * 0.22; b.rotation.z = s * Math.sin(t * 2.2 - 0.9) * 0.28; }); tl.rotation.y = Math.sin(t * 1.3) * 0.2; } };
+  const tl = mesh(G.cone, sk, 0.12, 4.2, 0.12, 0, 0, -3.4); tl.rotation.x = -Math.PI / 2; body.add(tl);
+  const barb = mesh(G.cone, barbM, 0.06, 0.6, 0.06, 0, 0.1, -2.6); barb.rotation.x = -Math.PI / 2 + 0.2; body.add(barb);
+  // gueule sur la face ventrale, sous le museau : la proie y est happée
+  const mouthM = mesh(G.sph, mDark, 0.7, 0.1, 0.35, 0, -0.22, 1.3); body.add(mouthM);
+  const mouth = new THREE.Object3D(); mouth.position.set(0, -0.3, 1.3); body.add(mouth);
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK, close = Math.max(a.open, a.gulp * 0.7), up = flag ? 0.2 : 0;
+    // en attaque les ailes se referment vers le bas sur la proie, au lieu de battre
+    w.forEach(([wa, wb, s]) => { wa.rotation.z = s * (Math.sin(t * 2.2) * 0.22 * (1 - close) + up - close * 0.75); wb.rotation.z = s * (Math.sin(t * 2.2 - 0.9) * 0.28 * (1 - close) - close * 0.9); });
+    tl.rotation.y = Math.sin(t * 1.3) * 0.2; body.position.z = a.lunge * 1.2; body.rotation.x = a.open * 0.12;
+    mouthM.scale.set(0.7, 0.1 + a.open * 0.35, 0.35 + a.open * 0.3);
+  } };
 }
 
 /**
@@ -533,16 +534,24 @@ export function makeRaie() {
  */
 export function makeHippocampe() {
   const g = new THREE.Group(), sk = skin(0xf0b43c, 'scale', 4.5, 0.65, 0.03), bel = skin(0xf6d27a, 'scale', 5, 0.55, 0.02), fin = std(0xffd98a, { transparent: true, opacity: 0.85 });
-  g.add(mesh(G.sph, sk, 0.5, 0.5, 0.55, 0, 1.75, 0.12)); const sn = mesh(G.cone, sk, 0.16, 0.75, 0.16, 0, 1.68, 0.6); sn.rotation.x = Math.PI / 2; g.add(sn);
-  eye(g, 0.2, 1.88, 0.3, 0.07); eye(g, -0.2, 1.88, 0.3, 0.07);
-  for (let i = 0; i < 3; i++) { const c = mesh(G.cone, sk, 0.06, 0.28, 0.06, 0, 2.05 - i * 0.04, -0.05 - i * 0.12); c.rotation.x = -0.3; g.add(c); }
-  g.add(mesh(G.sph, sk, 0.65, 1.15, 0.6, 0, 1.0, -0.02)); g.add(mesh(G.sph, bel, 0.45, 0.9, 0.35, 0, 1.0, 0.2));
-  const df = mesh(G.sph, fin, 0.04, 0.55, 0.45, 0, 1.1, -0.4); g.add(df);
-  const root = new THREE.Group(); root.position.set(0, 0.5, -0.02); g.add(root);
+  const body = new THREE.Group(); g.add(body);
+  body.add(mesh(G.sph, sk, 0.5, 0.5, 0.55, 0, 1.75, 0.12)); const sn = mesh(G.cone, sk, 0.16, 0.75, 0.16, 0, 1.68, 0.6); sn.rotation.x = Math.PI / 2; body.add(sn);
+  eye(body, 0.2, 1.88, 0.3, 0.07); eye(body, -0.2, 1.88, 0.3, 0.07);
+  for (let i = 0; i < 3; i++) { const c = mesh(G.cone, sk, 0.06, 0.28, 0.06, 0, 2.05 - i * 0.04, -0.05 - i * 0.12); c.rotation.x = -0.3; body.add(c); }
+  body.add(mesh(G.sph, sk, 0.65, 1.15, 0.6, 0, 1.0, -0.02)); body.add(mesh(G.sph, bel, 0.45, 0.9, 0.35, 0, 1.0, 0.2));
+  const df = mesh(G.sph, fin, 0.04, 0.55, 0.45, 0, 1.1, -0.4); body.add(df);
+  // bout du museau : la proie y est aspirée
+  const mouth = new THREE.Object3D(); mouth.position.set(0, 1.68, 1.0); body.add(mouth);
+  const root = new THREE.Group(); root.position.set(0, 0.5, -0.02); body.add(root);
   let parent = root; const segs = [];
   for (let i = 0; i < 9; i++) { const sg = new THREE.Group(); sg.position.y = i ? -0.38 : 0; sg.rotation.x = -0.36; parent.add(sg); const w = 0.5 - i * 0.04; sg.add(mesh(G.sph, sk, w, 0.5, w, 0, -0.19, 0)); segs.push(sg); parent = sg; }
   g.scale.setScalar(1.3);
-  return { g, update(t) { segs.forEach((sg, i) => { sg.rotation.x = -0.36 + Math.sin(t * 2 - i * 0.5) * 0.05; }); df.rotation.y = Math.sin(t * 14) * 0.3; g.rotation.z = Math.sin(t * 1.2) * 0.04; } };
+  return { g, mouth, update(t, mv, flag, atk) {
+    const a = atk || NO_ATTACK;
+    segs.forEach((sg, i) => { sg.rotation.x = -0.36 + Math.sin(t * 2 - i * 0.5) * 0.05 - (i < 2 ? a.lunge * 0.12 : 0); }); df.rotation.y = Math.sin(t * 14) * (0.3 + 0.4 * (flag ? 1 : 0)); g.rotation.z = Math.sin(t * 1.2) * 0.04;
+    // aspiration : le museau s'évase et s'allonge, la tête plonge vers la proie, le corps gonfle à la déglutition
+    sn.scale.set(0.16 * (1 + a.open * 2.2), 0.75 * (1 + a.open * 0.5), 0.16 * (1 + a.open * 2.2)); body.position.z = a.lunge * 0.55; body.scale.setScalar(1 + 0.18 * a.gulp);
+  } };
 }
 
 /**
@@ -595,6 +604,7 @@ export function makeBaleine() {
  * @property {THREE.Object3D} [orb] leurre lumineux de la baudroie
  * @property {THREE.Material} [skin] peau de la seiche, dont le camouflage change le rendu
  * @property {THREE.Color} [camoOff] couleur de la seiche hors camouflage (suit la couleur personnalisée)
+ * @property {boolean} [ambient] vrai pour une raie d'ambiance : instance décorative du modèle de la raie, jamais ennemie
  * @property {number} [minExtra] niveau d'extras de qualité minimal pour apparaître (faune d'ambiance)
  * @property {THREE.Mesh} [shadow] ombre au sol associée (grandes créatures d'ambiance)
  * @property {number} [bx] position de base en x (petites méduses d'ambiance)
@@ -676,5 +686,5 @@ export function styleCreature(c, base, o) {
 export const MAKERS = {
   murene: makeMurene, crabe: makeCrabe, calamar: makeCalamar, seiche: makeSeiche,
   baudroie: makeBaudroie, requin: makeRequin, homard: makeHomard, globe: makeGlobe, baleine: makeBaleine,
-  meduse: makeMeduse, tortue: makeTortue, raie: makeRaie, hippo: makeHippocampe, manta: makeManta, lampion: makeLampion,
+  meduse: makeMeduse, tortue: makeTortue, raie: makeRaie, hippo: makeHippocampe, lampion: makeLampion,
 };

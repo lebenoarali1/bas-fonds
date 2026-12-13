@@ -3,14 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, settle } from './helpers.mjs';
 
-const GUARDS = ['baudroie', 'requin', 'homard', 'globe', 'baleine'];
+const GUARDS = ['baudroie', 'requin', 'homard', 'globe', 'baleine', 'tortue', 'raie', 'hippo', 'lampion'];
 
 test('attaque des gardes : atelier et démonstration en jeu', { timeout: 900000 }, async (t) => {
   const { browser, page, errors } = await launch();
   const ev = (code) => page.evaluate(code);
   const step = (name, fn) => t.test(name, fn);
   try {
-    await step('seuls les gardes mangeurs ont une animation d\'attaque', async () => {
+    await step('toute espèce qui peut attaquer a une animation d\'attaque, et elles seules', async () => {
       const r = await ev('Object.values(__sea.SPECIES).filter((s) => s.anims.some((a) => a.id === "attack")).map((s) => s.key).sort()');
       assert.deepEqual(r, [...GUARDS].sort());
     });

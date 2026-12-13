@@ -32,7 +32,7 @@ export const TRAITS = {
 /** Une couleur valide : # puis six chiffres hexadécimaux. */
 export const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
-/** Rôles dont l'espèce peut être cochée ou décochée « Ennemi » : gardes, sonar et PNJ neutres. Les héros et la faune d'ambiance (raies manta) n'ont pas la case. */
+/** Rôles dont l'espèce peut être cochée ou décochée « Ennemi » : gardes, sonar et PNJ neutres. Les héros n'ont pas la case. */
 export const ENEMY_ROLES = ['guard', 'sonar', 'neutral'];
 
 /**

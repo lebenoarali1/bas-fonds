@@ -32,7 +32,7 @@ const LEVELS = [
   { id: 'bagne', name: 'Mission 1 : le Bagne de la Vase', desc: 'Quatre évadés, un bagne de l\'Empire de la Spirale. Seiche est libre au départ : elle libère Murène, puis Crabe et Calamar. Cour aux lanternes, grande herse, sortie à quatre. Environ 28 minutes.' },
   { id: 'gen', name: 'Carte générée', desc: 'Une carte tirée d\'une graine : la même graine redonne toujours la même carte. Taille, densité et ennemis réglables.' },
 ];
-const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre', ambient: 'faune d\'ambiance' };
+const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre' };
 const QUAL_SHORT = ['Le plus léger', 'Textures de base', 'Relief, décor complet', 'Ombres, bloom, formes lissées', 'Lanternes, relief fin', 'Tout au maximum'];
 
 /**
@@ -310,7 +310,7 @@ export function createUI(api) {
   /* ---------- atelier des personnages */
   const sAt = screen('atelier', 'atelier');
   /** @type {[string, string[]][]} */
-  const AT_GROUPS = [['Héros', ['hero']], ['PNJ, gardes et faune', ['guard', 'sonar', 'neutral', 'ambient']]];
+  const AT_GROUPS = [['Héros', ['hero']], ['PNJ, gardes et faune', ['guard', 'sonar', 'neutral']]];
   let atInfo = null;
   /** Reconstruit le panneau de l'atelier : espèces, animations, qualité, rotation. */
   function renderAtelier() {
@@ -374,7 +374,7 @@ export function createUI(api) {
     /** Explication de la case Ennemi, selon l'espèce et son état actuel. */
     const enemyNote = el('div', 'atstat'); enemyNote.id = 'atEnemyNote';
     const renderEnemyNote = () => {
-      if (!tv.list.includes('enemy')) { enemyNote.textContent = sp.role === 'ambient' ? 'Faune d\'ambiance : décor, jamais ennemie' : ''; return; }
+      if (!tv.list.includes('enemy')) { enemyNote.textContent = ''; return; }
       const on = (/** @type {HTMLInputElement|null} */ (form.querySelector('#atEnemy')) || { checked: false }).checked;
       enemyNote.textContent = on ? (sp.role === 'neutral' ? 'Ennemi : sur son parcours, détecte les héros et les attaque' : 'Ennemi : détecte les héros et les attaque') : 'Pas ennemi : ignore les héros, ni détection ni attaque';
     };

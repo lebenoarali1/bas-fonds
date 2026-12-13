@@ -49,8 +49,8 @@ import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
-import { SPECIES, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
-import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeManta, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
+import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
+import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
 import { createDialog, SPEAKERS } from './dialog.js';
 import { sceneKind, cardText, cinemaStart, cinemaStep, createQueue, busy as cinemaBusy } from './cinema.js';
@@ -82,9 +82,9 @@ const QUAL = [
   { name: 'Bas', desc: 'sans textures, sans reflets de surface, décor réduit', pr: () => 1, lod: 0, post: 0, shadow: 0, tex: 0, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.35, snow: 150, plank: 40, fish: 0.4, caus: 0, terr: 0, lights: 0, extra: 0 },
   { name: 'Moyen', desc: 'textures de base, reflets de surface', pr: () => Math.min(dpr, 1.5), lod: 0, post: 0, shadow: 0, tex: 1, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.65, snow: 450, plank: 110, fish: 0.7, caus: 1, terr: 0, lights: 0, extra: 0 },
   { name: 'Haut', desc: 'textures avec relief, décor complet, résolution native', pr: () => Math.min(dpr, 2.5), lod: 0, post: 0, shadow: 0, tex: 2, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.9, snow: 800, plank: 200, fish: 1, caus: 1, terr: 0, lights: 0, extra: 0 },
-  { name: 'Très haut', desc: 'ombres portées 2048, bloom, anticrénelage 4x, suréchantillonnage, formes lissées, sable en relief, herbiers, raie manta', pr: () => Math.max(Math.min(dpr, 3), 1.5), lod: 1, post: 1, bloom: 0.3, shadow: 2048, tex: 2, fog: 0.0125, sunI: 2.0, hemiI: 1.0, inst: 1.1, snow: 1500, plank: 320, fish: 1.3, caus: 1, terr: 1, lights: 0, extra: 1 },
+  { name: 'Très haut', desc: 'ombres portées 2048, bloom, anticrénelage 4x, suréchantillonnage, formes lissées, sable en relief, herbiers, une raie d\'ambiance', pr: () => Math.max(Math.min(dpr, 3), 1.5), lod: 1, post: 1, bloom: 0.3, shadow: 2048, tex: 2, fog: 0.0125, sunI: 2.0, hemiI: 1.0, inst: 1.1, snow: 1500, plank: 320, fish: 1.3, caus: 1, terr: 1, lights: 0, extra: 1 },
   { name: 'Ultra', desc: 'textures à deux échelles, ombres 4096, lumières des lanternes, résolution doublée, méduses, relief fin', pr: () => Math.max(Math.min(dpr, 2.5), 2), lod: 1, post: 1, bloom: 0.38, shadow: 4096, tex: 3, fog: 0.011, sunI: 2.2, hemiI: 0.9, inst: 1.4, snow: 2200, plank: 480, fish: 1.7, caus: 1, terr: 2, lights: 1, extra: 2 },
-  { name: 'Cinéma', desc: 'tout Ultra plus occlusion ambiante, profondeur de champ, grain et aberration, géométrie au maximum, 2 mantas', pr: () => 2, lod: 2, post: 2, bloom: 0.45, shadow: 4096, tex: 3, fog: 0.0095, sunI: 2.3, hemiI: 0.85, inst: 1.7, snow: 3000, plank: 600, fish: 2, caus: 1, terr: 2, lights: 1, extra: 3 },
+  { name: 'Cinéma', desc: 'tout Ultra plus occlusion ambiante, profondeur de champ, grain et aberration, géométrie au maximum, 2 raies d\'ambiance', pr: () => 2, lod: 2, post: 2, bloom: 0.45, shadow: 4096, tex: 3, fog: 0.0095, sunI: 2.3, hemiI: 0.85, inst: 1.7, snow: 3000, plank: 600, fish: 2, caus: 1, terr: 2, lights: 1, extra: 3 },
 ];
 let NQ = QUAL.length, qi = coarse ? 1 : 3, curPR = 1, curLod = -1, curTerr = -1, curShadow = -1;
 
@@ -1044,15 +1044,16 @@ function spawnNPCs(L) {
 }
 
 // faune d'ambiance des niveaux élevés
-const mantas = [0, 1].map((i) => { const c = makeManta(); c.minExtra = i ? 3 : 1; c.g.visible = false; scene.add(c.g); c.shadow = bigShadow(SPECIES.manta.size); c.shadow.visible = false; return c; });
+/** Raies d'ambiance : instances du modèle de la raie, agrandies, sans garde ni zone. L'indicateur `ambient` les distingue des PNJ : elles ne sont jamais ennemies. */
+const raiesAmbiance = [0, 1].map((i) => { const c = makeRaie(); c.ambient = true; c.g.scale.setScalar(RAIE_AMBIANCE_SCALE); c.minExtra = i ? 3 : 1; c.g.visible = false; scene.add(c.g); c.shadow = bigShadow(SPECIES.raie.size * RAIE_AMBIANCE_SCALE); c.shadow.visible = false; return c; });
 const minis = Array.from({ length: 18 }, (_, i) => {
   const c = makeMeduse(i % 2 ? 0xffa6e8 : 0x8be0ff, i % 2 ? 0xc03a9a : 0x2aa0d8);
   Object.assign(c, { minExtra: i < 8 ? 2 : 3, bx: rr(-100, 100), bz: rr(-100, 100), by: rr(3.5, 9), ph: R() * 6 });
   c.g.scale.setScalar(rr(0.28, 0.5)); c.g.visible = false; scene.add(c.g); return c;
 });
 track.on = false;
-/** Orbite des raies manta : centre, rayon de la première et écart avec la seconde. Autour du monde dans un récif, dans la plus grande salle dans une grotte. */
-const MANTA_ORBIT = { cx: 0, cz: 0, r: 62, dr: 26 };
+/** Orbite des raies d'ambiance : centre, rayon de la première et écart avec la seconde. Autour du monde dans un récif, dans la plus grande salle dans une grotte. */
+const RAIE_ORBIT = { cx: 0, cz: 0, r: 62, dr: 26 };
 /**
  * Range la faune d'ambiance et les rayons de lumière du niveau : dans les salles d'une grotte (bancs de poissons, méduses, raies, puits de lumière), sinon à leur place d'origine.
  * Le hasard n'est pas utilisé ici (positions calculées), pour ne pas décaler la suite du décor.
@@ -1075,7 +1076,7 @@ function placeAmbient(L) {
     if (cave && i < M.length) { const g = mouthGeom(M[i]); u.on = true; m.position.x = g.x - g.dx * 14; m.position.z = g.z - g.dz * 14; }
     else if (cave) { const r = rs[j % rs.length]; u.on = j < Math.min(6, rs.length); m.position.x = r[0] + Math.cos(j * gold) * mn(r) * 0.3; m.position.z = r[1] + Math.sin(j * gold) * mn(r) * 0.3; } else { u.on = true; m.position.x = u.p0[0]; m.position.z = u.p0[1]; }
   });
-  if (cave) { const b = all.reduce((a, r) => (mn(r) > mn(a) ? r : a), all[0]); Object.assign(MANTA_ORBIT, { cx: b[0], cz: b[1], r: mn(b) * 0.3, dr: mn(b) * 0.12 }); } else Object.assign(MANTA_ORBIT, { cx: 0, cz: 0, r: 62, dr: 26 });
+  if (cave) { const b = all.reduce((a, r) => (mn(r) > mn(a) ? r : a), all[0]); Object.assign(RAIE_ORBIT, { cx: b[0], cz: b[1], r: mn(b) * 0.3, dr: mn(b) * 0.12 }); } else Object.assign(RAIE_ORBIT, { cx: 0, cz: 0, r: 62, dr: 26 });
 }
 
 /**
@@ -1085,7 +1086,7 @@ function placeAmbient(L) {
  */
 function castTree(g, cast) { g.traverse((o) => { const m = /** @type {THREE.Mesh} */ (o); if (m.isMesh) { m.castShadow = cast && /** @type {THREE.Material} */ (m.material).blending !== THREE.AdditiveBlending; m.receiveShadow = true; } }); }
 HEROES.forEach((h) => castTree(h.g, true));
-mantas.forEach((m) => castTree(m.g, true));
+raiesAmbiance.forEach((m) => castTree(m.g, true));
 
 /* ------------------------------------------------------------ caractéristiques personnalisées (atelier) */
 /** Réglages enregistrés par le joueur : couleur, vitesse, taille, vision, altitude maximale, par espèce (chars.js). */
@@ -1120,13 +1121,13 @@ function applyHero(h) {
   h.mkM.color.set(h.css); h.drop.material.color.set(h.css);
 }
 /**
- * Applique tous les réglages enregistrés aux créatures déjà dans la scène (héros et raies manta), puis rafraîchit les portraits et la barre des héros.
+ * Applique tous les réglages enregistrés aux créatures déjà dans la scène (héros et raies d'ambiance), puis rafraîchit les portraits et la barre des héros.
  * Les gardes, sonars et PNJ les lisent à leur création : ils changent au prochain chargement du niveau.
  * @param {boolean} [portraits] vrai pour refaire les portraits (faux au démarrage, où ils sont faits ensuite)
  */
 function applyChars(portraits = true) {
   HEROES.forEach(applyHero);
-  mantas.forEach((m) => styleCreature(m, SPECIES.manta.base, CHARS.manta));
+  raiesAmbiance.forEach((m) => styleCreature(m, SPECIES.raie.base, CHARS.raie));
   select(selected);
   if (portraits) capturePortraits();
 }
@@ -1928,7 +1929,7 @@ function setQ(i) {
   blobMat.opacity = q.shadow ? 0.4 : 1; bigShadowMat.opacity = q.shadow ? 0.32 : 0.55;
   sun.intensity = q.sunI * MOOD.sun; hemi.intensity = q.hemiI * MOOD.hemi;
   lureLights.forEach((l) => { l.visible = !!q.lights; }); chestLight.visible = !!q.lights;
-  mantas.forEach((m) => { m.g.visible = q.extra >= m.minExtra; m.shadow.visible = m.g.visible; }); minis.forEach((m) => { m.g.visible = q.extra >= m.minExtra; });
+  raiesAmbiance.forEach((m) => { m.g.visible = q.extra >= m.minExtra; m.shadow.visible = m.g.visible; }); minis.forEach((m) => { m.g.visible = q.extra >= m.minExtra; });
   NPCS.forEach((n) => { const on = qi >= n.minQ; n.g.visible = on; if (n.shadow) n.shadow.visible = on; });
   if (bloomPass) { bloomPass.enabled = !!q.post; bloomPass.strength = q.bloom || 0; }
   if (gtaoPass) gtaoPass.enabled = q.post > 1; if (bokehPass) bokehPass.enabled = q.post > 1;
@@ -2016,6 +2017,12 @@ function resetCinema() {
   document.body.classList.remove('cine'); const c = $('#card'); if (c) c.classList.remove('on');
 }
 /**
+ * Remet en état sain les scènes et les dialogues après une exception : scène terminée, file vidée, boîte de réplique fermée, caméra libre.
+ */
+function healCinema() {
+  resetCinema(); dialog.clear(); dlgCur = null; const d = dlgEl || $('#dlg'); if (d) d.classList.remove('on');
+}
+/**
  * Passe la scène figée en cours (touche de saut, clic sur la carte).
  * @returns {boolean} vrai s'il y avait une scène à passer
  */
@@ -2034,6 +2041,7 @@ function cinemaTick(rdt) {
     if (CIN.cur.kind === 'card') { card.querySelector('p').textContent = cardText(s); card.classList.add('on'); } else dialog.push(s.lines);
   }
   if (CIN.cur) {
+    fault('scene');
     const r = cinemaStep(CIN.cur, rdt, CIN.skip); CIN.skip = false;
     if (r.cam) { camS.tx = r.cam.x; camS.tz = r.cam.z; }
     if (r.done) {
@@ -2873,12 +2881,20 @@ let eat = null;
 function startEat(kind, level) {
   const h = HEROES[selected];
   if (eat || !h || !h.active || !ENEMY_DEF[kind]) return false;
-  const size = SPECIES[kind].size, dist = stageDistance(size);
-  const probe = buildCreature(ENEMY_DEF[kind].make), off = probe.mouth ? probe.mouth.position.z * probe.g.scale.x * ((CHARS[kind] || {}).size || 1) : 1; dropCreature(probe);
+  const size = SPECIES[kind].size, dist = stageDistance(size), mo = mouthOffset(kind), off = mo.fwd;
+  if (!mo.ok) { dbg.note('startEat : ' + kind + ' n\'a pas de gueule, démonstration refusée'); return false; }
   const hy = h.yaw, e = spawnGuard(kind, level, h.pos.x + Math.sin(hy) * (dist + off), h.pos.y + Math.cos(hy) * (dist + off), hy + Math.PI, { amp: 0 });
   e.demo = true; h.target = null;
   eat = { e, h, t: 0, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
   return true;
+}
+/**
+ * Remet en état sain l'attaque de démonstration fautive : héros rendu à sa taille, garde retiré.
+ */
+function healEat() {
+  if (!eat) return;
+  const { e, h } = eat; h.g.scale.setScalar(eat.scale0); h.g.visible = h.active; h.shadow.visible = h.active;
+  try { removeEnemy(e); } catch (err) { /* le garde a déjà disparu */ } eat = null;
 }
 /**
  * Fait avancer l'attaque de démonstration : place le héros-proie d'après la gueule du garde, et la termine au bout de ATTACK_PERIOD.
@@ -2931,20 +2947,58 @@ function stepFow() {
   if (fowOn) { seers.forEach((s, i) => { uFow[i * 4] = s.x; uFow[i * 4 + 1] = s.z; uFow[i * 4 + 2] = 1; }); uFow[16] = 1; uFow[17] = FOW_R; uFow[18] = FOW_DARK; }
 }
 
+/* ------------------------------------------------------------ garde des étapes de simulation (TEC15) */
+/** Étapes de la boucle déjà consignées en erreur : une seule consignation par étape, pour ne pas inonder la console à chaque image. */
+const FAULTS = new Set();
+/** Fautes à déclencher à la prochaine étape concernée : réservé au panneau Debug et aux tests, jamais armé en partie. */
+const INJECT = { attack: false, scene: false };
+/**
+ * Arme une faute pour la prochaine attaque ou la prochaine scène (panneau Debug, tests de robustesse).
+ * @param {'attack'|'scene'} kind étape visée
+ * @returns {boolean} faux si le nom est inconnu
+ */
+function injectFault(kind) { if (!(kind in INJECT)) return false; INJECT[kind] = true; return true; }
+/**
+ * Lève la faute armée pour cette étape, si elle l'est (une seule fois). L'erreur porte `injected` pour que la garde ne la relance pas vers la page.
+ * @param {'attack'|'scene'} kind étape
+ */
+function fault(kind) { if (INJECT[kind]) { INJECT[kind] = false; throw Object.assign(new Error('faute injectée : ' + kind), { injected: true }); } }
+/**
+ * Exécute une étape de simulation sans qu'une exception ne saute le reste de l'image (rendu compris).
+ * En cas d'erreur : consignée une seule fois par étape (console et panneau Debug), l'élément fautif est remis en état sain par `heal`,
+ * et l'erreur est relancée hors de l'image (setTimeout) pour que les tests qui surveillent les erreurs de page la voient : seule une faute injectée est tolérée.
+ * @param {string} name nom de l'étape
+ * @param {() => void} fn étape à exécuter
+ * @param {(err:any) => void} [heal] remise en état de l'élément fautif
+ */
+function guarded(name, fn, heal) {
+  try { fn(); } catch (err) {
+    const first = !FAULTS.has(name);
+    if (first) { FAULTS.add(name); console.error('[étape ' + name + ']', err); try { dbg.note(name + ' : ' + (err && err.message ? err.message : err)); } catch (e) { /* le panneau n'existe pas encore */ } }
+    try { if (heal) heal(err); } catch (e2) { console.error('[remise en état ' + name + ']', e2); }
+    if (first && !(err && err.injected)) setTimeout(() => { throw err; });
+  }
+}
+
 /* ------------------------------------------------------------ mode attaque */
 /**
  * Attaques en cours : un garde qui a repéré un héros fonce sur lui (approche, en montant ou descendant à sa hauteur), le mord, puis le héros reste ventre en l'air.
  * @type {{e:any,h:any,t:number,ang:number,from:{x:number,z:number},to:{x:number,z:number},ty:number,stage:THREE.Vector3,scale0:number,sfx:boolean}[]}
  */
 const ATTACKS = [];
+/** Mesures de gueule déjà prises, par espèce et par taille réglée dans l'atelier : un modèle neuf n'est construit qu'une fois. */
+const MOUTHS = new Map();
 /**
- * Position de la gueule d'un garde par rapport à son centre au repos, mesurée sur un modèle neuf de l'espèce.
+ * Position de la gueule d'un garde par rapport à son centre au repos, mesurée sur un modèle neuf de l'espèce (repère de gueule dans le monde, taille de l'atelier comprise).
+ * Une espèce sans repère `mouth` ne peut pas attaquer : `ok` est faux et `fwd`, `up` gardent un repli qui ne sert qu'à ne pas planter l'appelant.
  * @param {string} kind espèce du garde
- * @returns {{fwd:number,up:number}} distance vers l'avant et hauteur au dessus du centre, en mètres
+ * @returns {{ok:boolean,fwd:number,up:number}} ok si l'espèce a une gueule, distance vers l'avant et hauteur au dessus du centre, en mètres
  */
 function mouthOffset(kind) {
-  const probe = buildCreature(ENEMY_DEF[kind].make), k = probe.g.scale.x * ((CHARS[kind] || {}).size || 1), off = probe.mouth ? { fwd: probe.mouth.position.z * k, up: probe.mouth.position.y * k } : { fwd: 1, up: 0 }; dropCreature(probe);
-  return off;
+  const sz = (CHARS[kind] || {}).size || 1, key = kind + '@' + sz, hit = MOUTHS.get(key); if (hit) return hit;
+  const probe = buildCreature(ENEMY_DEF[kind].make); let off = { ok: false, fwd: 1, up: 0 };
+  if (probe.mouth) { probe.g.scale.multiplyScalar(sz); probe.g.updateMatrixWorld(true); probe.mouth.getWorldPosition(tmpV); off = { ok: true, fwd: tmpV.z, up: tmpV.y }; }
+  dropCreature(probe); MOUTHS.set(key, off); return off;
 }
 /**
  * Lance l'attaque d'un garde sur un héros libre, si le mode attaque n'est pas désactivé (en mode capture l'appelant n'y vient que pour un garde en alerte à CAPTURE.reach mètres au plus, voir `canCapture`) : le garde s'approche en rejoignant la hauteur du héros (il descend ou monte, le héros ne bouge pas en hauteur), le héros se tourne vers lui, est mordu puis reste ventre en l'air.
@@ -2955,7 +3009,9 @@ function mouthOffset(kind) {
  */
 function startAttack(e, h) {
   if (game.attack === 'off' || e.atk || e.demo || e.sky || e.kind === 'meduse' || !isFree(h) || game.state !== 'play') return false;
-  const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), mouth = mouthOffset(e.kind), dist = stageDistance(SPECIES[e.kind].size) + mouth.fwd;
+  const mouth = mouthOffset(e.kind);
+  if (!mouth.ok || !e.c.mouth) { dbg.note('startAttack : ' + e.kind + ' n\'a pas de gueule, attaque refusée'); return false; }
+  const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), dist = stageDistance(SPECIES[e.kind].size) + mouth.fwd;
   const to = { x: h.pos.x + Math.sin(ang) * dist, z: h.pos.y + Math.cos(ang) * dist }, ty = biteHeight(h.g.position.y, mouth.up, guardY(false, H(to.x, to.z), 0, e.d.hover));
   const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to, ty, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
   ATTACKS.push(a); e.atk = h.atk = a;
@@ -2965,6 +3021,17 @@ function startAttack(e, h) {
   ui.log(game.attack === 'mort' ? h.name + ' est attaqué par ' + e.d.label : h.name + ' est capturé', 'alert');
   if (game.attack !== 'mort') emitEvent('capture');
   return true;
+}
+/**
+ * Remet en état sain une attaque dont une étape a levé une exception : attaque retirée, garde de nouveau libre de patrouiller, héros ni capturé ni mort (libre, ou blessé s'il reste quelqu'un pour le relever).
+ * @param {any} a attaque fautive
+ */
+function healAttack(a) {
+  const i = ATTACKS.indexOf(a); if (i >= 0) ATTACKS.splice(i, 1);
+  const { e, h } = a; if (e) { e.atk = null; e.dy = 0; e.mv = 0; }
+  if (!h) return;
+  h.atk = null; h.shadow.visible = true; h.drop.visible = false; h.g.scale.setScalar(a.scale0); h.dead = false;
+  if (h.state === 'captured') finishCapture(h);
 }
 /**
  * Termine une attaque : le garde reprend sa patrouille, le héros reste mort sur place.
@@ -3000,7 +3067,8 @@ function returnToStart(h) {
  * @param {number} dt temps de jeu écoulé, en secondes
  */
 function stepAttacks(dt) {
-  ATTACKS.slice().forEach((a) => {
+  ATTACKS.slice().forEach((a) => guarded('stepAttacks', () => {
+    fault('attack');
     const { e, h } = a; a.t += dt; h.target = null;
     if (!ENEMIES.includes(e)) { endAttack(a); return; }
     e.alert = Math.max(e.alert, 1.4); e.heading = a.ang + Math.PI; e.scan = 0;
@@ -3018,7 +3086,7 @@ function stepAttacks(dt) {
     placeVictim(h.g, a.stage, tmpV, Math.min(p, 1), T, h.yaw, a.scale0);
     h.shadow.visible = true; h.drop.visible = false;
     if (p >= 1) endAttack(a);
-  });
+  }, () => healAttack(a)));
   if (game.state === 'play' && !game.ended) {
     const r = defeatStep(game.defT || 0, HEROES, alarmT > 0, ATTACKS.length > 0 || AMBUSHES.length > 0, dt);
     game.defT = r.t; if (r.defeat) defeat();
@@ -3088,7 +3156,7 @@ function stepAmbush(dt) {
     NPCS.forEach((n) => { if (n.g.visible && !n.eaten && !n.amb) preys.push({ x: n.x, z: n.z, npc: n }); });
     const i = ambushTarget(z, preys); if (i >= 0) startAmbush(z, preys[i]);
   });
-  AMBUSHES.slice().forEach((a) => {
+  AMBUSHES.slice().forEach((a) => guarded('stepAmbush', () => {
     a.t += dt; const ph = ambushPhase(a.t), c = a.c, v = a.hero || a.npc;
     c.g.visible = ph.up > 0.02; c.g.position.y = H(a.spot.x, a.spot.z) - (1 - ph.up) * 6.5;
     c.update(T, 0.35 + ph.up * 0.5, false, attackPose(ph.p));
@@ -3103,7 +3171,18 @@ function stepAmbush(dt) {
       AMBUSHES.splice(AMBUSHES.indexOf(a), 1); scene.remove(c.g); dropCreature(c); a.z.busy = false; a.z.cool = AMBUSH.rest;
       if (a.hero) { a.hero.atk = null; if (a.hero.state === 'captured') finishCapture(a.hero); } else { a.npc.eaten = true; a.npc.amb = null; a.npc.g.scale.setScalar(a.scale0); }
     }
-  });
+  }, () => healAmbush(a)));
+}
+/**
+ * Remet en état sain une embuscade fautive : plante-poisson retirée, zone au repos, proie libérée (un héros capturé est blessé ou renvoyé au départ, un PNJ garde sa taille).
+ * @param {any} a embuscade fautive
+ */
+function healAmbush(a) {
+  const i = AMBUSHES.indexOf(a); if (i >= 0) AMBUSHES.splice(i, 1);
+  try { scene.remove(a.c.g); dropCreature(a.c); } catch (e) { /* déjà retirée */ }
+  a.z.busy = false; a.z.cool = AMBUSH.rest;
+  if (a.hero) { const h = a.hero; h.atk = null; h.g.scale.setScalar(a.scale0); h.dead = false; h.shadow.visible = true; if (h.state === 'captured') finishCapture(h); }
+  if (a.npc) { a.npc.amb = null; a.npc.g.scale.setScalar(a.scale0); }
 }
 /**
  * Termine la mission par une défaite : plus aucun héros de l'équipe n'est libre (blessés, capturés ou morts).
@@ -3352,7 +3431,7 @@ const tmpV = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
-  const raw = dt, rdt = Math.min(dt, 0.05); cinemaTick(rdt); dt = cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
+  const raw = dt, rdt = Math.min(dt, 0.05); guarded('cinemaTick', () => cinemaTick(rdt), healCinema); dt = cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
   hazMats.ring.opacity = 0.34 + 0.14 * Math.sin(RT * 1.8); hazMats.fill.opacity = 0.4 + 0.05 * Math.sin(RT * 1.2);
   const live = isLive(); if (live) game.time += dt;
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }
@@ -3364,7 +3443,7 @@ function frame(now) {
     dbg.update(); return;
   }
 
-  stepFow(); stepDialog(rdt);
+  stepFow(); guarded('stepDialog', () => stepDialog(rdt), healCinema);
   HEROES.forEach((h, i) => {
     if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } h.rescueS.visible = false; return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
@@ -3430,7 +3509,7 @@ function frame(now) {
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
     if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + (h.fish ? 1 : clamp(h.lvT / HOVER_T, 0, 1)).toFixed(3) + ')';
   });
-  if (live) { updateTriggers(dt); stepProps(dt); stepReinforce(dt); stepSkills(dt); stepOrders(); }
+  if (live) { guarded('updateTriggers', () => updateTriggers(dt)); guarded('stepProps', () => stepProps(dt)); guarded('stepReinforce', () => stepReinforce(dt)); guarded('stepSkills', () => stepSkills(dt)); guarded('stepOrders', () => stepOrders()); }
   if (orderCount(ORD)) refreshOrderMarkers();
   if (live && !game.ended && !LV.triggers.some((t) => t.t === 'win' && t.all)) { const w = HEROES.find((h) => isFree(h) && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
   const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && isFree(sh); selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
@@ -3511,7 +3590,7 @@ function frame(now) {
     if (st !== e.fs) { e.fs = st; const col = st === 1 ? [1, 0.1, 0.08] : st === 2 ? [1, 0.88, 0.12] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
   });
   if (retired.length) retired.splice(0).forEach(removeEnemy);
-  stepEat(dt); stepAttacks(dt); stepAmbush(dt); stepRescue(dt);
+  guarded('stepEat', () => stepEat(dt), healEat); guarded('stepAttacks', () => stepAttacks(dt)); guarded('stepAmbush', () => stepAmbush(dt)); guarded('stepRescue', () => stepRescue(dt), () => HEROES.forEach((w) => { w.rescueT = 0; }));
   NPCS.forEach((n) => {
     n.g.visible = qi >= n.minQ && !n.eaten && (game.state !== 'edit' || editView.npcs) && (game.state === 'edit' || !n.hid || firedEv.has(n.hid)); if (n.shadow) n.shadow.visible = n.g.visible && !n.amb;
     if (!n.g.visible) { n.fan.m.visible = false; return; }
@@ -3537,10 +3616,10 @@ function frame(now) {
   if (game.state === 'edit') editor.update(rdt, RT);
   if (toastT > 0) { toastT -= rdt; if (toastT <= 0) $('#toast').classList.remove('on'); }
 
-  mantas.forEach((m, i) => {
+  raiesAmbiance.forEach((m, i) => {
     if (!m.g.visible) return;
-    const w = i ? -1 : 1, r = MANTA_ORBIT.r + i * MANTA_ORBIT.dr, a = w * T * 0.07 * (62 / r) + i * 3;
-    m.g.position.set(MANTA_ORBIT.cx + Math.cos(a) * r, 11 + i * 2.5 + Math.sin(T * 0.3 + i) * 0.8, MANTA_ORBIT.cz + Math.sin(a) * r); m.g.rotation.y = w > 0 ? -a : Math.PI - a; m.g.rotation.z = w * 0.12; m.update(T);
+    const w = i ? -1 : 1, r = RAIE_ORBIT.r + i * RAIE_ORBIT.dr, a = w * T * 0.07 * (62 / r) + i * 3;
+    m.g.position.set(RAIE_ORBIT.cx + Math.cos(a) * r, 11 + i * 2.5 + Math.sin(T * 0.3 + i) * 0.8, RAIE_ORBIT.cz + Math.sin(a) * r); m.g.rotation.y = w > 0 ? -a : Math.PI - a; m.g.rotation.z = w * 0.12; m.update(T);
     placeShadow(m.shadow, m.g.position.x, H(m.g.position.x, m.g.position.z), m.g.position.z, m.g.rotation.y, m.g.position.y);
   });
   minis.forEach((m) => { if (!m.g.visible) return; m.g.position.set(m.bx + Math.sin(T * 0.2 + m.ph) * 2.2, m.by + Math.sin(T * 0.5 + m.ph * 2) * 0.9, m.bz + Math.cos(T * 0.17 + m.ph) * 2.2); m.update(T + m.ph); });
@@ -3563,7 +3642,7 @@ function frame(now) {
   renderer.shadowMap.needsUpdate = q.shadow > 0;
   const outlined = game.hl && hl && game.state !== 'menu';
   if (outlined) {
-    hl.setTargets(ENEMIES.filter((e) => e.g.visible).map((e) => e.g), [...NPCS.filter((n) => n.g.visible).map((n) => n.g), ...mantas.filter((m) => m.g.visible).map((m) => m.g)]);
+    hl.setTargets(ENEMIES.filter((e) => e.g.visible).map((e) => e.g), [...NPCS.filter((n) => n.g.visible).map((n) => n.g), ...raiesAmbiance.filter((m) => m.g.visible).map((m) => m.g)]);
   } else if (hl) hl.release();
   if (q.post && composer) {
     if (bokehPass && q.post > 1) { bokehPass.uniforms.focus.value = camS.dist; bokehPass.uniforms.aperture.value = 0.00042 * 54 / camS.dist; }
@@ -3579,7 +3658,7 @@ function frame(now) {
 }
 const dbg = createDebug({
   game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles, audio, opts, setOpt: setDebugOpt,
-  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, sight, emitNoise, spawnGuard, removeSpawned, startEat, applyDifficulty, setDifficulty, setAllZones,
+  T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, sight, emitNoise, spawnGuard, removeSpawned, startEat, injectFault, applyDifficulty, setDifficulty, setAllZones,
   selected: () => selected, qi: () => qi, toast, report: showReport, restart: () => startMission(), start: () => startMission(),
   info: () => { const n = Math.min(60, fpsBuf.length), ms = n ? fpsBuf.slice(-n).reduce((a, b) => a + b, 0) / n * 1000 : 0; return { fps: fpsShow, ms, calls: lastInfo.calls, triangles: lastInfo.triangles, w: W, h: Hh, pr: curPR, gpu: gpuName() }; },
 });
@@ -3593,13 +3672,16 @@ requestAnimationFrame(frame);
   screenOf(o) { v3.set(o.g.position.x, o.g.position.y + 0.9, o.g.position.z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, sight, emitNoise, spawnGuard, removeSpawned, applyDifficulty,
   startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
+  injectFault, get faults() { return [...FAULTS]; }, healAttack,
   startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, get selected() { return selected; }, get props() { return PROPS; }, get npcs() { return NPCS; }, useSkill, castSkill, cancelAim, get aim() { return aim; }, get cinema() { return CIN; }, cinemaSkip, cinemaOn, get endAfter() { return endAfter; }, get ink() { return INK; }, get skillFxCount() { return skillFx.length; }, get decoys() { return DECOYS; }, get obstacles() { return obstacles; }, get reinf() { return REINF; }, get visionFx() { return visionFx; }, detected, get calmT() { return calmT; }, useProp, unlockHero, get dialog() { return dialog; }, emitEvent, get firedEv() { return firedEv; }, playScene, get trigState() { return trigState; }, get alarmT() { return alarmT; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
   get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   get ambushes() { return AMBUSHES; },
   get ORD() { return ORD; }, queueOrder, launchOrders, clearOrders, get lastLaunch() { return lastLaunch; }, get orderMarkers() { return ordMk.map((l) => l.filter((s) => s.visible).map((s) => s.userData.key)); },
   get objView() { return objParts.map((o) => ({ cat: o.userData.cat, vis: o.visible, n: /** @type {any} */ (o).count || 0 })); }, get editView() { return editView; },
-  setDifficulty, saveGame, loadGame, takeSnapshot, atelier, viewer, toggleHighlight, get hl() { return hl; }, mantas, blobs, SPECIES,
+  setDifficulty, saveGame, loadGame, takeSnapshot, atelier, viewer, toggleHighlight, get hl() { return hl; }, raiesAmbiance, blobs, SPECIES,
+  /** Joue toutes les poses de repos, d'alerte et d'attaque d'une espèce sur un modèle neuf : une exception se voit dans la page (test de l'atelier, ANI04). */
+  exerciseSpecies(key) { const c = buildCreature({ ...MAKERS }[key]); try { for (const a of [undefined, attackPose(0), attackPose(0.5), attackPose(1)]) for (const [mv, flag] of [[0, false], [1, false], [0.5, true]]) c.update(1.3, mv, flag, a); return { mouth: !!c.mouth }; } finally { dropCreature(c); } },
   measureSpecies(key) { const make = { ...MAKERS }[key]; const c = buildCreature(make); c.update(0.7, 1, false); c.g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(c.g), v = b.getSize(new THREE.Vector3()); dropCreature(c); return Math.max(v.x, v.y, v.z); },
   get state() { return game.state; }, get speedIdx() { return speedIdx; }, get T() { return T; }, get qi() { return qi; }, get fps() { return fpsShow; }, get info() { return lastInfo; },
 };

@@ -47,6 +47,18 @@ test('atelier des personnages et tailles du catalogue', { timeout: 900000 }, asy
       }
     });
 
+    await step('toutes les animations de toutes les espèces se jouent, et toute espèce qui attaque a une gueule', async () => {
+      await page.click('.mb:has-text("Atelier des personnages")'); await page.waitForFunction('__sea.state === "atelier"');
+      const keys = await ev('Object.keys(__sea.SPECIES)');
+      for (const k of keys) {
+        const r = await ev(`__sea.exerciseSpecies("${k}")`);
+        const can = await ev(`(() => { const s = __sea.SPECIES.${k}; return s.role === 'guard' || s.role === 'neutral'; })()`);
+        if (can) assert.equal(r.mouth, true, k + ' : repère de gueule');
+        await ev(`__sea.atelier.select("${k}")`);
+        for (const id of await ev(`__sea.SPECIES.${k}.anims.map((a) => a.id)`)) { await ev(`__sea.atelier.anim("${id}")`); await settle(page, 0.1); }
+      }
+    });
+
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
