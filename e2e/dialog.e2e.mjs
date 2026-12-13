@@ -34,7 +34,8 @@ test('dialogues : scène en trois répliques, événement unique, ancien message
     return seen;
   };
   try {
-    await step('trois répliques d\'une scène passent l\'une après l\'autre, le jeu ne s\'arrête pas', async () => {
+    await step('trois répliques d\'une scène passent l\'une après l\'autre, le jeu ne s\'arrête pas (option Pause pendant les dialogues coupée, ou scène live)', async () => {
+      await ev('__sea.opts.pauseDialog = false');
       await start({
         triggers: [{ t: 'msg', ev: 'go' }],
         scenes: [{ id: 'S1', lines: [{ who: 'murene', text: 'Premier mot' }, { who: 'crabe', text: 'Deuxième mot' }, { who: 'seiche', text: 'Troisième mot' }] }],

@@ -1823,7 +1823,7 @@ function openEditor(mode) {
   else {
     L = cloneLevel(levelFor(game.sel));
     if (game.sel.level.startsWith('slot:')) slotId = game.sel.level.slice(5);
-    else L.name = game.sel.level === 'gen' ? 'Carte ' + (L.gen ? L.gen.seed : '') : 'Copie de ' + L.name;
+    else L.name = game.sel.level === 'gen' ? 'Carte ' + (L.gen ? L.gen.seed : '') : L.name + ' copie';
     delete L.gen;
   }
   game.fromEditor = false; HEROES.forEach((h) => { h.active = true; });

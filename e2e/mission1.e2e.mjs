@@ -25,15 +25,19 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
   };
   /** Joue une action d'objet jusqu'à son événement. */
   const useUntil = async (k, id, ev1) => {
+    await ev('__sea.setSpeed(3)'); await skipAll();
     assert.equal(await ev(`__sea.useProp(${k}, __sea.props[${await pi(id)}])`), true, id + ' refusé');
     await until(page, `__sea.firedEv.has('${ev1}')`, 120);
   };
   try {
-    await step('menu : la Mission 1 se range parmi les cartes intégrées, valide, équipe de quatre', async () => {
+    await step('menu : la Mission 1 a son écran Missions, absente de Cartes et éditeur, équipe de quatre', async () => {
       await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
-      await page.click('.scr.on .lc:has-text("Mission 1")');
+      assert.equal(await page.locator('.scr.on .lc:has-text("Mission 1")').count(), 0, 'Cartes et éditeur ne liste plus la mission');
+      await page.click('.scr.on .mb:has-text("Retour")');
+      await page.click('.scr.on .mb:has-text("Missions")');
+      assert.match(await ev("document.querySelector('.scr.on .lc.mission').innerText"), /Seiche, Murène, Crabe, Calamar/);
+      await page.click('.scr.on .mb:has-text("Jouer la mission")');
       await until(page, '__sea.level && __sea.level.name === "Bagne de la Vase"', 60);
-      assert.match(await ev("document.querySelector('.scr.on .lvinfo').innerText"), /valide/i);
       assert.equal(await ev('__sea.level.enemies.filter((e) => e.k === "baudroie").length'), 9);
       assert.equal(await ev('__sea.level.enemies.filter((e) => e.k === "globe").length'), 4);
       assert.equal(await ev('__sea.HEROES.filter((h) => h.active).length'), 4, 'équipe de quatre');
@@ -41,7 +45,6 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     });
 
     await step('carte-titre : simulation figée, ordres refusés, flèches sans effet, sauvegarde refusée, durée de 4 s', async () => {
-      await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
       await until(page, '__sea.state === "play" && __sea.cinema.cur && __sea.cinema.cur.id === "P0"', 120);
       assert.equal(await ev("document.querySelector('#card').classList.contains('on')"), true);
       assert.match(await ev("document.querySelector('#card').innerText"), /4112/);
@@ -64,17 +67,16 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
       assert.equal(await ev("document.querySelector('#card').classList.contains('on')"), false);
     });
 
-    await step('caméra guidée P1 : passe par les trois points dans l\'ordre, puis revient sur Seiche', async () => {
+    await step('scène parlée P1 : le monde est figé, la caméra va d\'un locuteur à l\'autre, double appui sur Entrée la passe, puis retour sur Seiche', async () => {
       await until(page, '__sea.cinema.cur && __sea.cinema.cur.id === "P1"', 60);
-      const pts = await ev('__sea.level.scenes.find((s) => s.id === "P1").cam');
-      assert.equal(pts.length, 3);
-      for (let i = 0; i < pts.length; i++) {
-        // saute au début du séjour sur le point i, comme si le temps de scène s'était écoulé
-        await ev(`(() => { const c = __sea.cinema.cur; c.t = ${i} * (1.2 + c.hold) + 1.6; })()`);
-        await until(page, `(() => { const c = __sea.cinema.cur; return c && c.i === ${i} && Math.hypot(__sea.camS.tx - ${pts[i][0]}, __sea.camS.tz - ${pts[i][1]}) < 1.5; })()`, 60);
-      }
+      assert.equal(await ev('__sea.cinema.cur.kind'), 'talk');
+      const T0 = await ev('__sea.T'), c0 = await ev('({ x: __sea.camS.tx, z: __sea.camS.tz })');
+      await ev('__sea.advance(4, 0.1)');
+      assert.ok(Math.abs((await ev('__sea.T')) - T0) < 0.001, 'le temps de jeu est figé');
+      const c1 = await ev('({ x: __sea.camS.tx, z: __sea.camS.tz })');
+      assert.ok(Math.hypot(c1.x - c0.x, c1.z - c0.z) > 1, 'la caméra a glissé vers un locuteur');
       assert.equal(await ev('__sea.HEROES[3].target'), null);
-      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
       await until(page, '!__sea.cinema.cur', 60);
       assert.equal(await ev("document.body.classList.contains('cine')"), false);
       const s = await pos(K.seiche);
@@ -118,6 +120,7 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     });
 
     await step('sauvegarde et rechargement : libérations, événements et état des objets reviennent', async () => {
+      await skipAll();
       const snap = await ev('__sea.takeSnapshot()');
       assert.ok(snap.snap, snap.error);
       assert.ok(snap.snap.ev.includes('calamar_libre') && snap.snap.ev.includes('levier_B'));
@@ -135,7 +138,8 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     });
 
     await step('sortie à quatre : épilogue (E1, carte E2) puis écran de statistiques', async () => {
-      await ev(`(() => { window.__seen = []; setInterval(() => { const s = __sea.cinema.scene; if (s && !window.__seen.includes(s.id)) window.__seen.push(s.id); }, 20); })()`);
+      await ev(`(() => { window.__seen = []; __sea.probes.push(() => { const s = __sea.cinema.scene; if (s && !window.__seen.includes(s.id)) window.__seen.push(s.id); }); })()`);
+      await skipAll();
       const at = [[64, -60], [68, -60], [64, -64], [68, -64]];
       for (const [i, id] of ['murene', 'crabe', 'calamar', 'seiche'].entries()) await put(K[id], at[i][0], at[i][1]);
       await until(page, "__sea.firedEv.has('sortie_quatre')", 120);
@@ -143,8 +147,8 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
       assert.equal(await ev('__sea.state'), 'play', 'la fin attend la fin de l\'épilogue');
       assert.equal(await ev('__sea.game.ended'), false);
       for (let n = 0; n < 200 && (await ev('__sea.state')) !== 'end'; n++) {
-        if (await ev('__sea.cinemaOn()')) await page.keyboard.press('Enter');
-        await page.waitForTimeout(220);
+        await ev('__sea.advance(0.5, 0.1)');
+        if (await ev('__sea.cinemaOn()')) { await page.keyboard.press('Enter'); await ev('__sea.advance(0.3, 0.1)'); }
       }
       assert.equal(await ev('__sea.state'), 'end');
       assert.deepEqual(await ev('window.__seen.filter((x) => /^E/.test(x))'), ['E1a', 'E1b', 'E2']);
@@ -179,11 +183,11 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
       // acte III : le filet blesse Crabe sur place (piège scripté) ; Seiche, la plus proche, revient le relever (immobile à moins de 1,5 m, 3 s), puis tous repartent
       await until(page, "__sea.firedEv.has('blesse')", 600);
       assert.equal(await ev("__sea.HEROES[1].state"), 'wounded', 'le filet a blessé Crabe');
-      const cr = await pos(1);
+      await skipAll(); const cr = await pos(1);
       await ev(`__sea.orderMove(3, ${cr.x + 1.0}, ${cr.z})`);
       await until(page, "__sea.firedEv.has('secours')", 600);
       assert.equal(await ev("__sea.HEROES[1].state"), 'free', 'Crabe est relevé par son camarade');
-      const last = route[route.length - 1], pre = route[route.length - 2];
+      await skipAll(); const last = route[route.length - 1], pre = route[route.length - 2];
       await ev(`(() => { [1, 3].forEach((k) => { const h = __sea.HEROES[k]; h.run = true; h.target = new h.pos.constructor(${pre[0]}, ${pre[1]}); h.queue = [[${last[0]}, ${last[1]}]]; }); })()`);
       await until(page, "__sea.firedEv.has('sortie_quatre')", 900);
       for (let n = 0; n < 200 && (await ev('__sea.state')) !== 'end'; n++) { if (await ev('__sea.cinemaOn()')) await page.keyboard.press('Enter'); await page.waitForTimeout(220); }

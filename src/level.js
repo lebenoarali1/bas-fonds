@@ -1315,6 +1315,17 @@ export function bagne() {
 }
 /** Cartes livrées avec le jeu, par identifiant : le Grand récif, la Grande grotte et la Mission 1. */
 export const BUILTIN_LEVELS = { recif: defaultLevel, grotte: grandeGrotte, bagne };
+/**
+ * Genre de chaque niveau livré : `mission` (écran Missions, ne se modifie pas, se copie) ou `carte` (écran Cartes et éditeur). Une nouvelle mission s'ajoute ici et dans BUILTIN_LEVELS, sans toucher aux écrans (UI11).
+ * @type {Record<string, 'mission'|'carte'>}
+ */
+export const BUILTIN_KIND = { recif: 'carte', grotte: 'carte', bagne: 'mission' };
+/**
+ * Genre d'un niveau de la sélection : `mission` pour une mission livrée, `carte` pour tout le reste (cartes livrées, générée, enregistrées, importées).
+ * @param {string} id identifiant de la sélection ('recif', 'bagne', 'gen', 'slot:...')
+ * @returns {'mission'|'carte'}
+ */
+export const kindOf = (id) => (Object.prototype.hasOwnProperty.call(BUILTIN_KIND, id) ? BUILTIN_KIND[id] : 'carte');
 
 /* ------------------------------------------------------------ générateur */
 /** Phrases affichées en entrant dans la salle d'une faille (80 caractères au plus). */

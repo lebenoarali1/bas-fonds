@@ -29,7 +29,7 @@ export const fmtTime = (s) => { const m = Math.floor(s / 60), r = Math.floor(s %
 const LEVELS = [
   { id: 'recif', name: 'Grand récif', desc: 'Carte de 220 par 220 : récifs, forêts d\'algues, canyon profond, sources chaudes et quatre failles dans la falaise. Objectif : atteindre l\'épave.' },
   { id: 'grotte', name: 'Grande grotte', desc: 'Une seule falaise creusée de six salles géantes qui s\'enchaînent : galerie des lanternes, sources chaudes, gouffre, grande nef où veille une baleine. Un passage étroit et gardé coupe au plus court. Objectif : atteindre l\'épave.' },
-  { id: 'bagne', name: 'Mission 1 : le Bagne de la Vase', desc: 'Quatre évadés, un bagne de l\'Empire de la Spirale. Seiche est libre au départ : elle libère Murène, puis Crabe et Calamar. Cour aux lanternes, grande herse, sortie à quatre. Environ 28 minutes.' },
+  { id: 'bagne', kind: 'mission', dur: 'environ 28 min', name: 'Mission 1 : le Bagne de la Vase', desc: 'Quatre évadés, un bagne de l\'Empire de la Spirale. Seiche est libre au départ : elle libère Murène, puis Crabe et Calamar. Cour aux lanternes, grande herse, sortie à quatre. Environ 28 minutes.' },
   { id: 'gen', name: 'Carte générée', desc: 'Une carte tirée d\'une graine : la même graine redonne toujours la même carte. Taille, densité et ennemis réglables.' },
 ];
 const ROLE_NAMES = { hero: 'héros', guard: 'garde', sonar: 'garde sonar', neutral: 'PNJ neutre' };
@@ -88,6 +88,7 @@ export function createUI(api) {
     list.appendChild(btn('Jouer', 'big', () => api.start()));
     contBtn = btn('Continuer', '', () => { const l = api.saves.latest(); if (l) api.saves.load(l.id); }, 'aucune sauvegarde'); contBtn.disabled = true; list.appendChild(contBtn);
     list.appendChild(btn('Charger une partie', '', () => go('saves'), 'dix emplacements, sauvegarde rapide'));
+    list.appendChild(btn('Missions', '', () => go('missions'), 'les missions du jeu'));
     list.appendChild(btn('Cartes et éditeur', '', () => go('select'), 'choisir, créer, modifier'));
     list.appendChild(btn('Atelier des personnages', '', () => api.atelier.open()));
     list.appendChild(btn('Options', '', () => go('options')));
@@ -97,6 +98,24 @@ export function createUI(api) {
     foot = el('div', 'foot', footTxt); inn.appendChild(foot);
     sMenu.appendChild(inn);
   }
+
+  /* ---------- missions (UI11) */
+  const sMis = screen('missions', 'dim');
+  const misBox = panel('Missions', true); sMis.appendChild(misBox);
+  const misList = el('div', 'cards'); misBox.appendChild(misList);
+  /** Reconstruit la liste des missions livrées : description, héros, durée, difficulté choisie, et les deux boutons. */
+  function renderMissions() {
+    misList.innerHTML = '';
+    LEVELS.filter((lv) => lv.kind === 'mission').forEach((lv) => {
+      const card = el('div', 'lc mission', '<b>' + lv.name + '</b>' + lv.desc), meta = el('div', 'note');
+      const dif = /** @type {any} */ (DIFFICULTY)[game.sel.diff];
+      meta.textContent = 'Héros : Seiche, Murène, Crabe, Calamar. Durée ' + (lv.dur || 'non indiquée') + '. Difficulté : ' + (dif ? dif.label : game.sel.diff) + '.';
+      const acts = el('div', 'acts');
+      acts.append(btn('Jouer la mission', 'big', () => { game.sel.level = lv.id; api.saveSel(); api.levelChanged(); api.start(); }), btn('Ouvrir une copie dans l\'éditeur', '', () => { game.sel.level = lv.id; api.saveSel(); api.levelChanged(); api.openEditor('copy'); }));
+      card.append(meta, acts); misList.appendChild(card);
+    });
+  }
+  misBox.appendChild(btn('Retour', '', () => go('menu')));
 
   /* ---------- sélection */
   const sSel = screen('select', 'dim');
@@ -201,7 +220,7 @@ export function createUI(api) {
       selTabs.appendChild(b);
     });
     selLevels.innerHTML = ''; selLevels.style.display = selTab === 'maps' ? '' : 'none';
-    LEVELS.filter((lv) => lv.id !== 'gen').forEach((lv) => {
+    LEVELS.filter((lv) => lv.id !== 'gen' && lv.kind !== 'mission').forEach((lv) => {
       const b = el('button', 'lc' + (sel.level === lv.id ? ' on' : ''), '<b>' + lv.name + '</b>' + lv.desc);
       b.addEventListener('click', () => changeLevel(lv.id));
       selLevels.appendChild(b);
@@ -512,6 +531,7 @@ export function createUI(api) {
     document.body.dataset.screen = name || '';
     if (name === 'pause') pEd.style.display = game.fromEditor ? '' : 'none';
     if (name === 'select') { api.levelChanged(); selTab = game.sel.level === 'gen' ? 'gen' : 'maps'; renderSelect(); }
+    if (name === 'missions') renderMissions();
     if (name === 'options') renderOptions();
     if (name === 'keys') renderKeys();
     if (name === 'saves') renderSaves();

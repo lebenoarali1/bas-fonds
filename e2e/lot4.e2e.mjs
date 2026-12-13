@@ -9,8 +9,8 @@ test('toit, ordre des libérations, scènes parlées figées', { timeout: 900000
   const step = (name, fn) => t.test(name, fn);
   /** Choisit la mission 1 dans le menu (cartes intégrées). */
   const openBagne = async () => {
-    await page.click('.scr.on .mb:has-text("Cartes et éditeur")'); await page.click('.scr.on .lc:has-text("Mission 1")');
-    await until(page, '__sea.level && __sea.level.name === "Bagne de la Vase"', 60);
+    await page.click('.scr.on .mb:has-text("Missions")'); await page.click('.scr.on .mb:has-text("Jouer la mission")');
+    await page.waitForFunction('__sea.state === "play"'); await until(page, '__sea.level && __sea.level.name === "Bagne de la Vase"', 60);
   };
   const start = async () => { await ev('__sea.startMission()'); await page.waitForFunction('__sea.state === "play"'); await skipAll(); };
   const skipAll = async () => { for (let n = 0; n < 60 && await ev('__sea.cinemaOn() || __sea.cinema.list.length > 0'); n++) { await ev('__sea.cinemaSkip()'); await settle(page, 0.5); } };

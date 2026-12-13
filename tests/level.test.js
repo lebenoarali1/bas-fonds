@@ -533,3 +533,10 @@ test('équipe de départ : champ facultatif, au moins un héros, omis quand tous
   L.team = [false, false, false, false]; assert.equal('team' in normalizeLevel(L), false);
   L.team = [true, 'x', true, true]; assert.equal('team' in normalizeLevel(L), false);
 });
+
+test('genre des niveaux livrés : la mission 1 est une mission, les autres des cartes (UI11)', async () => {
+  const { BUILTIN_LEVELS, BUILTIN_KIND, kindOf } = await import('../src/level.js');
+  assert.equal(kindOf('bagne'), 'mission'); assert.equal(kindOf('recif'), 'carte'); assert.equal(kindOf('grotte'), 'carte');
+  assert.equal(kindOf('gen'), 'carte'); assert.equal(kindOf('slot:abc'), 'carte', 'un niveau enregistré n\'est jamais une mission');
+  assert.deepEqual(Object.keys(BUILTIN_KIND).sort(), Object.keys(BUILTIN_LEVELS).sort(), 'chaque niveau livré a un genre');
+});
