@@ -180,6 +180,9 @@ body.aiming canvas{cursor:crosshair}
 .qr b{font-size:14px}.qr span{font-size:12px;line-height:16px;color:var(--mut);grid-column:1}.qr i{font-style:normal;font-size:12px;font-weight:700;color:#7dffb0;grid-row:1/3;grid-column:2;align-self:center}
 .qr.on{border-color:#7fe3ff;background:rgba(14,66,92,.9)}
 #qpop .sub{font-size:12px;line-height:16px;color:var(--mut);padding:2px 4px}
+#steps{position:absolute;z-index:4;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 100px);max-width:min(260px,50vw);display:none;flex-direction:column;gap:3px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12px;line-height:16px;pointer-events:none}
+#steps.on{display:flex}#steps b{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#ef7757}#steps .done{text-decoration:line-through;opacity:.6}
+body[data-state=menu] #steps,body[data-state=edit] #steps,body[data-state=atelier] #steps{display:none}
 #log{position:absolute;z-index:4;left:max(12px,env(safe-area-inset-left));top:34%;display:flex;flex-direction:column;gap:6px;max-width:min(300px,60vw);pointer-events:none}
 .ev{background:var(--panel);border:1px solid var(--line);border-left:4px solid #7fe3ff;border-radius:8px;padding:6px 10px;font-size:13px;line-height:18px;transition:opacity 1s}
 .ev.alert{border-left-color:#ff5a4a}.ev.ok{border-left-color:#7dffb0}
@@ -311,6 +314,7 @@ body[data-state=edit] #tools,body[data-state=edit] #bottom,body[data-state=edit]
     <div class="seg" id="speed" role="group" aria-label="Vitesse du jeu"><button class="tb" data-s="0" title="Pause (touche 0)" aria-label="Pause"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1.2"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.2"/></svg></button><button class="tb" data-s="1" title="Vitesse 1 (touche 1)">1</button><button class="tb" data-s="2" title="Vitesse 2 (touche 2)">2</button><button class="tb" data-s="3" title="Vitesse 3 (touche 3)">3</button></div>
   </div>
   <canvas id="mini" width="160" height="160" aria-label="Carte du monde : touchez pour déplacer la vue"></canvas>
+  <div id="steps" aria-live="polite"></div>
   <div id="log" aria-live="polite"></div>
   <div id="qpop" role="dialog" aria-label="Qualité graphique"></div>
   <div id="dbg" role="complementary" aria-label="Panneau de debug"></div>

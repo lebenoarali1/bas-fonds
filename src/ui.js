@@ -38,7 +38,7 @@ const QUAL_SHORT = ['Le plus léger', 'Textures de base', 'Relief, décor comple
 /**
  * Construit toute l'interface HTML : écrans (titre, sélection de niveau, options, commandes, crédits, atelier, pause, fin), barre des héros, journal d'évènements et menu de qualité. Ne touche que le DOM : les actions du jeu passent par api.
  * @param {any} api services de main.js : game, HEROES, QUAL, opts, audio, atelier, start, pause, setQ, openEditor, levelInfo, saved, etc.
- * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,refreshSaves:Function,atelierTick:Function,capturing:boolean}} commandes de l'interface
+ * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,setSteps:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,refreshSaves:Function,atelierTick:Function,capturing:boolean}} commandes de l'interface
  */
 export function createUI(api) {
   const { game, HEROES, QUAL, opts, audio } = api;
@@ -643,6 +643,17 @@ export function createUI(api) {
   function refreshHint() { $('#hint').innerHTML = hintHtml(); }
 
   /**
+   * Affiche le panneau « Étapes » (vide : masqué).
+   * @param {{text:string,done:boolean}[]} rows lignes à afficher, barrées si faites
+   */
+  function setSteps(rows) {
+    const box = document.getElementById('steps'); if (!box) return;
+    box.classList.toggle('on', rows.length > 0); box.innerHTML = '';
+    if (!rows.length) return;
+    box.appendChild(el('b', '', 'Étapes'));
+    rows.forEach((r) => { const d = el('div', r.done ? 'done' : ''); d.textContent = r.text; box.appendChild(d); });
+  }
+ /**
    * Ajoute une ligne au journal d'évènements ; elle s'efface seule après quelques secondes.
    * @param {string} msg texte
    * @param {string} [kind] style : alert ou info
@@ -664,7 +675,7 @@ export function createUI(api) {
   function menuNote(msg) { if (!foot) return; foot.textContent = msg; clearTimeout(footT); footT = setTimeout(() => { foot.textContent = footTxt; }, 4000); }
 
   return {
-    show, go, escape, menuNote, log, clearLog, buildHeroBar, refreshHeroBar, setSelected, refreshHint, hintHtml, toggleQuality, closeQuality, updateQualityLabel,
+    show, go, escape, menuNote, setSteps, log, clearLog, buildHeroBar, refreshHeroBar, setSelected, refreshHint, hintHtml, toggleQuality, closeQuality, updateQualityLabel,
     renderEnd, renderSelect, fillQuality, notice, renderAtelier, atelierTick, refreshSaves,
     get capturing() { return !!capture; },
   };

@@ -56,6 +56,7 @@ import { createDialog, SPEAKERS } from './dialog.js';
 import { sceneKind, cardText, cinemaStart, cinemaStep, createQueue, talkFreezes, lineAt, CINEMA, busy as cinemaBusy } from './cinema.js';
 import { ORDERS, createOrders, enqueue, clearHero, clearAll, takeNext, launch, startGap, markers, count as orderCount, describe as describeOrder } from './orders.js';
 import { evName } from './level.js';
+import { STEPS, panelSteps, unlockedBy, systemLine } from './steps.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits, isEnemy, defaultEnemy } from './chars.js';
 
 let R = mulberry32(20261205);
@@ -2126,6 +2127,8 @@ function speakerPos(who, garde) {
 function cinemaTick(rdt) {
   const card = $('#card');
   if (game.state !== 'play') { if (card) card.classList.remove('on'); return; }
+  if (!CIN.cur && !CIN.list.length && sysLines.length) dialog.push(sysLines.splice(0).map((text) => ({ who: null, text })));
+  if (stepsDone.length) refreshSteps();
   if (!CIN.cur && CIN.list.length) {
     const s = CIN.list.shift(); CIN.scene = s; CIN.cur = cinemaStart(s, { x: camS.tx, z: camS.tz }, sceneKind(s) === 'talk'); CIN.skip = false;
     document.body.classList.add('cine'); camGoto = null; ptrs.clear(); tapStart = null; if (aim) cancelAim();
@@ -2162,11 +2165,38 @@ const EV_DO = {
  * @param {string} name nom de l'événement
  * @returns {boolean} faux si le nom est invalide ou si l'événement est déjà parti
  */
+/** Étapes terminées depuis peu, affichées barrées quelques secondes : `{text, until}` (temps réel de la partie). */
+const stepsDone = /** @type {{text:string,until:number}[]} */ ([]);
+/** Lignes système (OBJ09) qui attendent la fin des scènes figées pour passer dans le dialogue. */
+const sysLines = /** @type {string[]} */ ([]);
+/**
+ * Met à jour le panneau « Étapes » : étapes visibles (trois au plus) puis celles qui viennent d'être faites.
+ */
+function refreshSteps() {
+  const st = LV.steps || []; if (!st.length || game.state === 'menu') { ui.setSteps([]); return; }
+  const rows = panelSteps(st, firedEv).map((s) => ({ text: s.text, done: false }));
+  const now = performance.now() / 1000; while (stepsDone.length && stepsDone[0].until < now) stepsDone.shift();
+  ui.setSteps([...stepsDone.map((d) => ({ text: d.text, done: true })), ...rows]);
+}
+/**
+ * Un événement vient d'avoir lieu : journal et message pour les étapes terminées ou devenues visibles, ligne système en attente de la fin des scènes.
+ * @param {string} ev événement
+ */
+function stepsOnEvent(ev) {
+  const st = LV.steps; if (!st || !st.length) return;
+  st.filter((s) => s.done === ev && stepVisibleSince(s)).forEach((s) => { stepsDone.push({ text: s.text, until: performance.now() / 1000 + STEPS.doneShow }); ui.log('Étape faite : ' + s.text, 'ok'); });
+  const open = unlockedBy(st, ev === 'debut' ? '' : ev, firedEv).concat(ev === 'debut' ? unlockedBy(st, 'debut', firedEv) : []);
+  if (open.length) { open.forEach((s) => ui.log('Étape : ' + s.text, 'info')); toast('Nouvelle étape : ' + open[0].text, true); if (ev !== 'debut') sysLines.push(systemLine(open)); }
+  refreshSteps();
+}
+/** Une étape terminée n'est annoncée que si elle était visible (son événement de départ a eu lieu). @param {any} s étape @returns {boolean} */
+const stepVisibleSince = (s) => !s.from || firedEv.has(s.from);
 function emitEvent(name) {
   const ev = evName(name); if (!ev || firedEv.has(ev)) return false;
   firedEv.add(ev);
   if (ev === COST_OFF_EVENT) stopCost();
   (LV.events || []).forEach((b) => { if (b.ev === ev && EV_DO[b.do]) EV_DO[b.do](b); });
+  stepsOnEvent(ev);
   NPCS.forEach((n) => { if (n.hid === ev) revealNpc(n); });
   return true;
 }
@@ -2678,6 +2708,7 @@ function setDifficulty(name) { if (!DIFFICULTY[name]) return; game.diff = game.s
  * @param {boolean} [keepCam] vrai pour ne pas toucher à la caméra
  */
 function resetMission(keepCam) {
+  stepsDone.length = 0; sysLines.length = 0;
   HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.atk = null; h.useP = null; h.act = null; h.net = false; });
   HEROES.forEach((h, i) => { const k = heroLock(LV, i); h.locked = !!(k && h.active); h.lockLv = h.locked ? k.lv : 0; if (h.locked) { h.lvl = h.lockLv; h.alt = h.lockLv * LV_H; } });
   resetProps();
@@ -2691,7 +2722,7 @@ function resetMission(keepCam) {
   const f = HEROES.findIndex((h) => isFree(h)); select(f < 0 ? 0 : f);
   if (!keepCam) { camS.tx = SPAWN.x + 4; camS.tz = SPAWN.z - 4; camS.yaw = camS.yawT = Math.PI / 4; camS.pitch = 0.95; camS.dist = coarse ? 50 : 42; camGoto = null; }
   ui.clearLog(); ui.refreshHeroBar();
-  firedEv.clear(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema(); resetOrders();
+  firedEv.clear(); stepsDone.length = 0; sysLines.length = 0; refreshSteps(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema(); resetOrders();
 }
 /**
  * Lance une partie sur le niveau choisi et passe à l'état play.
@@ -2815,7 +2846,7 @@ function loadGame(id) {
     const n = NPCS.find((q) => q.li === o.li); if (!n) { skipped++; return; }
     n.x = o.x; n.z = o.z; n.yaw = o.yaw; n.i = Math.min(o.wp, n.pts.length - 1);
   });
-  trigState = LV.triggers.map((_, i) => !!s.trig[i]); alarmT = s.alarm; firedEv.clear(); (s.ev || []).forEach((n) => firedEv.add(n)); dialog.clear(); resetReinforce(); resetSkills(); resetCinema();
+  trigState = LV.triggers.map((_, i) => !!s.trig[i]); alarmT = s.alarm; firedEv.clear(); (s.ev || []).forEach((n) => firedEv.add(n)); stepsDone.length = 0; sysLines.length = 0; refreshSteps(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema();
   // v2 : recharges, actions sur un objet, épisode de renforts, renforts en vie, effets de vision, répliques en attente
   HEROES.forEach((h, i) => { const o = s.heroes[i]; if (!o || !h.active) return; h.cd = o.cd || 0; const pr = o.pa ? PROPS[o.pa[0]] : null; if (pr && isFree(h)) { h.useP = pr; h.act = { p: pr, t: o.pa[1] }; } });
   if (s.rf) Object.assign(REINF, { phase: s.rf.p, t: s.rf.t, from: s.rf.f ? { x: s.rf.f[0], z: s.rf.f[1] } : null, stopped: !!s.rf.s || firedEv.has(COST_OFF_EVENT), episodes: s.rf.n });

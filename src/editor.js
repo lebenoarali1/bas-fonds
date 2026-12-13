@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
+import { STEPS } from './steps.js';
 import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, WALL_HZ_MIN, ROOF, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
 import { SPEAKER_IDS, SPEAKERS, DIALOG, lineChars, textRoom } from './dialog.js';
 import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, propStart } from './props.js';
@@ -992,7 +993,7 @@ export function createEditor(api) {
     right.innerHTML = '';
     const tool = el('section'); tool.appendChild(el('h3', '', TOOLS.find((t) => t.id === ed.tool).name)); buildToolOpts(tool); right.appendChild(tool);
     const props = el('section', 'props'); buildProps(props); right.appendChild(props);
-    right.appendChild(buildLevel()); right.appendChild(buildEvents()); right.appendChild(buildScenes()); right.appendChild(buildValid()); right.appendChild(buildFile());
+    right.appendChild(buildLevel()); right.appendChild(buildEvents()); right.appendChild(buildScenes()); right.appendChild(buildSteps()); right.appendChild(buildValid()); right.appendChild(buildFile());
     updateTop(); updateStatus();
   }
   /**
@@ -1309,6 +1310,34 @@ export function createEditor(api) {
     return box;
   }
   /**
+   * Construit la section Étapes (OBJ09) : texte de 60 caractères, événement de départ (facultatif) et événement de fin, 24 étapes au plus.
+   * @returns {HTMLElement}
+   */
+  function buildSteps() {
+    const box = el('section'), L = ed.L; box.dataset.panel = 'steps'; box.appendChild(el('h3', '', 'Étapes'));
+    const steps = L.steps || [];
+    box.appendChild(el('p', 'tip', 'Une étape s\'affiche au panneau quand son événement de départ a eu lieu, et se barre à son événement de fin. ' + steps.length + ' sur ' + STEPS.max + '.'));
+    const names = [...new Set([...emittedEvents(L), ...SYSTEM_EVENTS, ...(L.events || []).map((b) => b.ev)])].filter(Boolean);
+    /** @param {string} cur @param {string} label @param {boolean} blank */
+    const pick = (cur, label, blank) => { const s = el('select', 'sel'); s.setAttribute('aria-label', label); if (blank) s.appendChild(new Option('(dès le début)', '')); const all = names.includes(cur) || !cur ? names : [...names, cur]; all.forEach((n) => { const o = new Option(n, n); o.selected = n === cur; s.appendChild(o); }); if (!blank && !cur) s.value = ''; return s; };
+    steps.forEach((st, i) => {
+      const card = el('div', 'scn'); card.dataset.i = String(i);
+      const t = el('input', 'txt'); t.type = 'text'; t.maxLength = STEPS.text; t.value = st.text; t.setAttribute('aria-label', 'Texte de l\'étape');
+      t.addEventListener('change', () => { st.text = t.value.slice(0, STEPS.text); commit('Étape : texte'); });
+      const fr = pick(st.from || '', 'Début de l\'étape', true), dn = pick(st.done, 'Fin de l\'étape', false);
+      fr.addEventListener('change', () => { if (fr.value) st.from = fr.value; else delete st.from; commit('Étape : début'); });
+      dn.addEventListener('change', () => { st.done = dn.value; commit('Étape : fin'); });
+      const row = el('div', 'evrow'); row.append(fr, dn, btn('×', 'sb', () => { steps.splice(i, 1); if (!steps.length) delete L.steps; commit('Étape : retirer'); }, 'Retirer cette étape'));
+      card.append(t, row); box.appendChild(card);
+    });
+    box.appendChild(btn('Ajouter une étape', 'sb', () => {
+      if (steps.length >= STEPS.max) return api.toast('Nombre maximal d\'étapes atteint (' + STEPS.max + ')', false);
+      let k = steps.length + 1; while (steps.some((o) => o.id === 'e' + k)) k++;
+      if (!L.steps) L.steps = steps; steps.push({ id: 'e' + k, text: 'Nouvelle étape', done: names[0] || 'debut' }); commit('Étape : ajouter');
+    }));
+    return box;
+  }
+  /**
    * Construit la section Scènes : chaque scène a un identifiant et jusqu'à 8 répliques (locuteur, texte, compteur de caractères sur 100, nom du locuteur compris).
    * @returns {HTMLElement}
    */
@@ -1326,6 +1355,9 @@ export function createEditor(api) {
       });
       head.append(id, btn('Ajouter une réplique', 'sb', () => { if (sc.lines.length >= LIMITS.lines) return api.toast('Une scène ne peut avoir que ' + LIMITS.lines + ' répliques', false); sc.lines.push({ who: 'seiche', text: '' }); commit('Scène : réplique'); }), btn('×', 'sb', () => { scenes.splice(i, 1); if (!scenes.length) delete L.scenes; commit('Scène : retirer'); }, 'Supprimer cette scène'));
       card.appendChild(head);
+      const lv = el('label', 'evrow'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = sc.live === true; cb.setAttribute('aria-label', 'Scène en direct');
+      cb.addEventListener('change', () => { if (cb.checked) sc.live = true; else delete sc.live; commit('Scène : en direct'); });
+      lv.append(cb, el('span', 'tip', ' En direct : le jeu ne se fige pas pendant cette scène')); card.appendChild(lv);
       sc.lines.forEach((ln, j) => {
         const row = el('div', 'evrow sline'); row.dataset.j = String(j);
         const w = el('select', 'sel'); w.setAttribute('aria-label', 'Locuteur'); w.appendChild(new Option('(sans locuteur)', '')); SPEAKER_IDS.forEach((k) => { const o = new Option(SPEAKERS[k].name, k); o.selected = ln.who === k; w.appendChild(o); });

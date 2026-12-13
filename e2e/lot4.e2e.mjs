@@ -57,6 +57,21 @@ test('toit, ordre des libérations, scènes parlées figées', { timeout: 900000
       assert.ok((await ev('__sea.T')) > t0, 'le jeu repart');
     });
 
+    await step('étapes : panneau au départ, la clé fait apparaître Murène avec sa ligne, le panneau ne gêne ni les héros ni la mini-carte', async () => {
+      await start();
+      const panel = () => ev("document.querySelector('#steps').innerText");
+      assert.match(await panel(), /Récupérer la clé/); assert.match(await panel(), /Libérer Crabe/); assert.doesNotMatch(await panel(), /Murène/);
+      await ev("__sea.emitEvent('cle_prise')"); await skipAll(); await settle(page, 0.5);
+      assert.match(await panel(), /Libérer Murène/);
+      assert.match(await ev("document.querySelector('#log').innerText"), /Étape : Libérer Murène/);
+      assert.match(await ev('JSON.stringify(__sea.dialog.shown.map((l) => l.text))'), /Étape : Libérer Murène/, 'ligne système dans le dialogue');
+      await ev("__sea.emitEvent('levier_B')"); await ev("__sea.emitEvent('murene_libre')"); await skipAll();
+      assert.doesNotMatch(await panel(), /Libérer Crabe/);
+      await page.setViewportSize({ width: 1100, height: 620 }); await settle(page, 0.3);
+      const hit = await ev(`(() => { const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return b.width ? b : null; }; const a = r('#steps'); return ['#bottom', '#mini'].map((q) => { const b = r(q); return !a || !b ? false : !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom); }); })()`);
+      assert.deepEqual(hit, [false, false], 'le panneau ne recouvre ni la barre des héros ni la mini-carte');
+    });
+
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

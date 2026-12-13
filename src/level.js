@@ -284,6 +284,11 @@ export function normalizeLevel(src) {
     else { const cam = listOf(s.cam, 2, pt2, LIMITS.camPts).map((p) => [r2(clamp(p[0], -L.half, L.half)), r2(clamp(p[1], -L.half, L.half))]); if (cam.length) o.cam = cam; }
     return o;
   }).filter(Boolean); if (scenes.length) L.scenes = scenes;
+  const sids = new Set(), steps = arr(src.steps).slice(0, 24).map((s) => {
+    const id = s && typeof s === 'object' ? idName(s.id) : ''; if (!id || sids.has(id)) return null; sids.add(id);
+    const text = typeof s.text === 'string' ? s.text.trim().slice(0, 60) : '', done = evName(s.done); if (!text || !done) return null;
+    /** @type {any} */ const o = { id, text, done }; const from = evName(s.from); if (from) o.from = from; return o;
+  }).filter(Boolean); if (steps.length) L.steps = steps;
   if (src.gen && typeof src.gen === 'object') L.gen = cloneJSON(src.gen);
   return L;
 }
@@ -1090,6 +1095,10 @@ export function validateLevel(L) {
     const bound = new Set([...binds.filter((b) => b.do !== 'scene' || sceneIds.has(b.id)).map((b) => b.ev), ...(L.props || []).map((p) => p.need).filter(Boolean)]);
     const targeted = new Set(binds.filter((b) => b.do === 'scene').map((b) => b.id));
     new Set(emittedEvents(L)).forEach((ev) => { if (!bound.has(ev) && !SYSTEM_EVENTS.includes(ev)) add('warn', 'event-orphan', 'L\'événement « ' + ev + ' » n\'a ni scène ni action.'); });
+    {
+      const known = new Set([...emittedEvents(L), ...SYSTEM_EVENTS, ...binds.map((b) => b.ev)]);
+      (L.steps || []).forEach((s) => [s.from, s.done].forEach((ev) => { if (ev && !known.has(ev)) add('warn', 'step-event-unknown', 'L\'étape « ' + s.id + ' » attend l\'événement « ' + ev + ' » qui n\'existe nulle part.'); }));
+    }
     (L.scenes || []).forEach((s) => { if (!targeted.has(s.id)) add('warn', 'scene-orphan', 'La scène « ' + s.id + ' » n\'a aucun événement pour la jouer.'); });
   }
   {

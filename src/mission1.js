@@ -113,6 +113,27 @@ function scenes() {
 }
 
 /**
+ * Étapes de la mission 1 (OBJ09) : douze lignes tirées des événements de la mission, dans l'ordre du parcours.
+ * @returns {any[]}
+ */
+function steps() {
+  const S = (/** @type {string} */ id, /** @type {string} */ text, /** @type {string} */ from, /** @type {string} */ done) => (from ? { id, text, from, done } : { id, text, done });
+  return [
+    S('cle', 'Récupérer la clé au râtelier', '', 'cle_prise'),
+    S('murene', 'Libérer Murène : cellule du centre', 'cle_prise', 'murene_libre'),
+    S('crabe', 'Libérer Crabe : levier au niveau 2', '', 'levier_B'),
+    S('calamar', 'Libérer Calamar : cage haute, avec Murène', 'murene_libre', 'calamar_libre'),
+    S('cour', 'Rejoindre la cour', 'calamar_libre', 'a5_cour'),
+    S('lanternes', 'Passer les lanternes de la cour', 'a5_cour', 'b2_nord'),
+    S('registre', 'Lire le registre des Écoutes : Calamar', 'a5_cour', 'registre_lu'),
+    S('phare', 'Allumer la lampe du phare : Murène, niveau 4', 'a5_cour', 'lampe'),
+    S('cages', 'Ouvrir les grandes cages : Crabe', 'a5_cour', 'cages_ouvertes'),
+    S('herse', 'Rejoindre la grande herse', 'b2_nord', 'acte3'),
+    S('secours', 'Secourir le blessé', 'blesse', 'secours'),
+    S('sortie', 'Atteindre la sortie à quatre', 'acte3', 'sortie_quatre'),
+  ];
+}
+/**
  * Liaisons d'événements de la mission 1 : scènes, libérations des héros, effets de vision des deux objets de la voie haute.
  * @returns {any[]}
  */
@@ -225,7 +246,7 @@ export function bagneData() {
       { k: 'raie', pts: [[-10, 30], [14, 30], [14, -20], [-10, -20]] }, { k: 'raie', pts: [[-20, 70], [-8, 50], [10, 50]] },
       { k: 'tortue', pts: [[-48, -28]] }, { k: 'tortue', pts: [[-46, -32]] }, { k: 'lampion', pts: [[58, 50]], hidden: 'acte3' },
     ],
-    triggers: triggers(), props: props(), events: bindings(), scenes: scenes(),
+    triggers: triggers(), props: props(), events: bindings(), scenes: scenes(), steps: steps(),
     heroStarts: [
       { k: 'seiche', x: -83, z: 68 }, { k: 'murene', x: -70, z: 68, locked: true }, { k: 'crabe', x: -59, z: 68, locked: true }, { k: 'calamar', x: 0, z: 0, locked: true, lv: 3 },
     ],

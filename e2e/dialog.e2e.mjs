@@ -108,6 +108,20 @@ test('éditeur : panneaux Événements et Scènes, compteur de caractères, annu
       assert.equal(await ev(`(${ED}.L.events || []).length`), 0, 'annuler retire la liaison');
       await page.keyboard.press('Control+y'); await wait(400);
       assert.equal(await ev(`${ED}.L.events.length`), 1, 'rétablir la remet');
+      // étapes (OBJ09) : ajout, texte, événement de fin, annuler, rétablir
+      await page.click('#ed-right section[data-panel=steps] button:has-text("Ajouter une étape")'); await wait(400);
+      assert.equal(await ev(`${ED}.L.steps.length`), 1);
+      const st = '#ed-right section[data-panel=steps] input.txt';
+      await page.fill(st, 'Ouvrir la porte'); await page.dispatchEvent(st, 'change'); await wait(300);
+      assert.equal(await ev(`${ED}.L.steps[0].text`), 'Ouvrir la porte');
+      assert.match(await ev("document.querySelector('#ed-hist').innerText"), /Étape : texte/);
+      await ev('document.activeElement.blur()');
+      for (let n = 0; n < 4 && (await ev(`(${ED}.L.steps || []).length`)) > 0; n++) { await page.keyboard.press('Control+z'); await wait(300); }
+      assert.equal(await ev(`(${ED}.L.steps || []).length`), 0, 'annuler retire l\'étape');
+      await page.keyboard.press('Control+y'); await wait(300);
+      assert.ok((await ev(`(${ED}.L.steps || []).length`)) >= 1, 'rétablir la remet');
+      await page.click('#ed-right section[data-panel=scenes] input[type=checkbox]'); await wait(300);
+      assert.equal(await ev(`${ED}.L.scenes[0].live`), true, 'scène en direct réglable');
     });
   } finally { await browser.close(); }
   assert.deepEqual(errors, [], 'aucune erreur de console');
