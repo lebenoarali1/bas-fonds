@@ -17,7 +17,7 @@ test('éditeur : outil Mur, poignées, annuler et rétablir, Affichage', { timeo
     await page.click('.scr.on button:has-text("Nouvelle carte vierge")'); await wait(2500);
     const { x: sx, z: sz } = await ev(`${ED}.L.start`);
     await step('deux clics posent un mur de 8 m d\'épaisseur et 12 m de haut', async () => {
-      await tool('Mur');
+      await tool('Falaise');
       await clickAt(sx + 12, sz - 14); assert.equal(await ev(`${ED}.L.objects.length`), 0, 'un seul clic ne pose rien');
       await clickAt(sx + 12, sz + 14);
       assert.equal(await ev(`${ED}.L.objects.length`), 1);
@@ -25,7 +25,19 @@ test('éditeur : outil Mur, poignées, annuler et rétablir, Affichage', { timeo
       assert.equal(w.t, 'wall'); assert.equal(w.w, 8); assert.equal(w.h, 12);
       assert.ok(Math.abs(Math.hypot(w.bx - w.ax, w.bz - w.az) - 28) < 3, 'longueur d\'environ 28 m : ' + JSON.stringify(w));
       assert.equal(await ev(`${ED}.sel.kind`), 'object');
-      assert.match(await ev("document.querySelector('#ed-hist').innerText"), /Mur/);
+      assert.match(await ev("document.querySelector('#ed-hist').innerText"), /Falaise|Mur/);
+    });
+    await step('corail dangereux sur la falaise : réglable, annulable, couronne le mur dans les données', async () => {
+      assert.equal(await ev(`${ED}.L.objects[0].hz`), undefined);
+      await ev(`(() => { const rows = [...document.querySelectorAll('#ed-right *')].filter((e) => e.children.length < 4 && /Corail dangereux/.test(e.textContent) && e.querySelector('select')); const sel = rows[rows.length - 1].querySelector('select'); sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); })()`); await wait(300);
+      assert.ok((await ev(`${ED}.L.objects[0].hz`)) > 0, 'hz posé');
+      await ev('document.activeElement && document.activeElement.blur()');
+      await page.keyboard.press('Control+z'); await wait(300);
+      assert.equal(await ev(`${ED}.L.objects[0].hz`), undefined, 'annuler retire le corail');
+      await page.keyboard.press('Control+y'); await wait(300);
+      assert.ok((await ev(`${ED}.L.objects[0].hz`)) > 0, 'rétablir le remet');
+      await page.keyboard.press('Control+z'); await wait(300);
+      assert.equal(await ev(`${ED}.L.objects[0].hz`), undefined);
     });
     await step('annuler et rétablir', async () => {
       await page.keyboard.press('Control+z'); await wait(300); assert.equal(await ev(`${ED}.L.objects.length`), 0);
@@ -51,7 +63,7 @@ test('éditeur : outil Mur, poignées, annuler et rétablir, Affichage', { timeo
       await page.check('#ed-left input[data-view="wall"]'); await wait(300);
     });
     await step('validation : un mur sur le départ est une erreur', async () => {
-      await tool('Mur'); await clickAt(sx, sz - 10); await clickAt(sx, sz + 10);
+      await tool('Falaise'); await clickAt(sx, sz - 10); await clickAt(sx, sz + 10);
       await wait(600);
       const codes = await ev(`${ED}.issues ? ${ED}.issues.issues.map((i) => i.code) : []`);
       assert.ok(codes.includes('wall-out'), 'wall-out : ' + JSON.stringify(codes));

@@ -275,6 +275,25 @@ const once = (k, f) => (k in ONCE ? ONCE[k] : (ONCE[k] = f()));
  * @param {number} s graine de la variation
  * @returns {number} valeur dans [0, 1[
  */
+/** Réglage du rendu marin des falaises intermédiaires : 1 à la qualité 3 et au dessus, 0 sinon (NIV23). */
+const uSea = { value: 0 };
+/**
+ * Matériau des murs (falaises intermédiaires) : la roche habituelle, plus une arête irrégulière (déplacement par bruit déterministe, collision inchangée),
+ * des filets de strates tous les 8 m (une règle visuelle des niveaux), des fissures et un pied teinté de sable. Le déplacement et la teinte sont coupés par `uSea` à faible qualité.
+ * @returns {THREE.Material}
+ */
+function wallSeaMaterial() {
+  const m = env(0xffffff, 'rock', 0.4, 0.95, 0.14), prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r); sh.uniforms.uSea = uSea;
+    const N = 'float wh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }\nfloat wn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(wh(i), wh(i + vec3(1,0,0)), f.x), mix(wh(i + vec3(0,1,0)), wh(i + vec3(1,1,0)), f.x), f.y), mix(mix(wh(i + vec3(0,0,1)), wh(i + vec3(1,0,1)), f.x), mix(wh(i + vec3(0,1,1)), wh(i + vec3(1,1,1)), f.x), f.y), f.z); }\n';
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSea;\n' + N)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec4 iw = instanceMatrix * vec4(transformed, 1.0); float sc = max(length(instanceMatrix * vec4(normal, 0.0)), 0.01); float amp = (wn(iw.xyz * 0.35) - 0.5) * 1.1 + (wn(iw.xyz * 1.3) - 0.5) * 0.35; transformed += normal * (uSea * amp / sc); }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSea;\n' + N)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n{ float band = fract(vWP.y / 8.0); float line = smoothstep(0.0, 0.03, band) * (1.0 - smoothstep(0.05, 0.1, band)); float fis = wn(vec3(vWP.x * 0.5, vWP.y * 1.7, vWP.z * 0.5)); vec3 sandC = vec3(0.62, 0.58, 0.42); float foot = 1.0 - smoothstep(0.0, 4.0, vWP.y); diffuseColor.rgb *= mix(1.0, (0.72 + 0.5 * fis) * (1.0 - 0.3 * line * step(0.5, 1.0 - band)), uSea); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sandC * 1.7, foot * 0.4 * uSea); diffuseColor.rgb *= 1.0 - 0.28 * line * uSea; }');
+  };
+  return m;
+}
 const hv = (x, z, s) => hash2(Math.round(x * 10), Math.round(z * 10), s); // variation stable d'un objet à l'autre
 /**
  * Crée un maillage instancié (milliers de copies d'une forme) posé sur le fond marin selon une fonction de placement, avec un nombre de copies proportionnel à la densité du niveau et de la qualité.
@@ -627,7 +646,7 @@ function buildObjects(L) {
   // murs : un parallélépipède par mur, arrondi à chaque bout par un cylindre (même forme que la capsule des règles)
   const WL = L.objects.filter((b) => b.t === 'wall');
   if (WL.length) {
-    const mat = once('mWall', () => env(0xffffff, 'rock', 0.4, 0.95, 0.14)), box = once('gWallBox', () => new THREE.BoxGeometry(1, 1, 1)), cyl = once('gWallCyl', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 18));
+    const mat = once('mWallSea', wallSeaMaterial), box = once('gWallBoxSea', () => new THREE.BoxGeometry(1, 1, 1, 16, 10, 2)), cyl = once('gWallCylSea', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 18, 10));
     const mb = new THREE.InstancedMesh(box, mat, WL.length), mc = new THREE.InstancedMesh(cyl, mat, WL.length * 2);
     WL.forEach((w, i) => {
       const len = Math.hypot(w.bx - w.ax, w.bz - w.az), top = H(w.x, w.z) + w.h, base = Math.min(H(w.ax, w.az), H(w.bx, w.bz), H(w.x, w.z)) - 2, ht = top - base, yy = -Math.atan2(w.bz - w.az, w.bx - w.ax);
@@ -636,6 +655,23 @@ function buildObjects(L) {
       c.setHSL(0.56 + (hv(w.x, w.z, 1) - 0.5) * 0.04, 0.1, 0.34 + hv(w.x, w.z, 2) * 0.1); mb.setColorAt(i, c); mc.setColorAt(i * 2, c); mc.setColorAt(i * 2 + 1, c);
     });
     [mb, mc].forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'wall'; scene.add(m); worldObjs.push(m); objParts.push(m); });
+    // concrétions (rochers coquillés, coraux inertes, algues en rideau) au pied et sur le sommet : deux lots d'instances pour tous les murs, qualité 3 et au dessus, aucun travail par image
+    const rocks = [], weeds = [];
+    WL.forEach((w) => {
+      const len = Math.hypot(w.bx - w.ax, w.bz - w.az), ux = (w.bx - w.ax) / (len || 1), uz = (w.bz - w.az) / (len || 1), nx = -uz, nz = ux, top = H(w.x, w.z) + w.h;
+      for (let s = 0; s <= len; s += 1.8) {
+        const px = w.ax + ux * s, pz = w.az + uz * s, side = hv(px, pz, 41) < 0.5 ? -1 : 1, off = w.w / 2 + (hv(px, pz, 42) - 0.3) * 0.8, x = px + nx * off * side, z = pz + nz * off * side;
+        if (hv(px, pz, 43) < 0.7) rocks.push([x, H(x, z) + 0.1, z, 0.5 + hv(px, pz, 44) * 0.9]);
+        if (hv(px, pz, 45) < 0.45) weeds.push([x, H(x, z), z, 1.4 + hv(px, pz, 46) * 2.6, hv(px, pz, 47)]);
+        if (hv(px, pz, 48) < 0.25) weeds.push([px, top, pz, 1.0 + hv(px, pz, 49) * 1.8, hv(px, pz, 50)]);
+      }
+    });
+    const mkInst = (/** @type {THREE.BufferGeometry} */ g, /** @type {any[]} */ list, /** @type {(a:any[], i:number, m:THREE.InstancedMesh)=>void} */ put, /** @type {THREE.Material} */ mt) => {
+      if (!list.length) return; const m = new THREE.InstancedMesh(g, mt, list.length);
+      list.forEach((a, i) => put(a, i, m)); m.userData = { base: list.length, N: list.length, minQ: 3, cat: 'wall' }; m.castShadow = false; m.receiveShadow = true; scene.add(m); qualityMeshes.push(m); worldObjs.push(m); objParts.push(m); m.visible = qi >= 3;
+    };
+    mkInst(once('gWallRock', () => new THREE.IcosahedronGeometry(1, 0)), rocks, (a, i, m) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(a[3], a[3] * 3, 0); d.scale.set(a[3], a[3] * 0.7, a[3]); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.52 + (a[3] % 0.1), 0.2, 0.34 + (a[3] % 0.2)); m.setColorAt(i, c); }, once('mWallRock', () => std(0xffffff, { roughness: 0.9 })));
+    mkInst(once('gWallWeed', () => new THREE.ConeGeometry(0.16, 1, 5, 1, true)), weeds, (a, i, m) => { d.position.set(a[0], a[1] + a[3] / 2, a[2]); d.rotation.set((a[4] - 0.5) * 0.4, a[4] * 6, (a[4] - 0.5) * 0.3); d.scale.set(1, a[3], 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.28 + a[4] * 0.12, 0.55, 0.28 + a[4] * 0.12); m.setColorAt(i, c); }, once('mWallWeed', () => std(0xffffff, { roughness: 0.8, side: THREE.DoubleSide })));
   }
   // toits : une grille de barreaux et de poutres (grille de cachot vue d'en haut), jamais une dalle pleine ; un seul lot d'instances, aucun travail par image
   const RF = L.objects.filter((b) => b.t === 'toit');
@@ -1990,6 +2026,7 @@ function setQ(i) {
   snow.geometry.setDrawRange(0, q.snow); plankton.geometry.setDrawRange(0, q.plank);
   qualityMeshes.forEach((m) => { const u = m.userData, on = qi >= u.minQ; m.count = on ? Math.min(u.N, Math.max(u.fish ? 1 : 0, Math.round(u.base * (u.fish ? q.fish : q.inst)))) : 0; m.visible = on; });
   shafts.forEach((m) => { m.visible = qi >= m.userData.minQ && m.userData.on !== false; });
+  uSea.value = qi >= 3 ? 1 : 0;
   applyLod(q.lod); setTerrain(q.terr);
   if (q.shadow !== curShadow) {
     curShadow = q.shadow; sun.castShadow = q.shadow > 0;

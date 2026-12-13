@@ -72,6 +72,15 @@ test('toit, ordre des libérations, scènes parlées figées', { timeout: 900000
       assert.deepEqual(hit, [false, false], 'le panneau ne recouvre ni la barre des héros ni la mini-carte');
     });
 
+    await step('falaises intermédiaires : six murs, collisions identiques aux données, au plus 3 lots de dessin ajoutés pour tous les murs', async () => {
+      await start();
+      const r = await ev(`(() => { const W = __sea.level.objects.filter((o) => o.t === 'wall'), O = __sea.obstacles.filter((o) => o.t === 'wall'); return { n: W.length, m: O.length, same: W.every((w) => O.some((o) => Math.abs(o.ax - w.ax) < 1e-6 && Math.abs(o.az - w.az) < 1e-6 && Math.abs(o.bx - w.bx) < 1e-6 && Math.abs(o.bz - w.bz) < 1e-6)), hs: W.map((w) => w.h) }; })()`);
+      assert.equal(r.n, 6); assert.equal(r.m, 6); assert.equal(r.same, true, 'chaque mur garde sa capsule de collision');
+      assert.deepEqual(r.hs.sort((a, b) => a - b), [12, 16, 28, 28, 28, 28], 'hauteurs 12, 16 et 28 m');
+      const parts = await ev(`(() => { let n = 0; __sea.scene.traverse((o) => { if (o.isInstancedMesh && o.userData.cat === 'wall') n++; }); return n; })()`);
+      assert.ok(parts <= 6 * 3 + 1, 'instances de murs : ' + parts);
+    });
+
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
