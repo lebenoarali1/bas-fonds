@@ -43,6 +43,7 @@ Tous verts. Total : 2326 s.
 
 | Ligne | Commit | Remarque |
 | --- | --- | --- |
+| ATE09, ANI04, TEC15 | lot 1 | Un seul commit pour les trois lignes : elles touchent les mêmes fonctions de `main.js` et `creatures.js`. Test rouge ANI04 : `attackers.e2e.mjs` échoue sur le build de départ (pas de repère de gueule, pas de `faults`). Lot 1 : attackers, robustesse, attack, chars, highlight, viewer verts. |
 
 ## Non livré
 
