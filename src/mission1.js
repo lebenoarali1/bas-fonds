@@ -83,7 +83,7 @@ const L = (who, text) => ({ who, text });
 function scenes() {
   return [
     { id: 'P0', card: true, lines: [L('avis', 'AVIS IMPÉRIAL N° 4112 : la nage en désordre est punie de vase. Nagez droit.')] },
-    { id: 'P1', cam: [[-70, 68], [-59, 68], [-83, 68]], lines: [
+    { id: 'P1', lines: [
       L('calamar', 'Quelqu\'un aurait un crayon ? Je rédige ma réclamation.'), L('murene', 'On ne réclame pas en prison, Calamar. On y médite.'),
       L('calamar', 'Alors je médite par écrit. C\'est pareil, en plus long.'), L('crabe', 'Moins fort, mon petit. Je gratte le mur et il me faut du silence.'),
       L('garde', 'Trois détenus. Le compte est bon.'), L('seiche', 'Trois ? On m\'oublie déjà. Vexant, mais utile.')] },
@@ -91,9 +91,11 @@ function scenes() {
     { id: 'A1b', lines: [L('seiche', 'Invisible. Rien de tel pour être oubliée avec élégance.')] },
     { id: 'A1c', lines: [L('seiche', 'Une clé de moins au râtelier. Lampion compte les clés, pas les seiches.')] },
     { id: 'A1d', lines: [L('seiche', 'La sortie. Là, à portée de nageoire. Personne ne me retient.'), L('seiche', 'Derrière moi, un Calamar rédige encore sa réclamation. À voix haute.'), L('seiche', 'Bon. Pour avoir un peu de silence, je veux bien faire un détour.')] },
-    { id: 'A2', lines: [L('murene', 'Enfin. Je commençais à trouver la vase décorative.'), L('seiche', 'Pas de merci, je n\'en veux pas.'), L('murene', 'Ni merci ni excuses. Murène, ancienne Garde-Lame. Nous nous entendrons.'), L('calamar', 'Si quelqu\'un passe par la cage haute, je suis innocent, pour le procès-verbal.')] },
-    { id: 'A3', lines: [L('crabe', 'Ah, la porte s\'ouvre. Je m\'excusais déjà auprès du mur.'), L('crabe', 'Crabe, contremaître d\'huîtrière. Ne me demandez pas de monter.'), L('murene', 'Pourquoi donc ?'), L('crabe', 'J\'ai le vertige. Dès le premier étage, je négocie avec mes pattes.')] },
-    { id: 'A4', lines: [L('murene', 'Le bavard d\'à côté, je présume.'), L('calamar', 'La voix du mur, enchanté ! Je me présente en dix points.'), L('crabe', 'Tiens, la voix du mur a des bras. Ça lui va bien.')] },
+    { id: 'A2', lines: [L('murene', 'Enfin. Je commençais à trouver la vase décorative.'), L('seiche', 'Pas de merci, je n\'en veux pas.'), L('murene', 'Ni merci ni excuses. Murène, ancienne Garde-Lame. Nous nous entendrons.')] },
+    { id: 'A3', lines: [L('crabe', 'Ah, la porte s\'ouvre. Je m\'excusais déjà auprès du mur.'), L('crabe', 'Crabe, contremaître d\'huîtrière. Ne me demandez pas de monter.')] },
+    { id: 'A2b', lines: [L('murene', 'Vous êtes le contremaître ? On m\'a dit que vous ne montiez pas.'), L('crabe', 'J\'ai le vertige. Dès le premier étage, je négocie avec mes pattes.')] },
+    { id: 'A3b', lines: [L('murene', 'Un contremaître. Vous montez, ou il faut vous porter ?'), L('crabe', 'J\'ai le vertige. Dès le premier étage, je négocie avec mes pattes.')] },
+    { id: 'A4', lines: [L('murene', 'Le bavard d\'à côté, je présume.'), L('calamar', 'La voix du mur, enchanté ! Je me présente en dix points.'), L('calamar', 'Si quelqu\'un passe par la cage haute, je suis innocent, pour le procès-verbal.')] },
     { id: 'A5', lines: [L('murene', 'Quatre évadés, quatre caractères. Ça promet un naufrage.'), L('crabe', 'Ou une belle troupe.'), L('calamar', 'Statistiquement, plutôt le naufrage.'), L('seiche', 'Statistiquement, vous parlez trop. Avançons.')] },
     { id: 'B1', lines: [L('seiche', 'Trois lanternes, trois gardes, un seul passage. Occupons-les ensemble.'), L('calamar', 'Ensemble ? Je fais dix choses à la fois, mais pas trois personnes.'), L('murene', 'Alors accordons nos gestes. À mon signal, tous ensemble.')] },
     { id: 'B2', lines: [L('crabe', 'Ça a marché. Quelqu\'un d\'autre est surpris ?'), L('murene', 'Moi. Mais je ne l\'avouerai jamais.'), L('calamar', 'Dix choses à la fois, et pas une de travers. Je suis ému.')] },
@@ -118,8 +120,8 @@ function bindings() {
   const sc = (/** @type {string} */ ev, /** @type {string} */ id) => ({ ev, do: 'scene', id });
   return [
     sc('debut', 'P0'), sc('debut', 'P1'), sc('a1_cellule', 'A1a'), sc('a1_garde', 'A1b'), sc('cle_prise', 'A1c'), sc('a1_sortie', 'A1d'),
-    { ev: 'murene_libre', do: 'unlock', id: 'murene' }, sc('murene_libre', 'A2'),
-    { ev: 'levier_B', do: 'unlock', id: 'crabe' }, sc('levier_B', 'A3'),
+    { ev: 'murene_libre', do: 'unlock', id: 'murene' }, sc('murene_libre', 'A2'), sc('m_apres_crabe', 'A2b'),
+    { ev: 'levier_B', do: 'unlock', id: 'crabe' }, sc('levier_B', 'A3'), sc('c_apres_murene', 'A3b'),
     { ev: 'calamar_libre', do: 'unlock', id: 'calamar' }, sc('calamar_libre', 'A4'),
     sc('a5_cour', 'A5'), sc('b1_cour', 'B1'), sc('b2_nord', 'B2'), sc('registre_lu', 'B3'), sc('b4_phare', 'B4'), sc('cages_ouvertes', 'B5'),
     sc('acte3', 'C1'), sc('blesse', 'C2'), sc('secours', 'C3'), sc('c4_sortie', 'C4'),
@@ -140,6 +142,8 @@ function objects() {
   wall(26, -90, 26, -37, 28); wall(26, -23, 26, 90, 28);
   wall(58, -90, 58, 33, 28); wall(58, 47, 58, 90, 28);
   const pil = (/** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {any[]} */ doors = []) => pillarLine(a, b, doors).forEach((p) => { if (!o.some((q) => q.t === 'pillar' && Math.hypot(q.x - p.x, q.z - p.z) < 1.5)) o.push(p); });
+  // le toit des cachots : la prison est fermée par le haut (NIV25), le dessous à 12 m
+  o.push({ t: 'toit', x: -72, z: 60, w: 36, d: 32, y: 12 });
   // cachots
   pil([-90, 44], [-54, 44]); pil([-54, 44], [-54, 76], [{ c: 52, d: 10 }]); pil([-90, 76], [-54, 76]);
   pil([-90, 60], [-54, 60], [{ c: -83, d: 8 }, { c: -70, d: 8 }, { c: -59, d: 8 }]); pil([-76, 60], [-76, 76]); pil([-64, 60], [-64, 76]);

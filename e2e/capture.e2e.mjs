@@ -1,7 +1,7 @@
 // Capture, blessure et défaite (OBJ06) : un garde en alerte à moins de 3 m attrape, le héros est recraché blessé sur place, la défaite vient quand plus personne n'est libre.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, alarme scriptée', { timeout: 900000 }, async (t) => {
   const { browser, page, errors } = await launch();
@@ -41,7 +41,7 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
     let at;
     await step('garde en alerte à 2,9 m : capture, ordres perdus, la sélection passe à un héros libre', async () => {
       await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${ctx.gx} + 2.9, ${ctx.gz}); h.target = new h.pos.constructor(${ctx.gx} + 2.5, ${ctx.gz}); h.queue = [[${ctx.gx} + 2.2, ${ctx.gz}]]; h.lvl = 1; })()`);
-      await page.waitForFunction(`__sea.HEROES[${k}].state === 'captured'`, null, { timeout: 30000 });
+      await until(page, `__sea.HEROES[${k}].state === 'captured'`, 30);
       at = await ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
       assert.equal(await ev('__sea.attacks.length'), 1);
       assert.equal(await ev(`__sea.HEROES[${k}].target`), null, 'ordres perdus');
@@ -63,7 +63,7 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
     });
 
     await step('au bout de la boucle : recraché blessé sur place (à 0,1 m), le garde reste en alerte, plus personne ne le voit', async () => {
-      await page.waitForFunction(`__sea.HEROES[${k}].state === 'wounded'`, null, { timeout: 120000 });
+      await until(page, `__sea.HEROES[${k}].state === 'wounded'`, 120);
       const p = await ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
       assert.ok(Math.hypot(p.x - at.x, p.z - at.z) < 0.1, 'même endroit : ' + JSON.stringify([p, at]));
       assert.equal(await ev('__sea.attacks.length'), 0);
@@ -101,7 +101,7 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
       assert.ok(await ev(`__sea.HEROES[${k}].rescueT > 0.8`), 'la jauge monte');
       assert.equal(await ev(`__sea.HEROES[${k}].rescueS.visible`), true, 'anneau visible');
       assert.ok(await ev(`__sea.HEROES[${k}].rescueS.userData.n > 0`), 'anneau rempli en partie');
-      await page.waitForFunction(`__sea.HEROES[${k}].state === 'free'`, null, { timeout: 30000 });
+      await until(page, `__sea.HEROES[${k}].state === 'free'`, 30);
       assert.match(await ev("document.querySelector('#log').innerText"), /Crabe est relevé/);
       assert.equal(await ev(`__sea.HEROES[${k}].rescueS.visible`), false);
       assert.equal(await page.locator('.chip.wounded').count(), 0, 'plus de héros grisé');
@@ -131,7 +131,7 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
       await ev('__sea.HEROES[3].state = "wounded"');
       await settle(page, 1.0);
       assert.equal(await ev('__sea.state'), 'play', 'pas encore au bout de 1 s');
-      await page.waitForFunction('__sea.state === "end"', null, { timeout: 30000 });
+      await until(page, '__sea.state === "end"', 30);
       assert.match(await ev("document.querySelector('#s-end').innerText"), /hors de combat/i);
       assert.match(await ev("document.querySelector('#s-end').innerText"), /Captures/);
     });
@@ -141,8 +141,8 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
       const s = await hero('seiche');
       await ev(`__sea.HEROES.forEach((h, i) => { h.active = i === ${s}; })`); await ev(`__sea.select(${s})`);
       const c = await face(s, 2.5);
-      await page.waitForFunction(`__sea.HEROES[${s}].state === 'captured'`, null, { timeout: 30000 });
-      await page.waitForFunction(`__sea.attacks.length === 0`, null, { timeout: 120000 });
+      await until(page, `__sea.HEROES[${s}].state === 'captured'`, 30);
+      await until(page, `__sea.attacks.length === 0`, 120);
       const st = await ev(`(() => { const h = __sea.HEROES[${s}], S = __sea.level.start; return { state: h.state, d: Math.hypot(h.pos.x - h.x, h.pos.y - h.z), alert: __sea.ENEMIES.some((e) => e.alert > 0 || e.gauge > 0) }; })()`);
       assert.equal(st.state, 'free'); assert.ok(st.d < 0.5, 'au point de départ : ' + st.d); assert.equal(st.alert, false, 'alertes retombées');
       await settle(page, 3);
@@ -158,7 +158,7 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
       await ev('__sea.HEROES.forEach((h) => { h.state = "wounded"; })');
       await settle(page, 4);
       assert.equal(await ev('__sea.state'), 'play', 'jamais perdu pendant l\'alarme');
-      await page.waitForFunction('__sea.state === "end"', null, { timeout: 60000 });
+      await until(page, '__sea.state === "end"', 60);
     });
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

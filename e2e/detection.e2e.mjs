@@ -1,7 +1,7 @@
 // Détection progressive (jauge), états du garde, bruit de la course, enquête, camouflage de la Seiche à 2 m.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('jauge de détection, suspicion, alerte, bruit et camouflage', { timeout: 900000 }, async (t) => {
   const { browser, page, errors } = await launch();
@@ -38,7 +38,7 @@ test('jauge de détection, suspicion, alerte, bruit et camouflage', { timeout: 9
     await step('héros qui sort du champ à g = 0,5 : jauge vide en 1,5 s, zone orange', async () => {
       const i = await guard(k, 7, false); const e = E(i);
       await ev(`${e}.gauge = 0.5`); const t0 = await ev('__sea.T');
-      await page.waitForFunction(`${e}.gauge === 0`, null, { timeout: 60000 });
+      await until(page, `${e}.gauge === 0`, 60, 0.1);
       const dt = (await ev('__sea.T')) - t0; assert.ok(dt > 1.3 && dt < 1.9, 'durée de retombée ' + dt.toFixed(2));
       await settle(page, 0.1);
       assert.equal(await ev(`${e}.fs`), 0, 'zone orange au calme');
@@ -55,10 +55,10 @@ test('jauge de détection, suspicion, alerte, bruit et camouflage', { timeout: 9
       assert.ok(await ev(`!!${E(j)}.inv`), 'distraction bruyante : le garde à 14 m entend à 25 m');
       await ev(`__sea.HEROES[${k}].active = false`); // la source du bruit disparaît : le garde ne la verra pas en arrivant
       await ev('__sea.setSpeed(3)');
-      await page.waitForFunction(`${E(i)}.inv && ${E(i)}.inv.phase === 'look'`, null, { timeout: 120000 });
+      await until(page, `${E(i)}.inv && ${E(i)}.inv.phase === 'look'`, 120);
       assert.equal(await ev(`${E(i)}.fs`), 2, 'zone jaune pendant l\'enquête');
       const t0 = await ev('__sea.T');
-      await page.waitForFunction(`!${E(i)}.inv`, null, { timeout: 120000 });
+      await until(page, `!${E(i)}.inv`, 120);
       const dt = (await ev('__sea.T')) - t0; assert.ok(dt > 3.5 && dt < 4.8, 'attente sur place ' + dt.toFixed(2));
       assert.equal(await ev(`${E(i)}.fs`), 0, 'zone orange après l\'enquête');
       await ev(`__sea.setSpeed(1); __sea.removeSpawned(); __sea.HEROES[${k}].active = true`);

@@ -15,7 +15,7 @@ test('réglages par défaut sans stockage', async () => {
 
 test('lecture, écriture et valeurs invalides', async () => {
   /** @type {any} */ (globalThis).localStorage = fakeStorage({
-    'sls.opts': JSON.stringify({ volume: 7, muted: true, fps: 'oui', quality: 4, autoQ: 2 }),
+    'sls.opts': JSON.stringify({ volume: 7, muted: true, fps: 'oui', quality: 4, autoQ: 2, cones: 'gigantesque' }),
     'sls.sel': JSON.stringify({ level: 'recif', heroes: [false, false, false, false], diff: 'enfer' }),
   });
   const { store, loadOpts, loadSel } = await import(/** @type {string} */ ('../src/store.js?b'));
@@ -25,6 +25,7 @@ test('lecture, écriture et valeurs invalides', async () => {
   assert.equal(o.fps, true); // valeur de mauvais type ignorée
   assert.equal(o.quality, 4);
   assert.equal(o.autoQ, 2);
+  assert.equal(o.cones, 'etendu', 'réglage de cônes inconnu : défaut Étendu');
   const s = loadSel();
   assert.equal('heroes' in s, false, 'l\'équipe est un réglage de la carte, plus du choix de partie');
   assert.equal(s.diff, 'normal');

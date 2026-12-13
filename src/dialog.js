@@ -63,7 +63,7 @@ export const lineDuration = (line) => DIALOG.base + DIALOG.perChar * lineChars(l
 /**
  * Crée la file de dialogue : on y pousse les répliques d'une scène, `step(dt)` les fait défiler l'une après l'autre.
  * La file garde DIALOG.queue répliques au plus ; ce qui dépasse attend dans un débordement (DIALOG.overflow répliques) et entre dans la file à mesure qu'elle se vide.
- * @returns {{push:(lines:{who:string|null,text:string}[])=>number, step:(dt:number)=>{who:string|null,text:string}|null, clear:()=>void, readonly current:{who:string|null,text:string}|null, readonly pending:number, readonly shown:{who:string|null,text:string}[], readonly remaining:{who:string|null,text:string}[]}}
+ * @returns {{skip:()=>void, push:(lines:{who:string|null,text:string}[])=>number, step:(dt:number)=>{who:string|null,text:string}|null, clear:()=>void, readonly current:{who:string|null,text:string}|null, readonly pending:number, readonly shown:{who:string|null,text:string}[], readonly remaining:{who:string|null,text:string}[]}}
  */
 export function createDialog() {
   /** @type {{who:string|null,text:string}|null} */ let cur = null;
@@ -101,6 +101,8 @@ export function createDialog() {
       return cur;
     },
     clear() { cur = null; queue.length = 0; later.length = 0; t = 0; dur = 0; },
+    /** Passe la réplique à l'affichage : la suivante vient au prochain pas (touche Entrée pendant une scène figée). */
+    skip() { cur = null; },
     get current() { return cur; },
     get pending() { return queue.length + later.length; },
     /** Répliques restantes : celle qui s'affiche, puis la file, puis le débordement (pour une sauvegarde). */

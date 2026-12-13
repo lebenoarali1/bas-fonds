@@ -1,9 +1,9 @@
 // Objets interactifs, herses, héros enfermés, sortie à quatre et filet (lot 5) : durées, refus, altitude, fermeture à l'alerte, déverrouillage, victoire, piège, éditeur.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
-test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à quatre, filet', { timeout: 1500000 }, async (t) => {
+test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à quatre, filet', { timeout: 600000 }, async (t) => {
   const { browser, page, errors } = await launch();
   const ev = (code) => page.evaluate(code);
   const step = (name, fn) => t.test(name, fn);
@@ -24,7 +24,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
   const pos = (k) => ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
   const S = () => ev('__sea.level.start');
   /** Pose un chronomètre dans la page : `a` = premier temps de jeu où la condition a est vraie, `b` = idem pour b (chaque pose a son propre objet et s'arrête seule). */
-  const record = (a, b) => ev(`(() => { const r = { a: null, b: null }; window.__rec = r; const id = setInterval(() => { if (r.a === null && (${a})) r.a = __sea.T; if (r.b === null && (${b})) { r.b = __sea.T; clearInterval(id); } }, 5); })()`);
+  const record = (a, b) => ev(`(() => { const r = { a: null, b: null }; window.__rec = r; __sea.probes.length = 0; const f = () => { if (r.a === null && (${a})) r.a = __sea.T; if (r.b === null && (${b})) { r.b = __sea.T; const i = __sea.probes.indexOf(f); if (i >= 0) __sea.probes.splice(i, 1); } }; __sea.probes.push(f); })()`);
   try {
     await start(`
       L.props = [
@@ -77,7 +77,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       await put(K.crabe, s.x + 6.8, s.z - 6);
       await record(`!!__sea.HEROES[${K.crabe}].act`, `__sea.firedEv.has('cage_ok')`);
       assert.equal(await ev(`__sea.useProp(${K.crabe}, __sea.props[${cg}])`), true);
-      await page.waitForFunction('window.__rec.b !== null', null, { timeout: 120000 });
+      await until(page, 'window.__rec.b !== null', 120);
       const r = await ev('window.__rec');
       assert.ok(r.a !== null && Math.abs(r.b - r.a - 4) <= 0.15, 'durée de 4 s à une image près : ' + (r.b - r.a));
       assert.equal(await ev(`__sea.props[${cg}].st`), 'open');
@@ -108,8 +108,8 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       await ev('__sea.setSpeed(1)');
       await record(`__sea.props[${hb}].anim < 1`, `__sea.props[${hb}].anim === 0`);
       assert.equal(await ev(`__sea.useProp(${K.seiche}, __sea.props[${lv}])`), true);
-      await page.waitForFunction('__sea.firedEv.has("lev_ok")', null, { timeout: 120000 });
-      await page.waitForFunction('window.__rec.b !== null', null, { timeout: 120000 });
+      await until(page, '__sea.firedEv.has("lev_ok")', 120);
+      await until(page, 'window.__rec.b !== null', 120);
       const r = await ev('window.__rec');
       assert.ok(Math.abs(r.b - r.a - 3) <= 0.2, 'la herse monte en 3 s ± 0,2 : ' + (r.b - r.a));
       assert.equal(await ev(`__sea.props[${hb}].st`), 'open');
@@ -132,12 +132,12 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       await put(K.crabe, s.x + 2, s.z + 30);
       await ev('__sea.setSpeed(1)');
       await record(`__sea.props[${ha}].anim > 0`, `__sea.props[${ha}].anim === 1`);
-      await page.waitForFunction('__sea.alarmT > 0', null, { timeout: 120000 });
+      await until(page, '__sea.alarmT > 0', 120);
       await settle(page, 2.5);
       assert.equal(await ev(`__sea.props[${ha}].anim`), 0, 'Seiche à 1,5 m : la herse attend');
       assert.equal(await ev(`__sea.props[${ha}].closeReq`), true);
       await put(K.seiche, s.x + 2, s.z);
-      await page.waitForFunction('window.__rec.b !== null', null, { timeout: 120000 });
+      await until(page, 'window.__rec.b !== null', 120);
       const r = await ev('window.__rec');
       assert.ok(Math.abs(r.b - r.a - 3) <= 0.2, 'fermeture en 3 s ± 0,2 : ' + (r.b - r.a));
       assert.equal(await ev(`__sea.props[${ha}].st`), 'closed');
@@ -146,8 +146,8 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
 
     await step('retour au calme : la herse fermée par l\'alerte se rouvre 8 s plus tard', async () => {
       const ha = await pi('ha');
-      await page.waitForFunction(`__sea.props[${ha}].st === 'open'`, null, { timeout: 240000 });
-      await page.waitForFunction(`__sea.props[${ha}].anim === 0`, null, { timeout: 120000 });
+      await until(page, `__sea.props[${ha}].st === 'open'`, 240);
+      await until(page, `__sea.props[${ha}].anim === 0`, 120);
       assert.ok(await ev('__sea.calmT') >= 8, 'au moins 8 s de calme');
     });
 
@@ -156,7 +156,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       await put(K.crabe, s.x - 5.5, s.z - 8);
       await ev('__sea.setSpeed(3)');
       assert.equal(await ev(`__sea.useProp(${K.crabe}, __sea.props[${lu}])`), true);
-      await page.waitForFunction('__sea.firedEv.has("calamar_libre")', null, { timeout: 120000 });
+      await until(page, '__sea.firedEv.has("calamar_libre")', 120);
       assert.equal(await ev(`__sea.HEROES[${K.calamar}].locked`), false, 'libéré au moment de l\'événement');
       await settle(page, 0.5);
       assert.equal(await ev("document.querySelectorAll('.chip.locked').length"), 0);
@@ -181,7 +181,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       assert.equal(await ev('__sea.game.ended'), false, 'un héros blessé : pas de victoire');
       await ev('(() => { const h = __sea.HEROES[2]; h.state = "free"; })()');
       // la victoire fige le temps de jeu : on attend la fin de partie, pas un écoulement de temps
-      await page.waitForFunction('__sea.game.ended === true', null, { timeout: 60000 });
+      await until(page, '__sea.game.ended === true', 60);
       assert.equal(await ev('__sea.game.ended'), true, 'quatre héros libres dans la zone : victoire');
       assert.ok(await ev('__sea.firedEv.has("sortie_quatre")'));
     });
@@ -208,7 +208,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       assert.ok(await ev('__sea.firedEv.has("blesse")'));
       assert.equal(await ev('__sea.firedEv.has("filet_leve")'), false);
       await put(se, s.x + 20.8, s.z + 10);
-      await page.waitForFunction('__sea.firedEv.has("filet_leve")', null, { timeout: 120000 });
+      await until(page, '__sea.firedEv.has("filet_leve")', 120);
       assert.equal(await ev(`__sea.HEROES[${c}].state`), 'free');
       assert.ok(await ev('__sea.firedEv.has("secours")'));
     });

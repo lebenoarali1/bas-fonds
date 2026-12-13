@@ -1,7 +1,7 @@
 // Compétences des héros et barre des héros (lot 7) : Éclair, Fracas, Encre, Mirage, visée, recharge, refus, puces.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('en jeu : Éclair, recharge, refus, visée, puces de la barre des héros', { timeout: 1200000 }, async (t) => {
   const { browser, page, errors } = await launch();
@@ -63,7 +63,7 @@ test('en jeu : Éclair, recharge, refus, visée, puces de la barre des héros', 
 
     await step('la recharge est figée en pause, court avec le temps de jeu, accélère avec la vitesse, puis la compétence revient', async () => {
       await ev('__sea.setSpeed(0)');
-      const c0 = await ev(`__sea.HEROES[${K.murene}].cd`); await page.waitForTimeout(1200);
+      const c0 = await ev(`__sea.HEROES[${K.murene}].cd`); await page.evaluate('__sea.advance(1.2)');
       assert.equal(await ev(`__sea.HEROES[${K.murene}].cd`), c0, 'figée en pause');
       assert.equal(await ev(`__sea.useSkill(${K.murene})`), false, 'refusée en pause');
       await ev('__sea.setSpeed(3)');
@@ -74,7 +74,7 @@ test('en jeu : Éclair, recharge, refus, visée, puces de la barre des héros', 
       assert.match(await ev("document.querySelector('#log').innerText"), /Éclair impossible \(recharge/);
       const chip = await ev(`(() => { const e = document.querySelectorAll('.chip .sk')[${K.murene}]; return { cls: e.className, n: e.querySelector('b').textContent, p: +e.style.getPropertyValue('--p') }; })()`);
       assert.match(chip.cls, /cd/); assert.match(chip.n, /^\d+ s$/); assert.ok(chip.p > 0.1 && chip.p < 0.9, 'anneau en cours de remplissage : ' + chip.p);
-      await page.waitForFunction(`__sea.HEROES[${K.murene}].cd === 0`, null, { timeout: 120000 });
+      await until(page, `__sea.HEROES[${K.murene}].cd === 0`, 120);
       assert.match(await ev(`document.querySelectorAll('.chip .sk')[${K.murene}].className`), /rdy/);
     });
 
@@ -83,7 +83,7 @@ test('en jeu : Éclair, recharge, refus, visée, puces de la barre des héros', 
       await ev('__sea.setSpeed(3)');
       await put(K.murene, s.x, s.z);
       assert.equal(await ev(`__sea.castSkill(${K.murene}, { x: ${s.x + 30}, z: ${s.z} })`), true);
-      await page.waitForFunction(`__sea.HEROES[${K.murene}].dash === null`, null, { timeout: 60000 });
+      await until(page, `__sea.HEROES[${K.murene}].dash === null`, 60);
       const p = await pos(K.murene);
       assert.ok(p.x > s.x + 5 - 3 && p.x < s.x + 5 - 1.5, 'arrêté au pied du mur : x = ' + (p.x - s.x).toFixed(2) + ' pour un mur à 5 m');
       assert.ok(Math.abs(p.z - s.z) < 0.05, 'droit devant');
@@ -133,13 +133,13 @@ test('en jeu : Éclair, recharge, refus, visée, puces de la barre des héros', 
       // clic à 120 px à droite et 70 px au dessus du héros (hors de la barre des héros) ; la direction de l'élan doit être alignée à l'écran sur ce clic
       const hp = await pos(K.murene), [hx, hy] = await ev(`__sea.screenAt(${hp.x}, ${hp.z})`), cx = hx + 120, cy = hy - 70;
       await page.mouse.click(cx, cy);
-      await page.waitForFunction(`__sea.HEROES[${K.murene}].cd > 0`, null, { timeout: 30000 });
+      await until(page, `__sea.HEROES[${K.murene}].cd > 0`, 30);
       const dd = await ev(`(() => { const d = __sea.HEROES[${K.murene}].dash; return d ? { dx: d.dx, dz: d.dz } : null; })()`);
       assert.ok(dd, 'élan en cours juste après le clic');
       const n = Math.hypot(dd.dx, dd.dz), [ex, ey] = await ev(`__sea.screenAt(${hp.x + 10 * dd.dx / n}, ${hp.z + 10 * dd.dz / n})`);
       const ang = Math.abs(Math.atan2(cy - hy, cx - hx) - Math.atan2(ey - hy, ex - hx));
       assert.ok(ang < 0.07, 'direction de l\'élan alignée sur le clic : écart ' + ang.toFixed(3) + ' rad');
-      await page.waitForFunction(`__sea.HEROES[${K.murene}].dash === null`, null, { timeout: 30000 });
+      await until(page, `__sea.HEROES[${K.murene}].dash === null`, 30);
       const p = await pos(K.murene);
       assert.ok(Math.abs(Math.hypot(p.x - hp.x, p.z - hp.z) - 10) < 0.3, 'dix mètres parcourus');
       assert.equal(await ev('__sea.aim'), null);

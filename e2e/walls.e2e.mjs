@@ -1,7 +1,7 @@
 // Murs : outil Mur de l'éditeur (deux clics, poignées, annuler, Affichage), blocage selon l'altitude, descente suspendue, contournement, vue coupée.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('éditeur : outil Mur, poignées, annuler et rétablir, Affichage', { timeout: 600000 }, async (t) => {
   const { browser, page, errors } = await launch({ width: 1366, height: 768 });
@@ -86,7 +86,7 @@ test('en jeu : altitude, descente suspendue, contournement et vue coupée', { ti
     await step('niveau 2 : un héros passe au dessus d\'un mur de 12 m', async () => {
       const k = await hero('seiche');
       await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${X - 9}, ${S.z + 30}); h.lvl = 2; h.alt = 16; h.lvT = 30; h.autoDown = false; h.target = new h.pos.constructor(${X + 12}, ${S.z + 30}); h.queue = []; })()`);
-      await page.waitForFunction(`__sea.HEROES[${k}].pos.x > ${X + 8}`, null, { timeout: 60000 });
+      await until(page, `__sea.HEROES[${k}].pos.x > ${X + 8}`, 60);
       assert.equal(await ev(`__sea.HEROES[${k}].lvl`), 2);
     });
 
@@ -97,7 +97,7 @@ test('en jeu : altitude, descente suspendue, contournement et vue coupée', { ti
       assert.equal(await ev(`__sea.HEROES[${k}].lvl`), 2, 'toujours au niveau 2 au dessus du mur');
       assert.ok(await ev(`__sea.HEROES[${k}].alt`) > 15, 'altitude gardée');
       await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${X + 20}, ${S.z + 30}); })()`);
-      await page.waitForFunction(`__sea.HEROES[${k}].lvl < 2`, null, { timeout: 60000 });
+      await until(page, `__sea.HEROES[${k}].lvl < 2`, 60);
     });
 
     await step('un ordre derrière le mur passe par la porte, sans rester coincé (Crabe, niveau maximal 1)', async () => {
@@ -107,7 +107,7 @@ test('en jeu : altitude, descente suspendue, contournement et vue coupée', { ti
       const wp = await ev(`(() => { const h = __sea.HEROES[${k}]; return [[h.target.x, h.target.y], ...h.queue]; })()`);
       assert.ok(wp.length >= 2, 'au moins un point de détour : ' + JSON.stringify(wp));
       assert.ok(wp.some((p) => Math.abs(p[1] - S.z) < 7), 'un point passe par la porte : ' + JSON.stringify(wp));
-      await page.waitForFunction(`Math.hypot(__sea.HEROES[${k}].pos.x - ${X + 14}, __sea.HEROES[${k}].pos.y - ${S.z + 22}) < 2.5`, null, { timeout: 90000 });
+      await until(page, `Math.hypot(__sea.HEROES[${k}].pos.x - ${X + 14}, __sea.HEROES[${k}].pos.y - ${S.z + 22}) < 2.5`, 90);
     });
 
     await step('vue : un garde de niveau 0 ne voit pas à travers le mur, un garde de niveau 2 oui', async () => {

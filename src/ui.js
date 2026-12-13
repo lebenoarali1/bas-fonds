@@ -11,7 +11,7 @@
 
 import { el, $ } from './dom.js';
 import { ACTIONS, FIXED, describe, labelOf, tokenOf, rebind, defaultMap, byKeyAction } from './keymap.js';
-import { DIFFICULTY } from './rules.js';
+import { DIFFICULTY, CONE_SCALE, CONE_PALETTES } from './rules.js';
 import { skillOf } from './skills.js';
 import { TRAITS } from './chars.js';
 import { store } from './store.js';
@@ -255,6 +255,24 @@ export function createUI(api) {
     optBody.appendChild(el('h3', '', 'Affichage'));
     optBody.appendChild(tgl('Afficher les images par seconde', () => opts.fps, (v) => { opts.fps = v; document.body.classList.toggle('nofps', !v); }));
     optBody.appendChild(tgl('Afficher l\'aide de départ', () => opts.hint, (v) => { opts.hint = v; }));
+    optBody.appendChild(tgl('Pause pendant les dialogues', () => opts.pauseDialog, (v) => { opts.pauseDialog = v; }));
+    const rc = el('div', 'r2'); rc.appendChild(el('span', 'lb', 'Cônes de vision'));
+    const cg = el('div', 'seg'); cg.id = 'optCones';
+    Object.entries(CONE_SCALE).forEach(([key, c]) => {
+      const b = el('button', 'tg' + (opts.cones === key ? ' on' : ''), c.label); b.dataset.k = key;
+      b.title = 'Portée x ' + c.range + ', ouverture x ' + c.fov;
+      b.addEventListener('click', () => { api.setCones(key); saveOpts(); cg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
+      cg.appendChild(b);
+    });
+    rc.appendChild(cg); optBody.appendChild(rc);
+    const rp = el('div', 'r2'); rp.appendChild(el('span', 'lb', 'Couleurs des cônes'));
+    const pg = el('div', 'seg'); pg.id = 'optPalette';
+    Object.entries(CONE_PALETTES).forEach(([key, p]) => {
+      const b = el('button', 'tg' + (opts.palette === key ? ' on' : ''), p.label); b.dataset.k = key;
+      b.addEventListener('click', () => { api.setPalette(key); saveOpts(); pg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
+      pg.appendChild(b);
+    });
+    rp.appendChild(pg); optBody.appendChild(rp);
     optBody.appendChild(el('h3', '', 'Qualité graphique'));
     const qb = el('div'); qb.style.cssText = 'display:flex;flex-direction:column;gap:6px'; fillQuality(qb, false); optBody.appendChild(qb);
     optBody.appendChild(el('h3', '', 'Commandes'));

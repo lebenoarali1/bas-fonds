@@ -222,8 +222,10 @@ export function mission1Scenarios(HEROES) {
     }, 'Chaque champ nouveau (scènes, cartes-titres, caméra, zones à tous les héros, objets, départs, renforts, liaisons, Lampion) se relit identique ; une carte sans ces champs reste identique à celle d\'avant.'],
 
     ['Mission 1 : cartes-titres et caméra guidée', () => {
-      const sc = L.scenes.find((/** @type {any} */ s) => s.id === 'P0'), cam = L.scenes.find((/** @type {any} */ s) => s.id === 'P1');
-      if (!sc || sceneKind(sc) !== 'card' || !cam || sceneKind(cam) !== 'cam') return FAIL('P0 et P1 mal typées');
+      const sc = L.scenes.find((/** @type {any} */ s) => s.id === 'P0'), p1 = L.scenes.find((/** @type {any} */ s) => s.id === 'P1');
+      // P1 est une scène parlée (SCN03) ; la caméra guidée se vérifie sur une scène de démonstration
+      const cam = { id: 'demo', cam: [[-70, 68], [-59, 68], [-83, 68]], lines: [{ who: null, text: 'Démonstration' }] };
+      if (!sc || sceneKind(sc) !== 'card' || !p1 || sceneKind(p1) !== 'talk' || sceneKind(cam) !== 'cam') return FAIL('P0, P1 ou la démonstration mal typées');
       let c = cinemaStart(sc, { x: 0, z: 0 }), t = 0, o = { done: false, cam: null };
       while (!o.done && t < 10) { o = cinemaStep(c, 0.05, false); t += 0.05; }
       if (!near(t, CINEMA.cardT, 0.2)) return FAIL('carte-titre de ' + fr(t) + ' s');

@@ -71,3 +71,33 @@ test('zone de message : `all` (toute l\'équipe) et `hero` (un seul héros) facu
   assert.ok(!('all' in t[3]) && !('hero' in t[3]), 'réservés aux zones de message, de victoire et de piège');
   assert.deepEqual(normalizeLevel(JSON.parse(JSON.stringify(normalizeLevel(L)))), normalizeLevel(L));
 });
+
+test('scènes parlées figées : qui fige, plan des répliques, caméra sur le locuteur (SCN03)', async () => {
+  const { talkFreezes, talkPlan, lineAt, cinemaStart, cinemaStep, CINEMA, lengthOf } = await import('../src/cinema.js');
+  const { lineDuration } = await import('../src/dialog.js');
+  const L = (who, text) => ({ who, text });
+  const talk = { id: 'T', lines: [L('murene', 'Un.'), L('crabe', 'Deux.'), L('murene', 'Trois.')] };
+  assert.equal(talkFreezes(talk, true), true);
+  assert.equal(talkFreezes(talk, false), false, 'option coupée : le jeu tourne');
+  assert.equal(talkFreezes({ ...talk, live: true }, true), false, 'scène live : le jeu tourne');
+  assert.equal(talkFreezes({ id: 'X', lines: [L(null, 'Affiche')] }, true), false, 'affiche sans locuteur : rien ne fige');
+  assert.equal(talkFreezes({ id: 'C', card: true, lines: [L(null, 'Titre')] }, true), false, 'une carte est déjà figée à sa façon');
+  const plan = talkPlan(talk), d = talk.lines.map(lineDuration);
+  assert.deepEqual(plan.starts, [0, d[0], d[0] + d[1]]);
+  assert.ok(Math.abs(plan.total - d.reduce((a, b) => a + b, 0)) < 1e-9);
+  assert.equal(lengthOf(talk, true), plan.total); assert.equal(lengthOf(talk, false), 0);
+  assert.equal(lineAt(plan.starts, 0), 0); assert.equal(lineAt(plan.starts, d[0] + 0.01), 1); assert.equal(lineAt(plan.starts, 999), 2);
+  // la caméra glisse vers le locuteur de chaque réplique, en CINEMA.travel secondes
+  const pos = { murene: { x: 10, z: 0 }, crabe: { x: 50, z: 20 } };
+  const c = cinemaStart(talk, { x: 0, z: 0 }, true), loc = (who) => pos[who] || null;
+  let r = cinemaStep(c, 0.01, false, loc);
+  assert.ok(r.cam && r.cam.x < 1, 'départ près de la caméra d\'origine');
+  r = cinemaStep(c, CINEMA.travel, false, loc);
+  assert.ok(Math.hypot(r.cam.x - 10, r.cam.z) < 1e-6, 'arrivée sur Murène');
+  r = cinemaStep(c, d[0] - CINEMA.travel - 0.01 + CINEMA.travel / 2, false, loc);
+  assert.ok(r.cam.x > 10 && r.cam.x < 50, 'en route vers Crabe');
+  r = cinemaStep(c, CINEMA.travel, false, loc);
+  assert.ok(Math.hypot(r.cam.x - 50, r.cam.z - 20) < 1e-6, 'arrivée sur Crabe');
+  assert.equal(cinemaStep(c, 999, false, loc).done, true);
+  assert.equal(cinemaStep(cinemaStart(talk, { x: 0, z: 0 }, true), 0.1, true, loc).done, true, 'sauter passe la scène');
+});

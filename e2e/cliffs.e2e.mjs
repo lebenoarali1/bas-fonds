@@ -1,12 +1,12 @@
 // Falaises de bord infranchissables et failles : les héros restent dans le carré de la carte et dans les failles, et passent par la bouche d'une faille.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch } from './helpers.mjs';
+import { launch, until } from './helpers.mjs';
 
 /** Attend que le héros 0 n'ait plus d'ordre en cours (ou que sec secondes de jeu passent). */
 async function arrive(page, sec) {
   const t0 = await page.evaluate('__sea.T');
-  await page.waitForFunction(`(() => { const h = __sea.HEROES[0]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + sec}; })()`, null, { timeout: 180000 });
+  await until(page, `(() => { const h = __sea.HEROES[0]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + sec}; })()`, 180);
   return page.evaluate('({ x: __sea.HEROES[0].pos.x, z: __sea.HEROES[0].pos.y, t: !!__sea.HEROES[0].target })');
 }
 

@@ -1,9 +1,9 @@
 // Coût de l'alerte (lot 6) : renforts 10 s après l'alerte, point utilisable, plafond de 4, repli après 20 s de calme, arrêt par acte3, treuil et lampe, lanternes, Lampion, éditeur.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
-test('en jeu : renforts à 10 s, point utilisable, plafond, repli, acte3', { timeout: 1500000 }, async (t) => {
+test('en jeu : renforts à 10 s, point utilisable, plafond, repli, acte3', { timeout: 600000 }, async (t) => {
   const { browser, page, errors } = await launch();
   const ev = (code) => page.evaluate(code);
   const step = (name, fn) => t.test(name, fn);
@@ -77,7 +77,7 @@ test('en jeu : renforts à 10 s, point utilisable, plafond, repli, acte3', { tim
       await start('L.spawns = [{ x: S.x + 28, z: S.z - 40 }];');
       await ev('__sea.select(' + crabe + ')');
       await alert(crabe, gx, gz);
-      await page.waitForFunction('__sea.game.alerts >= 1', null, { timeout: 120000 });
+      await until(page, '__sea.game.alerts >= 1', 120);
       await settle(page, 7);
       // le héros s'éloigne avant l'arrivée des renforts : plus personne ne le voit, le calme commence
       await put(crabe, s.x, s.z);

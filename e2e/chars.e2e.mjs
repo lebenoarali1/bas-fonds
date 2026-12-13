@@ -1,7 +1,7 @@
 // Atelier : régler, enregistrer et retrouver les caractéristiques d'un personnage (couleur, vitesse, taille, vision, altitude maximale).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('caractéristiques des personnages : régler, enregistrer, jouer, retrouver au rechargement, rétablir', { timeout: 900000 }, async (t) => {
   const { browser, page, errors } = await launch({ width: 1366, height: 768 });
@@ -68,7 +68,7 @@ test('caractéristiques des personnages : régler, enregistrer, jouer, retrouver
     });
 
     await step('rechargement de la page : les réglages sont retrouvés', async () => {
-      await page.reload(); await page.waitForFunction('window.__sea && window.__sea.T > 0.3', null, { timeout: 120000 });
+      await page.reload(); await until(page, 'window.__sea && window.__sea.T > 0.3', 120);
       assert.equal(await ev('__sea.HEROES[0].speed'), 5.5); assert.equal(await ev('__sea.HEROES[0].lvMax'), 2);
       assert.equal(await ev("__sea.atelier.traits('requin').val.vision"), 1.5);
       assert.equal(await ev("__sea.atelier.traits('requin').saved"), true);

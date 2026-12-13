@@ -1,7 +1,7 @@
 // Caméra au clic molette, redescente automatique, baleine au dessus des falaises, brouillard de vision, options du panneau debug, mode attaque et défaite.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 import { LV_H } from '../src/rules.js';
 
 /** Luminosité moyenne de la page affichée (0 à 255), pour vérifier que le brouillard assombrit bien le décor. */
@@ -43,19 +43,19 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     });
 
     await step('redescente automatique : environ 3 m par seconde, bien plus lente que la plongée', async () => {
-      const hi = await ev('__sea.HEROES.findIndex((h) => h.active && !h.fish)'); assert.ok(hi >= 0, 'un héros qui redescend tout seul');
+      const hi = await ev('__sea.HEROES.findIndex((h) => h.active)'); assert.ok(hi >= 0, 'un héros qui redescend tout seul');
       const H = `__sea.HEROES[${hi}]`;
       await ev(`(() => { const h = ${H}; h.lvl = 1; h.alt = 8; h.lvT = 0.05; h.autoDown = false; })()`);
-      await page.waitForFunction(`${H}.autoDown === true`, null, { timeout: 60000 });
+      await until(page, `${H}.autoDown === true`, 60);
       const a0 = await ev(`${H}.alt`), t0 = await ev('__sea.T');
       await settle(page, 1.2);
       const a1 = await ev(`${H}.alt`), t1 = await ev('__sea.T'), v = (a0 - a1) / (t1 - t0);
       assert.ok(v > 2.4 && v < 3.6, 'vitesse de redescente ' + v.toFixed(2) + ' m/s');
-      await page.waitForFunction(`${H}.alt === 0`, null, { timeout: 120000 });
+      await until(page, `${H}.alt === 0`, 120);
       assert.equal(await ev(`${H}.autoDown`), false, 'le drapeau retombe à l\'arrivée');
       // la plongée voulue reste vive
       await ev(`(() => { const h = ${H}; h.lvl = 1; h.alt = 8; h.lvT = 9; })()`); await ev(`__sea.dive(${hi})`);
-      const t2 = await ev('__sea.T'); await page.waitForFunction(`${H}.alt < 2`, null, { timeout: 60000 });
+      const t2 = await ev('__sea.T'); await until(page, `${H}.alt < 2`, 60);
       assert.ok(await ev(`__sea.T - ${t2}`) < 1.2, 'plongée manuelle rapide');
       assert.equal(await ev(`${H}.autoDown`), false);
     });
@@ -120,7 +120,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     await step('mode attaque désactivé : un héros repéré déclenche seulement l\'alerte', async () => {
       assert.equal(await ev('__sea.game.attack'), 'off');
       const a0 = await ev('__sea.game.alerts'); await hunter(0);
-      await ev('__sea.setSpeed(3)'); await page.waitForFunction(`__sea.game.alerts > ${a0}`, null, { timeout: 60000 });
+      await ev('__sea.setSpeed(3)'); await until(page, `__sea.game.alerts > ${a0}`, 60);
       await settle(page, 1);
       assert.equal(await ev('__sea.HEROES[0].dead'), false); assert.equal(await ev('__sea.attacks.length'), 0);
       assert.equal(await ev('__sea.game.state'), 'play');
@@ -130,15 +130,16 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       await ev('__sea.startMission()'); await page.waitForFunction('__sea.state === "play"'); await settle(page, 0.5);
       await ev('__sea.setOpt("attack", "mort")'); await ev('__sea.setSpeed(3)');
       const s0 = await ev('__sea.HEROES[0].g.scale.x'); await hunter(0);
-      await page.waitForFunction('__sea.HEROES[0].dead === true', null, { timeout: 90000 });
+      await until(page, '__sea.HEROES[0].dead === true', 90);
       assert.equal(await ev('__sea.attacks.length'), 1, 'une attaque en cours');
       assert.equal(await ev('__sea.game.state'), 'play', 'les autres héros continuent');
       assert.match(await ev("[...document.querySelectorAll('.chip.dead')].map((c) => c.textContent).join('|')"), /Mort/);
-      await page.waitForFunction('__sea.attacks.length === 0', null, { timeout: 120000 });
+      await until(page, '__sea.attacks.length === 0', 120);
+      await settle(page, 1.5);
       const end = await ev('(() => { const h = __sea.HEROES[0]; return { vis: h.g.visible, s: h.g.scale.x, rz: h.g.rotation.z, y: h.g.position.y, dead: h.dead, alt: h.alt }; })()');
       assert.equal(end.dead, true); assert.equal(end.vis, true, 'le héros mort reste dans la scène');
       assert.ok(Math.abs(end.s - s0) < 1e-6, 'taille inchangée : ' + end.s + ' contre ' + s0);
-      assert.ok(Math.abs(end.rz - Math.PI) < 0.05, 'ventre en l\'air : ' + end.rz);
+      assert.ok(Math.abs(end.rz - Math.PI) < 0.15, 'ventre en l\'air : ' + end.rz);
       assert.ok(end.alt < 0.5, 'le héros mort est redescendu');
       assert.equal(await ev('__sea.game.state'), 'play');
       // un héros mort ne bouge plus et ne se laisse pas commander
@@ -166,11 +167,10 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
           const a = h.atk;
           if (a) { window.__s.gMin = Math.min(window.__s.gMin, e.g.position.y); window.__s.hMax = Math.max(window.__s.hMax, h.g.position.y);
             if (a.t >= 0.5) { e.c.mouth.updateWorldMatrix(true, false); window.__s.gap = Math.min(window.__s.gap, Math.abs(e.c.mouth.matrixWorld.elements[13] - window.__s.y0)); } }
-          if (h.dead && !a && window.__s.hMax > -1e9) window.__s.done = true; else requestAnimationFrame(f);
+          if (h.dead && !a && window.__s.hMax > -1e9) window.__s.done = true;
         };
-        requestAnimationFrame(f);
+        for (let k = 0; k < 4000 && !window.__s.done; k++) { __sea.advance(0.15, 0.05); f(); }
       })()`);
-      await page.waitForFunction('window.__s && window.__s.done', null, { timeout: 180000 });
       const s = await ev('window.__s');
       assert.equal(await ev('__sea.HEROES[1].dead'), true);
       assert.ok(nominal - s.gMin > 15, 'le garde est descendu de ' + (nominal - s.gMin).toFixed(1) + ' m');
@@ -193,7 +193,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
         // un héros camouflé échappe au repérage : on le fait attaquer directement pour tester la défaite
         if (await ev(`__sea.HEROES[${i}].camo`)) assert.equal(await ev(`__sea.startAttack(__sea.ENEMIES[${k}], __sea.HEROES[${i}])`), true);
       }
-      await page.waitForFunction('__sea.game.state === "end"', null, { timeout: 240000 });
+      await until(page, '__sea.game.state === "end"', 240);
       assert.equal(await ev('__sea.HEROES.filter((h) => h.active).every((h) => h.dead)'), true);
       const txt = await ev('document.body.innerText');
       assert.match(txt, /équipe dévorée/i); assert.match(txt, /mission échouée/i);

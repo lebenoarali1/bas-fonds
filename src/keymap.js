@@ -10,7 +10,7 @@
 
 export const ACTIONS = [
   { id: 'climb', label: 'Monter', group: 'Altitude', def: ['code:Space'] },
-  { id: 'dive', label: 'Redescendre', group: 'Altitude', def: ['code:KeyB'] },
+  { id: 'dive', label: 'Redescendre d\'un niveau', group: 'Altitude', def: ['code:KeyB'] },
   { id: 'pause', label: 'Pause', group: 'Temps', def: ['code:Digit0', 'code:Numpad0'] },
   { id: 'speed1', label: 'Vitesse 1', group: 'Temps', def: ['code:Digit1', 'code:Numpad1'] },
   { id: 'speed2', label: 'Vitesse 2', group: 'Temps', def: ['code:Digit2', 'code:Numpad2'] },

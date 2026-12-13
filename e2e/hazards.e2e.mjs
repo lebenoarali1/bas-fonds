@@ -1,7 +1,7 @@
 // Coraux dangereux en jeu : zone infranchissable pour les héros, ordres contournés, héros sorti de force d'une zone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('coraux dangereux : les héros contournent la zone et n\'y entrent jamais', { timeout: 600000 }, async (t) => {
   const { browser, page, errors } = await launch();
@@ -43,7 +43,7 @@ test('coraux dangereux : les héros contournent la zone et n\'y entrent jamais',
       const wps = await ev('(() => { const h = __sea.HEROES[1]; return [[h.target.x, h.target.y], ...h.queue.map((q) => [q[0] ?? q.x, q[1] ?? q.y])]; })()');
       for (const [x, z] of wps) assert.ok(Math.hypot(x, z) >= R - 0.01, 'point de passage dans la zone : ' + x + ', ' + z);
       const t0 = await ev('__sea.T');
-      await page.waitForFunction(`(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + 60}; })()`, null, { timeout: 240000 });
+      await until(page, `(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + 60}; })()`, 240);
       const end = await ev('({ x: __sea.HEROES[1].pos.x, z: __sea.HEROES[1].pos.y, minD: window.__minD })');
       assert.ok(end.minD >= R - 0.1, 'le héros n\'est jamais entré dans la zone : ' + end.minD);
       assert.ok(Math.hypot(end.x - 22, end.z) < 2.5, 'il est arrivé de l\'autre côté : ' + JSON.stringify(end));
@@ -53,7 +53,7 @@ test('coraux dangereux : les héros contournent la zone et n\'y entrent jamais',
       await ev('(() => { const h = __sea.HEROES[1]; h.pos.set(-22, 0); h.target = null; h.queue = []; })()'); await settle(page, 0.3);
       await ev('__sea.orderMove(1, 1, 1, false)');
       const t0 = await ev('__sea.T');
-      await page.waitForFunction(`(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + 60}; })()`, null, { timeout: 240000 });
+      await until(page, `(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + 60}; })()`, 240);
       const d = await ev('Math.hypot(__sea.HEROES[1].pos.x, __sea.HEROES[1].pos.y)');
       assert.ok(d >= R - 0.1 && d < R + 2, 'arrêté au bord de la zone : ' + d);
     });
@@ -109,7 +109,7 @@ test('relief infranchissable : une bosse déclarée infranchissable est une zone
       await ev('__sea.orderMove(1, 22, 0, true)');
       assert.ok(await ev('__sea.HEROES[1].queue.length') >= 1, 'des points de passage contournent la bosse');
       const t0 = await ev('__sea.T');
-      await page.waitForFunction(`(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + 60}; })()`, null, { timeout: 240000 });
+      await until(page, `(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t0 + 60}; })()`, 240);
       const end = await ev('({ x: __sea.HEROES[1].pos.x, z: __sea.HEROES[1].pos.y, minD: window.__minD })');
       assert.ok(end.minD >= R - 0.1, 'jamais entré sur la bosse : ' + end.minD);
       assert.ok(Math.hypot(end.x - 22, end.z) < 2.5, 'arrivé de l\'autre côté : ' + JSON.stringify(end));
@@ -117,7 +117,7 @@ test('relief infranchissable : une bosse déclarée infranchissable est une zone
       await ev('(() => { const h = __sea.HEROES[1]; h.pos.set(-20, 40); h.target = null; h.queue = []; })()'); await settle(page, 0.3);
       await ev('__sea.orderMove(1, 0, 40, false)');
       const t1 = await ev('__sea.T');
-      await page.waitForFunction(`(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t1 + 60}; })()`, null, { timeout: 240000 });
+      await until(page, `(() => { const h = __sea.HEROES[1]; return (!h.target && !(h.queue && h.queue.length)) || __sea.T > ${t1 + 60}; })()`, 240);
       assert.ok(await ev('Math.hypot(__sea.HEROES[1].pos.x, __sea.HEROES[1].pos.y - 40)') < 2.5, 'il est monté sur la bosse ordinaire');
     });
 

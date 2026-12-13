@@ -12,6 +12,8 @@
 export const LV_H = 8;
 export const MAX_LEVEL = 4; // niveaux 0 à 4
 export const HOVER_T = 8; // secondes avant la redescente automatique
+/** Durée passée à chaque palier avant de redescendre d'un niveau (VER10) : la redescente automatique se fait niveau par niveau, tous les héros compris. */
+export const DESCENT_STEP_T = HOVER_T;
 export const DESCENT_SPEED = 3; // vitesse de la redescente automatique, en mètres par seconde (un niveau en 2,7 s)
 export const SKY_Y = 60; // altitude de la baleine, en mètres : au dessus du sommet des falaises (46 m), hors de l'échelle des niveaux
 export const FOW_R = 36; // rayon de vision d'un héros dans le brouillard de vision, en mètres
@@ -26,6 +28,136 @@ export const DIFFICULTY = {
 };
 
 import { TAU, clamp } from './math.js';
+
+/**
+ * Réglage « Cônes de vision » des options (DET15) : facteurs appliqués à la portée et à l'ouverture de tous les cônes.
+ * Valeurs de départ jamais jouées, à régler ici.
+ * @type {Record<string, {label: string, range: number, fov: number}>}
+ */
+export const CONE_SCALE = {
+  standard: { label: 'Standard', range: 1, fov: 1 },
+  etendu: { label: 'Étendu', range: 1.25, fov: 1.2 },
+  large: { label: 'Large', range: 1.5, fov: 1.35 },
+};
+/** Réglage par défaut des cônes de vision. */
+export const DEFAULT_CONE = 'etendu';
+/** Ouverture maximale d'un cône, en radians : au delà il deviendrait un demi disque. */
+export const FOV_MAX = 2.6;
+
+/**
+ * Palettes des cônes de vision (DET16), par état : calme, soupçon, alerte. Couleurs [r, g, b] de 0 à 1 ; `alpha` multiplie la transparence propre à chaque sommet.
+ * « Classique » est l'ancienne palette (orange, jaune, rouge) ; « Contrastée » sépare nettement chaque état du sable et des autres états.
+ * @type {Record<string, {label: string, calme: number[], soupcon: number[], alerte: number[], alpha: number}>}
+ */
+export const CONE_PALETTES = {
+  contraste: { label: 'Contrastée', calme: [0, 0, 0.75], soupcon: [0, 0.625, 1], alerte: [1, 0, 0.375], alpha: 2.1 },
+  classique: { label: 'Classique', calme: [1, 0.62, 0.08], soupcon: [1, 0.88, 0.12], alerte: [1, 0.1, 0.08], alpha: 1 },
+};
+/** Palette par défaut des cônes de vision. */
+export const DEFAULT_PALETTE = 'contraste';
+/** Transparence maximale d'un sommet de cône, toutes palettes : au delà le sol ne se lit plus sous le cône. */
+export const FAN_ALPHA_MAX = 0.85;
+/** Largeur du liseré qui borde chaque cône, en mètres. */
+export const FAN_EDGE_W = 0.15;
+/**
+ * Couleur moyenne du sol rendu, mesurée sur une image de chaque carte à la qualité 3 (sRGB de 0 à 255) : sable du Grand récif, roche de la grotte, vase du bagne.
+ * @type {Record<string, number[]>}
+ */
+export const GROUND_COLORS = { sable: [150, 162, 133], roche: [77, 96, 76], vase: [66, 101, 102] };
+/** Seuils d'écart de couleur perçu (CIE ΔE 2000) : sur le sable, et sur la roche et la vase. */
+export const CONTRAST_MIN = { sable: 30, roche: 20, vase: 20 };
+
+/**
+ * Transparence propre à chaque sommet d'un cône de vision : pointe, puis `rows` rangées de `cols + 1` sommets.
+ * @param {number} cols nombre de divisions de l'arc
+ * @param {number} rows nombre de rangées de la pointe au bord
+ * @returns {Float32Array} un coefficient par sommet (0 à 0,7)
+ */
+export function fanAlphas(cols, rows) {
+  const a = new Float32Array(1 + rows * (cols + 1)); a[0] = 0.62;
+  for (let r = 0; r < rows; r++) for (let k = 0; k <= cols; k++) { const u = (k / cols) * 2 - 1; a[1 + r * (cols + 1) + k] = 0.55 * (1 - Math.pow(Math.abs(u), 5)) * Math.pow(1 - r / rows, 0.7) + 0.08; }
+  return a;
+}
+
+/**
+ * Passe une couleur sRGB (0 à 255) en CIE Lab (D65).
+ * @param {number[]} rgb rouge, vert, bleu de 0 à 255
+ * @returns {number[]} [L, a, b]
+ */
+export function toLab(rgb) {
+  const lin = rgb.map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+  const X = (0.4124564 * lin[0] + 0.3575761 * lin[1] + 0.1804375 * lin[2]) / 0.95047, Y = 0.2126729 * lin[0] + 0.7151522 * lin[1] + 0.072175 * lin[2], Z = (0.0193339 * lin[0] + 0.119192 * lin[1] + 0.9503041 * lin[2]) / 1.08883;
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
+}
+/**
+ * Écart de couleur perçu CIE ΔE 2000 entre deux couleurs Lab.
+ * @param {number[]} l1 première couleur [L, a, b]
+ * @param {number[]} l2 seconde couleur [L, a, b]
+ * @returns {number}
+ */
+export function deltaE2000(l1, l2) {
+  const rad = Math.PI / 180, deg = 180 / Math.PI;
+  const C1 = Math.hypot(l1[1], l1[2]), C2 = Math.hypot(l2[1], l2[2]), Cm = (C1 + C2) / 2, G = 0.5 * (1 - Math.sqrt(Math.pow(Cm, 7) / (Math.pow(Cm, 7) + Math.pow(25, 7))));
+  const a1 = (1 + G) * l1[1], a2 = (1 + G) * l2[1], c1 = Math.hypot(a1, l1[2]), c2 = Math.hypot(a2, l2[2]);
+  const hp = (b, a) => { const h = Math.atan2(b, a) * deg; return h < 0 ? h + 360 : h; };
+  const h1 = c1 === 0 ? 0 : hp(l1[2], a1), h2 = c2 === 0 ? 0 : hp(l2[2], a2);
+  const dL = l2[0] - l1[0], dC = c2 - c1;
+  let dh = 0; if (c1 * c2 !== 0) { dh = h2 - h1; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; }
+  const dH = 2 * Math.sqrt(c1 * c2) * Math.sin(dh * rad / 2);
+  const Lm = (l1[0] + l2[0]) / 2, Cb = (c1 + c2) / 2;
+  let hm = h1 + h2; if (c1 * c2 === 0) hm = h1 + h2; else if (Math.abs(h1 - h2) <= 180) hm /= 2; else hm = (h1 + h2 + (h1 + h2 < 360 ? 360 : -360)) / 2;
+  const T = 1 - 0.17 * Math.cos((hm - 30) * rad) + 0.24 * Math.cos(2 * hm * rad) + 0.32 * Math.cos((3 * hm + 6) * rad) - 0.2 * Math.cos((4 * hm - 63) * rad);
+  const dTheta = 30 * Math.exp(-Math.pow((hm - 275) / 25, 2)), Rc = 2 * Math.sqrt(Math.pow(Cb, 7) / (Math.pow(Cb, 7) + Math.pow(25, 7)));
+  const Sl = 1 + 0.015 * Math.pow(Lm - 50, 2) / Math.sqrt(20 + Math.pow(Lm - 50, 2)), Sc = 1 + 0.045 * Cb, Sh = 1 + 0.015 * Cb * T, Rt = -Math.sin(2 * dTheta * rad) * Rc;
+  return Math.sqrt(Math.pow(dL / Sl, 2) + Math.pow(dC / Sc, 2) + Math.pow(dH / Sh, 2) + Rt * (dC / Sc) * (dH / Sh));
+}
+/**
+ * Écart de couleur perçu entre un sol et un cône translucide posé dessus, après mélange avec sa transparence.
+ * @param {number[]} rgbCone couleur du cône, de 0 à 1
+ * @param {number} alpha transparence moyenne du cône, de 0 à 1
+ * @param {number[]} rgbSol couleur du sol, de 0 à 255
+ * @returns {number} ΔE 2000 entre le sol seul et le sol sous le cône
+ */
+export function contrastScore(rgbCone, alpha, rgbSol) {
+  const a = clamp(alpha, 0, 1), mix = rgbSol.map((s, i) => s * (1 - a) + rgbCone[i] * 255 * a);
+  return deltaE2000(toLab(rgbSol), toLab(mix));
+}
+/**
+ * Écart de couleur perçu entre deux cônes de couleurs différentes posés sur le même sol.
+ * @param {number[]} c1 couleur du premier cône, de 0 à 1
+ * @param {number[]} c2 couleur du second cône, de 0 à 1
+ * @param {number} alpha transparence moyenne commune
+ * @param {number[]} rgbSol couleur du sol, de 0 à 255
+ * @returns {number}
+ */
+export function coneSeparation(c1, c2, alpha, rgbSol) {
+  const a = clamp(alpha, 0, 1), mix = (c) => rgbSol.map((s, i) => s * (1 - a) + c[i] * 255 * a);
+  return deltaE2000(toLab(mix(c1)), toLab(mix(c2)));
+}
+/**
+ * Transparence moyenne d'un cône de vision de la palette, pondérée par la surface (les rangées lointaines pèsent plus).
+ * @param {string} palette clé de CONE_PALETTES
+ * @returns {number} de 0 à 1
+ */
+export function paletteAlpha(palette) {
+  const p = CONE_PALETTES[palette] || CONE_PALETTES[DEFAULT_PALETTE], N = 24, M = 8, a = fanAlphas(N, M); let s = 0, w = 0;
+  for (let r = 0; r < M; r++) for (let k = 0; k <= N; k++) { const wt = r + 0.5; s += Math.min(FAN_ALPHA_MAX, a[1 + r * (N + 1) + k] * p.alpha) * wt; w += wt; }
+  return clamp(s / w, 0, 1);
+}
+
+/**
+ * Forme d'un cône de vision : portée et ouverture, lues par le dessin, la détection, l'éditeur et les PNJ.
+ * @param {{range: number, fov: number}} def portée et ouverture de l'espèce (ENEMY_DEF)
+ * @param {number} difficulty multiplicateur de portée de la difficulté (et des effets en cours)
+ * @param {string} coneSetting clé de CONE_SCALE ; une clé inconnue vaut le réglage par défaut
+ * @param {number} [charVision] multiplicateur de portée de l'atelier des personnages
+ * @returns {{range: number, fov: number}}
+ */
+export function coneShape(def, difficulty, coneSetting, charVision = 1) {
+  const s = CONE_SCALE[coneSetting] || CONE_SCALE[DEFAULT_CONE];
+  return { range: def.range * difficulty * charVision * s.range, fov: Math.min(FOV_MAX, def.fov * s.fov) };
+}
 /**
  * Différence d'angle la plus courte entre deux caps, ramenée dans [-π, π].
  * @param {number} a angle en radians
@@ -138,17 +270,31 @@ export function enemySees(e, h) {
 export const climb = (lvl, lvMax) => (lvl >= lvMax ? { lvl, atMax: true } : { lvl: lvl + 1, atMax: false });
 
 /**
- * Minuteur de redescente : les héros poissons ne redescendent pas seuls.
+ * Minuteur de redescente par paliers (VER10) : quand il tombe à zéro le héros descend d'un seul niveau, puis le minuteur repart de `DESCENT_STEP_T` tant qu'il reste en altitude.
+ * Tous les héros redescendent, la Murène comprise.
  * @param {number} lvl niveau actuel
  * @param {number} timer secondes restantes
  * @param {number} dt temps écoulé
- * @param {boolean} fish vrai pour un héros poisson
  * @returns {{lvl:number,timer:number}}
  */
-export function tickDescent(lvl, timer, dt, fish) {
-  if (lvl <= 0 || fish) return { lvl, timer };
+export function tickDescent(lvl, timer, dt) {
+  if (lvl <= 0) return { lvl, timer };
   const t = timer - dt;
-  return t <= 0 ? { lvl: 0, timer: 0 } : { lvl, timer: t };
+  if (t > 0) return { lvl, timer: t };
+  const n = lvl - 1;
+  return { lvl: n, timer: n > 0 ? DESCENT_STEP_T : 0 };
+}
+
+/**
+ * Touche de redescente (VER09) : le héros descend d'un niveau, sans aller sous le plancher imposé par un obstacle au dessus duquel il se trouve.
+ * @param {number} lvl niveau actuel
+ * @param {number} [floor] niveau minimal imposé par un obstacle
+ * @returns {{lvl:number,timer:number,changed:boolean}} nouveau niveau, minuteur du palier (0 au sol) et vrai si le niveau a changé
+ */
+export function diveRule(lvl, floor = 0) {
+  const n = Math.max(floor, lvl - 1);
+  if (lvl <= 0 || n >= lvl) return { lvl, timer: lvl > 0 ? DESCENT_STEP_T : 0, changed: false };
+  return { lvl: n, timer: n > 0 ? DESCENT_STEP_T : 0, changed: true };
 }
 
 /**

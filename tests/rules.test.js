@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { panStep, PAN_RATE, LV_H, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
+import { diveRule, DESCENT_STEP_T, panStep, PAN_RATE, LV_H, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, a + ' vs ' + b);
 
@@ -86,10 +86,23 @@ test('montée : limite par héros', () => {
 });
 
 test('redescente automatique sauf poisson', () => {
-  assert.deepEqual(tickDescent(2, HOVER_T, 1, false), { lvl: 2, timer: HOVER_T - 1 });
-  assert.deepEqual(tickDescent(2, 0.5, 1, false), { lvl: 0, timer: 0 });
-  assert.deepEqual(tickDescent(4, 0.5, 1, true), { lvl: 4, timer: 0.5 });
-  assert.deepEqual(tickDescent(0, 0, 1, false), { lvl: 0, timer: 0 });
+  assert.deepEqual(tickDescent(2, HOVER_T, 1), { lvl: 2, timer: HOVER_T - 1 });
+  assert.deepEqual(tickDescent(2, 0.5, 1), { lvl: 1, timer: DESCENT_STEP_T }, 'un seul niveau à la fois');
+  assert.deepEqual(tickDescent(1, 0.5, 1), { lvl: 0, timer: 0 });
+  assert.deepEqual(tickDescent(0, 0, 1), { lvl: 0, timer: 0 });
+  assert.equal(DESCENT_STEP_T, HOVER_T);
+  // 3 niveaux : trois paliers de DESCENT_STEP_T, aucun saut direct au sol (VER10), valable pour tous les héros
+  let s = { lvl: 3, timer: DESCENT_STEP_T }, seen = [3];
+  for (let i = 0; i < 400; i++) { s = tickDescent(s.lvl, s.timer, 0.1); if (seen.at(-1) !== s.lvl) seen.push(s.lvl); }
+  assert.deepEqual(seen, [3, 2, 1, 0]);
+});
+
+test('touche de redescente : un niveau à la fois, jamais sous le plancher (VER09)', () => {
+  assert.deepEqual(diveRule(3), { lvl: 2, timer: DESCENT_STEP_T, changed: true });
+  assert.deepEqual(diveRule(1), { lvl: 0, timer: 0, changed: true });
+  assert.deepEqual(diveRule(0), { lvl: 0, timer: 0, changed: false });
+  assert.deepEqual(diveRule(2, 2), { lvl: 2, timer: DESCENT_STEP_T, changed: false });
+  assert.deepEqual(diveRule(3, 2), { lvl: 2, timer: DESCENT_STEP_T, changed: true });
 });
 
 test('course et échelle de temps', () => {
@@ -170,4 +183,36 @@ test('flèches de caméra : relatives à la vue, normalisées, proportionnelles 
   const q = panStep({ up: true }, Math.PI / 2, 40, 0.1); near(q.dx, -PAN_RATE * 40 * 0.1); near(q.dz, 0, 1e-9);
   // plus loin, plus vite
   assert.ok(Math.hypot(panStep({ up: true }, 0, 80, 0.1).dz, 0) > Math.hypot(up.dz, 0));
+});
+
+test('cônes de vision : réglage Standard, Étendu, Large, borné à 2,6 rad (DET15)', async () => {
+  const { coneShape, CONE_SCALE, DEFAULT_CONE, FOV_MAX } = await import('../src/rules.js');
+  const def = { range: 10, fov: 1.2 };
+  assert.deepEqual(CONE_SCALE.standard, { label: 'Standard', range: 1, fov: 1 });
+  assert.equal(DEFAULT_CONE, 'etendu');
+  assert.deepEqual(coneShape(def, 1, 'standard'), { range: 10, fov: 1.2 });
+  const e = coneShape(def, 1, 'etendu'); assert.ok(Math.abs(e.range - 12.5) < 1e-9 && Math.abs(e.fov - 1.44) < 1e-9);
+  const l = coneShape(def, 1.25, 'large', 0.8); assert.ok(Math.abs(l.range - 10 * 1.25 * 0.8 * 1.5) < 1e-9);
+  assert.equal(coneShape({ range: 5, fov: 2.4 }, 1, 'large').fov, FOV_MAX, 'ouverture bornée');
+  assert.deepEqual(coneShape(def, 1, 'nimporte'), coneShape(def, 1, DEFAULT_CONE), 'clé inconnue : réglage par défaut');
+});
+
+test('palette Contrastée : chaque état tranche sur le sol et sur les autres états (DET16)', async () => {
+  const { CONE_PALETTES, DEFAULT_PALETTE, GROUND_COLORS, CONTRAST_MIN, contrastScore, coneSeparation, paletteAlpha, deltaE2000, toLab } = await import('../src/rules.js');
+  assert.equal(DEFAULT_PALETTE, 'contraste');
+  assert.ok(Object.hasOwn(CONE_PALETTES, 'classique'), 'l\'ancienne palette reste disponible');
+  assert.ok(deltaE2000(toLab([255, 255, 255]), toLab([0, 0, 0])) > 99, 'blanc contre noir');
+  assert.ok(deltaE2000(toLab([120, 120, 120]), toLab([120, 120, 120])) < 1e-9, 'deux couleurs égales');
+  const P = CONE_PALETTES.contraste, a = paletteAlpha('contraste'), etats = ['calme', 'soupcon', 'alerte'];
+  for (const g of Object.keys(GROUND_COLORS)) for (const s of etats) {
+    const de = contrastScore(P[s], a, GROUND_COLORS[g]);
+    assert.ok(de >= CONTRAST_MIN[g], `${s} sur ${g} : ΔE ${de.toFixed(1)} < ${CONTRAST_MIN[g]}`);
+  }
+  for (const g of Object.keys(GROUND_COLORS)) for (const [x, y] of [['calme', 'soupcon'], ['calme', 'alerte'], ['soupcon', 'alerte']]) {
+    const de = coneSeparation(P[x], P[y], a, GROUND_COLORS[g]);
+    assert.ok(de >= 30, `${x} et ${y} sur ${g} : ΔE ${de.toFixed(1)} < 30`);
+  }
+  // la palette Classique perd bien l'orange et le jaune sur le sable (c'est le constat de Benoît)
+  const C = CONE_PALETTES.classique, ac = paletteAlpha('classique');
+  assert.ok(contrastScore(C.calme, ac, GROUND_COLORS.sable) < 30, 'orange classique sur sable');
 });

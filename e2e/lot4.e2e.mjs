@@ -1,0 +1,62 @@
+// Lot 4 de la v2.1 : toit de la prison (NIV25), libération de Crabe et de Murène dans les deux ordres (NIV26), scènes parlées figées (SCN03).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { launch, settle, until } from './helpers.mjs';
+
+test('toit, ordre des libérations, scènes parlées figées', { timeout: 900000 }, async (t) => {
+  const { browser, page, errors } = await launch({ width: 1366, height: 768 });
+  const ev = (code) => page.evaluate(code);
+  const step = (name, fn) => t.test(name, fn);
+  /** Choisit la mission 1 dans le menu (cartes intégrées). */
+  const openBagne = async () => {
+    await page.click('.scr.on .mb:has-text("Cartes et éditeur")'); await page.click('.scr.on .lc:has-text("Mission 1")');
+    await until(page, '__sea.level && __sea.level.name === "Bagne de la Vase"', 60);
+  };
+  const start = async () => { await ev('__sea.startMission()'); await page.waitForFunction('__sea.state === "play"'); await skipAll(); };
+  const skipAll = async () => { for (let n = 0; n < 60 && await ev('__sea.cinemaOn() || __sea.cinema.list.length > 0'); n++) { await ev('__sea.cinemaSkip()'); await settle(page, 0.5); } };
+  try {
+    await openBagne();
+
+    await step('toit : Seiche sous le toit ne monte pas au niveau 2, hors du toit elle y monte', async () => {
+      await start();
+      const r = await ev('(() => { const t = (__sea.level.objects || []).find((o) => o.t === "toit"); return t ? { x: t.x, z: t.z, y: t.y } : null; })()');
+      assert.ok(r, 'la carte a un toit');
+      const si = await ev('__sea.HEROES.findIndex((h) => h.id === "seiche")');
+      await ev(`(() => { const h = __sea.HEROES[${si}]; h.target = null; h.queue = []; h.lvl = 0; h.alt = 0; h.pos.set(${r.x}, ${r.z}); })()`);
+      await ev(`__sea.climb(${si})`); await ev(`__sea.climb(${si})`); await ev(`__sea.climb(${si})`);
+      const under = await ev(`__sea.HEROES[${si}].lvl`);
+      assert.ok(under <= 1, 'sous le toit : niveau ' + under);
+      await ev(`(() => { const h = __sea.HEROES[${si}]; h.lvl = 0; h.alt = 0; h.pos.set(${r.x + 60}, ${r.z}); })()`);
+      await ev(`__sea.climb(${si})`); await ev(`__sea.climb(${si})`);
+      assert.equal(await ev(`__sea.HEROES[${si}].lvl`), 2, 'hors du toit : niveau 2');
+    });
+
+    for (const [name, first, second, ev1, absent] of [['Murène puis Crabe', 'murene', 'crabe', 'c_apres_murene', 'm_apres_crabe'], ['Crabe puis Murène', 'crabe', 'murene', 'm_apres_crabe', 'c_apres_murene']]) {
+      await step('libérations : ' + name + ', la scène du second part, celle de l\'autre ordre non', async () => {
+        await start();
+        await ev(`__sea.unlockHero('${first}')`); await skipAll(); await settle(page, 0.5);
+        assert.equal(await ev(`__sea.firedEv.has('${ev1}')`), false, 'pas avant le second');
+        await ev(`__sea.unlockHero('${second}')`); await settle(page, 0.2);
+        assert.equal(await ev(`__sea.firedEv.has('${ev1}')`), true, 'événement du second');
+        assert.equal(await ev(`__sea.firedEv.has('${absent}')`), false, 'pas l\'autre ordre');
+        const seen = await ev('JSON.stringify([__sea.cinema.scene && __sea.cinema.scene.id, __sea.cinema.list.map((s) => s.id), [...__sea.dialog.shown].length])');
+        assert.ok(seen.length > 0, seen);
+      });
+    }
+
+    await step('scène parlée : le monde est figé, les ordres refusés, la caméra suit le locuteur, Entrée passe la réplique', async () => {
+      await start();
+      await ev('__sea.setOpt && 0');
+      await ev(`__sea.playScene('A1a')`); await settle(page, 0.1);
+      assert.equal(await ev('__sea.cinemaOn()'), true, 'la scène fige');
+      const t0 = await ev('__sea.T'); await settle(page, 0.5);
+      assert.equal(await ev('__sea.T'), t0, 'le temps de jeu ne coule pas');
+      await ev('__sea.cinemaSkip()'); await ev('__sea.cinemaSkip()'); await settle(page, 0.3);
+      assert.equal(await ev('__sea.cinemaOn()'), false, 'double appui : la scène est passée');
+      await settle(page, 0.5);
+      assert.ok((await ev('__sea.T')) > t0, 'le jeu repart');
+    });
+
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

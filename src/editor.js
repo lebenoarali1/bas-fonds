@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
-import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
+import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, WALL_HZ_MIN, ROOF, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
 import { SPEAKER_IDS, SPEAKERS, DIALOG, lineChars, textRoom } from './dialog.js';
 import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, propStart } from './props.js';
 import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
@@ -49,7 +49,7 @@ export const TOOLS = [
   { id: 'enemy', name: 'Ennemis et PNJ', key: '5', hint: 'Clic : poser un ennemi au niveau choisi, ou un PNJ (tortue, raie, hippocampe). Cliquer un PNJ en mode Sélection montre sa trajectoire, qu\'on peut déplacer point par point.' },
   { id: 'patrol', name: 'Patrouille', key: '6', hint: 'Choisir un ennemi, puis cliquer pour ajouter ses points de passage dans l\'ordre. Retour arrière : retirer le dernier point.' },
   { id: 'mark', name: 'Départ, objectif', key: '7', hint: 'Clic : placer le départ de l\'équipe ou l\'épave à atteindre.' },
-  { id: 'wall', name: 'Mur', key: '9', hint: 'Deux clics : début, puis fin du mur. Épaisseur et hauteur à droite, au pas de 0,5 m ; le cadre vert montre le volume. Alt : sans aimantation. Échap : annuler. En mode Sélection : glisser un bout pour le déplacer.' },
+  { id: 'wall', name: 'Falaise intermédiaire', key: '9', hint: 'Falaise intermédiaire (objet « mur ») pour délimiter des passages. Deux clics : début, puis fin de la falaise. Épaisseur et hauteur à droite, au pas de 0,5 m ; le cadre vert montre le volume. Alt : sans aimantation. Échap : annuler. En mode Sélection : glisser un bout pour le déplacer.' },
   { id: 'prop', name: 'Interactifs', key: '0', hint: 'Clic : poser un objet interactif (levier, cage, râtelier, registre, clé, filet, herse, lanterne, treuil, lampe). Herse : deux clics, début puis fin. Héros autorisés, durée et liaisons se règlent à droite. Alt : sans aimantation. Échap : annuler.' },
   { id: 'hstart', name: 'Départ par héros', key: 'H', code: 'KeyH', hint: 'Clic : placer le départ du héros choisi (un marqueur de sa couleur), enfermé ou libre. Sans départ séparé, les quatre héros partent groupés autour du départ de l\'équipe.' },
   { id: 'spawn', name: 'Point d\'apparition', key: 'P', code: 'KeyP', hint: 'Clic : poser un point où arrivent les renforts quand un garde donne l\'alerte (8 au plus). Un point doit être hors des murs, hors des zones dangereuses et à plus de 14 m du départ ; le cercle montre la distance minimale aux héros. Glisser pour déplacer.' },
@@ -75,14 +75,14 @@ const NPC_COL = { tortue: 0x8fdc6a, raie: 0xd9b987, hippo: 0xffd24a, lampion: 0x
 /** PNJ qui restent sur un seul point, sans trajectoire. */
 const fixedPt = (/** @type {string} */ k) => k === 'hippo' || k === 'lampion';
 const NPC_LOOP = { tortue: 14, raie: 18 };
-const OBJ_NAMES = { wall: 'Mur', pillar: 'Pilier de roche', bommie: 'Tête de corail', hazard: 'Corail dangereux', arch: 'Arche', vent: 'Cheminée' };
+const OBJ_NAMES = { toit: 'Toit', wall: 'Falaise intermédiaire', pillar: 'Pilier de roche', bommie: 'Tête de corail', hazard: 'Corail dangereux', arch: 'Arche', vent: 'Cheminée' };
 /**
  * Champ de forme d'un corail neuf : la forme choisie, ou une forme tirée au hasard pour « varié ». La tête ronde d'origine n'écrit rien.
  * @param {string} choice 'varied' ou une clé de CORAL
  * @returns {{k?: string}}
  */
 const coralShape = (choice) => { const k = choice === 'varied' || !CORAL[choice] ? CORAL_KINDS[Math.floor(Math.random() * CORAL_KINDS.length)] : choice; return k === 'head' ? {} : { k }; };
-const OBJ_DEF = { pillar: () => ({ t: 'pillar', r: 2, h: 7, yaw: r2(Math.random() * 3) }), bommie: (c) => ({ t: 'bommie', s: 2, sy: 1, yaw: r2(Math.random() * TAU), ...coralShape(c) }), hazard: (c) => ({ t: 'bommie', s: 2.4, sy: 1, yaw: r2(Math.random() * TAU), ...coralShape(c), hz: 6 }), arch: () => ({ t: 'arch', s: 1.2, yaw: r2(Math.random() * TAU) }) };
+const OBJ_DEF = { pillar: () => ({ t: 'pillar', r: 2, h: 7, yaw: r2(Math.random() * 3) }), bommie: (c) => ({ t: 'bommie', s: 2, sy: 1, yaw: r2(Math.random() * TAU), ...coralShape(c) }), hazard: (c) => ({ t: 'bommie', s: 2.4, sy: 1, yaw: r2(Math.random() * TAU), ...coralShape(c), hz: 6 }), arch: () => ({ t: 'arch', s: 1.2, yaw: r2(Math.random() * TAU) }), toit: () => ({ t: 'toit', w: 16, d: 16, y: ROOF.yDef }) };
 const LOOP = { baudroie: 12, requin: 22, homard: 8, baleine: 30 };
 
 /**
@@ -236,7 +236,7 @@ export function createEditor(api) {
   const radiusOf = (s) => {
     const it = itemOf(s); if (!it) return 3;
     switch (s.kind) {
-      case 'object': return it.t === 'wall' ? it.w / 2 : it.t === 'pillar' ? it.r : it.t === 'bommie' ? coralRadius(it) : 3.6 * it.s;
+      case 'object': return it.t === 'wall' ? it.w / 2 : it.t === 'toit' ? Math.max(it.w, it.d) / 2 : it.t === 'pillar' ? it.r : it.t === 'bommie' ? coralRadius(it) : 3.6 * it.s;
       case 'prop': return it.k === 'herse' ? Math.max(2, it.w / 2) : 2; case 'hstart': return 2.2; case 'spawn': return 2.2;
       case 'trigger': return it.r; case 'zone': return it[2]; case 'reef': return it[2]; case 'bump': return it[2];
       case 'start': return 3; case 'objective': return 6; case 'room': return Math.min(it[2], it[3]) * 0.5; case 'passage': return it[4] * 0.5; case 'mouth': return it[3] * 0.5; default: return 2.4;
@@ -314,7 +314,7 @@ export function createEditor(api) {
       if (live) c.push({ kind: 'npc', i, wp: 0, x: live.x, z: live.z, r: 3.4, p: 1, live: true });
     });
     L.sonars.forEach((p, i) => c.push({ kind: 'sonar', i, x: p[0], z: p[1], r: 2.4, p: 0 }));
-    L.objects.forEach((o, i) => c.push(o.t === 'wall' ? { kind: 'object', i, x: o.x, z: o.z, r: o.w / 2, seg: [o.ax, o.az, o.bx, o.bz], p: 1 } : { kind: 'object', i, x: o.x, z: o.z, r: o.t === 'pillar' ? o.r : o.t === 'bommie' ? coralRadius(o) : 3.6 * o.s, p: 1 }));
+    L.objects.forEach((o, i) => c.push(o.t === 'wall' ? { kind: 'object', i, x: o.x, z: o.z, r: o.w / 2, seg: [o.ax, o.az, o.bx, o.bz], p: 1 } : { kind: 'object', i, x: o.x, z: o.z, r: o.t === 'toit' ? Math.max(o.w, o.d) / 2 : o.t === 'pillar' ? o.r : o.t === 'bommie' ? coralRadius(o) : 3.6 * o.s, p: 1 }));
     const sw = ed.sel && ed.sel.kind === 'object' && L.objects[ed.sel.i] && L.objects[ed.sel.i].t === 'wall' ? ed.sel.i : -1;
     if (sw >= 0) { const o = L.objects[sw]; c.push({ kind: 'wallend', i: sw, wp: 0, x: o.ax, z: o.az, r: 2.2, p: 0 }, { kind: 'wallend', i: sw, wp: 1, x: o.bx, z: o.bz, r: 2.2, p: 0 }); }
     if (ed.view.prop) (L.props || []).forEach((o, i) => c.push(o.k === 'herse' ? { kind: 'prop', i, x: (o.x + o.x2) / 2, z: (o.z + o.z2) / 2, r: Math.max(1.5, o.w / 2), seg: [o.x, o.z, o.x2, o.z2], p: 1 } : { kind: 'prop', i, x: o.x, z: o.z, r: 2, p: 1 }));
@@ -878,6 +878,7 @@ export function createEditor(api) {
     }
     L.terrain.faults.forEach((f) => { const g = faultGeom(f); addLine([new THREE.Vector3(g.x, H(g.x, g.z) + 0.8, g.z), new THREE.Vector3(g.ex, H(g.ex, g.ez) + 0.8, g.ez)], 0xffa94d, 0.95, false, 8); circle(g.ex, g.ez, g.cr, 0xffa94d, 0.85); dot(g.x, g.z, 1.2, 0xffa94d); });
     if (ed.drag && ed.drag.stamps) ed.drag.stamps.forEach((b) => circle(b[0], b[1], b[2], 0xffffff, 0.9));
+    L.objects.forEach((o) => { if (o.t === 'toit') { const y = o.y + ROOF.th, a = o.x - o.w / 2, b = o.x + o.w / 2, c0 = o.z - o.d / 2, d0 = o.z + o.d / 2; addLine([new THREE.Vector3(a, y, c0), new THREE.Vector3(b, y, c0), new THREE.Vector3(b, y, d0), new THREE.Vector3(a, y, d0)], 0xffd25a, 0.9, true, 8); } });
     // mur sélectionné : cadre du volume et poignées aux deux bouts ; départ d'un mur en cours de pose
     const sw = ed.sel && ed.sel.kind === 'object' ? L.objects[ed.sel.i] : null;
     if (sw && sw.t === 'wall') { setBox(wallSel, sw.ax, sw.az, sw.bx, sw.bz, sw.w, sw.h); disc(sw.ax, sw.az, 1.6, 0x7dffb0); disc(sw.bx, sw.bz, 1.6, 0x7dffb0); } else wallSel.visible = false;
@@ -914,7 +915,7 @@ export function createEditor(api) {
     const h = ed.hover; if (!h || !ed.on || ed.paused) { ghost.visible = false; updateGrid(); return; }
     const t = ed.tool, o = ed.o[t]; let r = 0, col = 0xffffff;
     if (t === 'relief') { r = o.r; col = o.mode === 'down' ? 0xff7a6a : o.mode === 'erase' ? 0xffd166 : o.mode === 'canyon' ? 0x6fe3ff : o.mode === 'fault' ? 0xffa94d : o.mode === 'room' || o.mode === 'passage' ? 0xc9a8ff : o.mode === 'mouth' ? 0x8be9ff : o.mode === 'up' && o.imp ? 0xff2d2d : 0x7dffb0; if (o.mode === 'mouth') r = 8; if (o.mode === 'fault') r = 3; if (o.mode === 'room') r = 12; if (o.mode === 'passage') r = 3; }
-    else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'hazard' ? 6 : o.kind === 'arch' ? 4.3 : 1.2; col = o.kind === 'hazard' ? 0xff5a4a : 0xcfe8ff; }
+    else if (t === 'object') { r = o.kind === 'pillar' ? 2 : o.kind === 'bommie' ? 2.2 : o.kind === 'hazard' ? 6 : o.kind === 'arch' ? 4.3 : o.kind === 'toit' ? 8 : 1.2; col = o.kind === 'hazard' ? 0xff5a4a : 0xcfe8ff; }
     else if (t === 'wall') { r = o.w / 2; col = 0x7dffb0; }
     else if (t === 'prop') { r = 1.8; col = PROP_COL[o.kind]; }
     else if (t === 'hstart') { r = 2.2; col = HERO_COL[o.hero]; }
@@ -1028,7 +1029,7 @@ export function createEditor(api) {
       if (o.mode === 'up' || o.mode === 'down') box.append(range('Force', o.h, 0.3, 4, 0.1, (v) => v.toFixed(1) + ' m', (v) => { o.h = v; re(); }));
       box.append(el('p', 'tip', o.mode === 'room' ? 'Un clic pose une salle ovale (clic sur une salle existante : la choisir). Réglez sa taille et sa direction dans la sélection. ' + ed.L.terrain.cave.rooms.length + ' sur ' + LIMITS.rooms + '.' : o.mode === 'mouth' ? 'Un clic près d\'un bord perce une bouche ouverte sur la mer, reliée à la salle la plus proche. L\'entrée est la bouche proche du départ, la sortie celle proche de l\'épave. ' + ed.L.terrain.cave.mouths.length + ' sur ' + LIMITS.mouths + '.' : o.mode === 'passage' ? (ed.pending ? 'Cliquez sur la salle d\'arrivée.' : 'Deux clics, de salle à salle, tracent un passage. ' + ed.L.terrain.cave.passages.length + ' sur ' + LIMITS.passages + '.') : o.mode === 'erase' ? 'Efface les coups de pinceau dans le rayon (pas les récifs de base).' : o.mode === 'canyon' ? 'Chaque clic ajoute un point au canyon, relié au précédent. Le curseur règle sa profondeur.' : o.mode === 'fault' ? 'Un clic près d\'un bord perce une faille : couloir praticable avec une salle au fond. Réglez-la dans la sélection. ' + ed.L.terrain.faults.length + ' sur ' + LIMITS.faults + '.' : (o.mode === 'up' && o.imp ? 'Relief couvert de coraux dangereux : zone rouge interdite aux héros, qu\'ils contournent. ' : 'Maintenez et glissez pour peindre. ') + ed.L.terrain.bumps.length + ' coups sur ' + LIMITS.bumps + '.'));
     } else if (t === 'object') {
-      box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['hazard', 'Corail dangereux'], ['arch', 'Arche'], ['vent', 'Cheminée']], o.kind, (v) => { o.kind = v; re(); }));
+      box.append(seg([['pillar', 'Pilier'], ['bommie', 'Corail'], ['hazard', 'Corail dangereux'], ['arch', 'Arche'], ['vent', 'Cheminée'], ['toit', 'Toit'], ['wall', 'Falaise intermédiaire']], o.kind, (v) => { if (v === 'wall') { setTool('wall'); return; } o.kind = v; re(); }));
       if (o.kind === 'bommie' || o.kind === 'hazard') box.append(seg([['varied', 'Varié'], ...CORAL_KINDS.map((k) => [k, CORAL[k].name])], o.coral, (v) => { o.coral = v; re(); }));
       box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : o.kind === 'hazard' ? 'Corail rouge entouré d\'une zone interdite aux héros, à contourner. Réglez son rayon (2 à ' + HAZARD_MAX + ' m) dans la sélection. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
     } else if (t === 'wall') {
@@ -1106,7 +1107,14 @@ export function createEditor(api) {
       title(it.t === 'bommie' && it.hz > 0 ? OBJ_NAMES.hazard : OBJ_NAMES[it.t]); posF();
       if (it.t === 'wall') {
         field(box, 'Épaisseur (m)', () => it.w, (v) => { it.w = r2(v); }, { min: WALL.wMin, max: WALL.wMax, step: 0.5 }); field(box, 'Hauteur (m)', () => it.h, (v) => { it.h = r2(v); }, { min: WALL.hMin, max: WALL.hMax, step: 0.5 });
+        field(box, 'Corail dangereux', () => (it.hz > 0 ? 1 : 0), (v) => { if (+v === 1) it.hz = it.hz > 0 ? it.hz : 2; else delete it.hz; }, { opts: [[0, 'Non'], [1, 'Oui']] });
+        if (it.hz > 0) field(box, 'Rayon du danger (m)', () => it.hz, (v) => { it.hz = r2(clamp(Math.round(+v * 2) / 2, WALL_HZ_MIN, HAZARD_MAX)); }, { min: WALL_HZ_MIN, max: HAZARD_MAX, step: 0.5 });
         box.appendChild(el('div', 'tip', 'Longueur ' + r2(Math.hypot(it.bx - it.ax, it.bz - it.az)) + ' m. Glissez un bout (disque vert) pour l\'allonger ou le tourner. R tourne le mur, + et - l\'allongent ou le raccourcissent.'));
+      }
+      else if (it.t === 'toit') {
+        field(box, 'Largeur (m)', () => it.w, (v) => { it.w = r2(v); }, { min: ROOF.sMin, max: ROOF.sMax, step: 1 }); field(box, 'Profondeur (m)', () => it.d, (v) => { it.d = r2(v); }, { min: ROOF.sMin, max: ROOF.sMax, step: 1 });
+        field(box, 'Altitude du dessous (m)', () => it.y, (v) => { it.y = clamp(Math.round(+v / ROOF.yStep) * ROOF.yStep, ROOF.yMin, ROOF.yMax); }, { min: ROOF.yMin, max: ROOF.yMax, step: ROOF.yStep });
+        box.appendChild(el('div', 'tip', 'Un toit ferme un volume par le haut : sous lui un héros ne monte pas au delà du niveau qui tient dessous, et au dessus il ne redescend pas sous lui. Il ne gêne pas la marche.'));
       }
       else if (it.t === 'pillar') { field(box, 'Rayon', () => it.r, (v) => { it.r = r2(v); }, { min: 0.6, max: 6, step: 0.1 }); field(box, 'Hauteur', () => it.h, (v) => { it.h = r2(v); }, { min: 2, max: 16, step: 0.5 }); }
       else if (it.t === 'bommie') {
@@ -1115,7 +1123,7 @@ export function createEditor(api) {
         field(box, 'Zone dangereuse (m, 0 : aucune)', () => it.hz || 0, (v) => { if (+v > 0) it.hz = r2(clamp(+v, HAZARD_MIN, HAZARD_MAX)); else delete it.hz; }, { min: 0, max: HAZARD_MAX, step: 1 });
       }
       else field(box, 'Taille', () => it.s, (v) => { it.s = r2(v); }, { min: 0.6, max: 2.4, step: 0.1 });
-      if (it.t !== 'wall') field(box, 'Rotation (°)', () => deg(it.yaw), (v) => { it.yaw = r2(rad(v)); }, { min: 0, max: 360, step: 15 });
+      if (it.t !== 'wall' && it.t !== 'toit') field(box, 'Rotation (°)', () => deg(it.yaw), (v) => { it.yaw = r2(rad(v)); }, { min: 0, max: 360, step: 15 });
     } else if (s.kind === 'vent') { title('Cheminée'); posF(); }
     else if (s.kind === 'enemy') {
       title(ENEMY_NAMES[it.k] + ' ' + (s.i + 1) + (it.test ? ' (rangée d\'essai)' : '')); posF();

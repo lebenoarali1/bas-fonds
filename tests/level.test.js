@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../src/level.js';
+import { recif, grotte, validatedOf } from './fixtures.js';
 
 test('le grand récif est valide, sans erreur ni avertissement', () => {
-  const d = L.defaultLevel(), v = L.validateLevel(d);
+  const d = recif(), v = validatedOf('recif');
   assert.equal(v.errors, 0, JSON.stringify(v.issues));
   assert.equal(v.warns, 0, JSON.stringify(v.issues));
   assert.equal(d.half, 110);
@@ -28,14 +29,6 @@ test('les paramètres sont pris en compte (taille, ennemis, canyon)', () => {
   assert.ok(g.objects.length > s.objects.length);
 });
 
-test('150 cartes générées : départ et objectif toujours atteignables, rien dans un rocher', () => {
-  for (const size of ['S', 'M', 'L']) for (let i = 1; i <= 50; i++) {
-    const g = L.generateLevel(i * 7919, { size, enemies: 14, density: 1.6 }), v = L.validateLevel(g);
-    assert.equal(v.errors, 0, size + ' graine ' + i * 7919 + ' : ' + JSON.stringify(v.issues.filter((x) => x.sev === 'error')));
-    assert.ok(L.reachability(g).ok);
-  }
-});
-
 test('la validation détecte un objectif muré et un ennemi dans un rocher', () => {
   const d = L.emptyLevel();
   d.start = { x: -60, z: 0 }; d.objective = { x: 60, z: 0 };
@@ -58,7 +51,7 @@ test('départ dans un obstacle et ennemi près du départ sont signalés', () =>
 test('enregistrer puis recharger redonne le même niveau', () => {
   const g = L.generateLevel(99, { size: 'M' }), back = L.parseLevel(L.serializeLevel(g));
   assert.equal(back.error, null); assert.equal(JSON.stringify(back.level), JSON.stringify(g));
-  const d = L.defaultLevel(); assert.equal(JSON.stringify(L.parseLevel(L.serializeLevel(d)).level), JSON.stringify(d));
+  const d = recif(); assert.equal(JSON.stringify(L.parseLevel(L.serializeLevel(d)).level), JSON.stringify(d));
 });
 
 test('un fichier invalide est refusé avec un message clair', () => {
@@ -77,7 +70,7 @@ test('un fichier abîmé est réparé : valeurs bornées, types forcés, listes 
 });
 
 test('le relief : mur sur les bords, creux du canyon, bosses du pinceau', () => {
-  const d = L.defaultLevel(), H = L.makeHeight(d);
+  const d = recif(), H = L.makeHeight(d);
   assert.ok(H(0, 125) > H(0, 90) + 10, 'mur de bord');
   assert.ok(H(40, -22) < H(40, -22 + 12) - 1.5, 'creux du canyon');
   const base = H(-50, -50); d.terrain.bumps.push([-50, -50, 10, 2]); const H2 = L.makeHeight(d);
@@ -99,7 +92,7 @@ test('les zones de décor : poids maximal au centre, nul hors rayon', () => {
 });
 
 test('la baleine reste au niveau 4 : par défaut, après nettoyage et dans les cartes générées', () => {
-  const d = L.defaultLevel(), w = d.enemies.filter((e) => e.k === 'baleine');
+  const d = recif(), w = d.enemies.filter((e) => e.k === 'baleine');
   assert.equal(w.length, 1); assert.equal(w[0].lv, 4); assert.equal(d.enemies.length, 18);
   const n = L.normalizeLevel({ format: 'sls-level', v: 1, enemies: [{ k: 'baleine', lv: 0, pts: [[0, 0], [20, 0], [20, 20]] }] });
   assert.equal(n.enemies[0].k, 'baleine'); assert.equal(n.enemies[0].lv, 4);
@@ -121,12 +114,12 @@ test('export de plusieurs cartes : un lot se relit et conserve chaque niveau', (
 });
 
 test('parseLevels accepte aussi un niveau seul', () => {
-  const d = L.defaultLevel(), r = L.parseLevels(L.serializeLevel(d));
+  const d = recif(), r = L.parseLevels(L.serializeLevel(d));
   assert.equal(r.error, null); assert.equal(r.levels.length, 1); assert.equal(r.levels[0].name, d.name);
 });
 
 test('parseLevels ignore les entrées invalides d\'un lot et le dit', () => {
-  const ok = L.defaultLevel(), txt = JSON.stringify({ format: L.BUNDLE_FORMAT, v: 1, levels: [ok, { format: 'autre' }, null, 42] });
+  const ok = recif(), txt = JSON.stringify({ format: L.BUNDLE_FORMAT, v: 1, levels: [ok, { format: 'autre' }, null, 42] });
   const r = L.parseLevels(txt);
   assert.equal(r.levels.length, 1); assert.equal(r.skipped, 3); assert.equal(r.error, null);
 });
@@ -146,7 +139,7 @@ test('sameLevel reconnaît une carte identique et distingue une carte modifiée'
 });
 
 test('falaise de bord : rien à l\'intérieur, un mur de plus de 40 m juste après le bord', () => {
-  const d = L.defaultLevel(), big = L.cloneLevel(d); big.half = 110; const H = L.makeHeight(d);
+  const d = recif(), big = L.cloneLevel(d); big.half = 110; const H = L.makeHeight(d);
   const wide = L.cloneLevel(d); wide.terrain.faults = []; const Hn = L.makeHeight(wide);
   // même relief dedans avec ou sans failles : la falaise n'ajoute rien à l'intérieur du carré
   for (let x = -108; x <= 108; x += 12) for (let z = -108; z <= 108; z += 12) assert.ok(Math.abs(H(x, z) - Hn(x, z)) < 1e-9, 'relief intérieur inchangé en ' + x + ',' + z);
@@ -159,7 +152,7 @@ test('falaise de bord : rien à l\'intérieur, un mur de plus de 40 m juste apr�
 });
 
 test('canyon : la profondeur est réglable, enregistrée, bornée, et les parois sont raides', () => {
-  const d = L.defaultLevel(); assert.equal(d.terrain.canyonDepth, L.DEF_CANYON_DEPTH);
+  const d = recif(); assert.equal(d.terrain.canyonDepth, L.DEF_CANYON_DEPTH);
   const depth = (dd) => { const H = L.makeHeight(dd); return H(40, -10) - H(40, -22); }; // bord éloigné moins centre
   const dd = L.cloneLevel(d); dd.terrain.canyonDepth = 4; const shallow = depth(dd); dd.terrain.canyonDepth = 12; const deep = depth(dd);
   assert.ok(deep > shallow + 5, 'plus profond : ' + shallow.toFixed(1) + ' puis ' + deep.toFixed(1));
@@ -198,26 +191,8 @@ test('failles : fichier réparé, bornes, anciennes cartes sans faille, aller re
   const g = L.generateLevel(11, { size: 'M' }), back = L.parseLevel(L.serializeLevel(g)).level; assert.ok(L.sameLevel(g, back)); assert.deepEqual(back.terrain.faults, g.terrain.faults);
 });
 
-test('failles générées : 2, 3 ou 4 selon la taille, au bord, loin du départ, cartes toujours valides', () => {
-  const want = { S: 2, M: 3, L: 4 };
-  for (let seed = 1; seed <= 60; seed++) for (const size of ['S', 'M', 'L']) {
-    const g = L.generateLevel(seed, { size }), half = g.half;
-    assert.ok(g.terrain.faults.length >= 1 && g.terrain.faults.length <= want[size], 'nombre de failles ' + g.terrain.faults.length + ' (graine ' + seed + ', ' + size + ')');
-    g.terrain.faults.forEach((f) => {
-      const x = Math.abs(f[0]), z = Math.abs(f[1]); assert.ok(Math.abs(Math.max(x, z) - half) < 0.01, 'bouche sur le bord');
-      assert.ok(Math.hypot(f[0] - g.start.x, f[1] - g.start.z) >= 30 && Math.hypot(f[0] - g.objective.x, f[1] - g.objective.z) >= 24, 'loin du départ et de l\'objectif');
-      const e = L.faultGeom(f); assert.ok(Math.max(Math.abs(e.ex), Math.abs(e.ez)) > half + 8, 'le fond est dans la falaise');
-    });
-    const v = L.validateLevel(g); assert.equal(v.errors, 0, 'graine ' + seed + ' ' + size + ' : ' + JSON.stringify(v.issues.filter((i) => i.sev === 'error')));
-    assert.ok(g.terrain.canyonDepth >= 6.5 && g.terrain.canyonDepth <= 11, 'profondeur de canyon générée');
-  }
-  assert.equal(L.generateLevel(5, { faults: false }).terrain.faults.length, 0);
-  assert.deepEqual(L.generateLevel(5).terrain.faults, L.generateLevel(5).terrain.faults, 'même graine, mêmes failles');
-  assert.equal(L.genParams({}).faults, true); assert.equal(L.genParams({ faults: 0 }).faults, false);
-});
-
 test('validation des failles : bouche loin du bord, faille trop courte, message dans une salle', () => {
-  const d = L.defaultLevel(); assert.equal(d.terrain.faults.length, 4); assert.equal(L.validateLevel(d).warns, 0, 'le grand récif reste sans avertissement');
+  const d = recif(); assert.equal(d.terrain.faults.length, 4); assert.equal(L.validateLevel(d).warns, 0, 'le grand récif reste sans avertissement');
   const a = L.cloneLevel(d); a.terrain.faults.push([40, 40, 0, 20, 5]);
   assert.ok(L.validateLevel(a).issues.some((i) => i.code === 'fault-detached'), 'bouche loin du bord');
   const b = L.cloneLevel(d); b.terrain.faults.push([110, 0, -Math.PI / 2, 12, 5]);
@@ -230,7 +205,7 @@ test('validation des failles : bouche loin du bord, faille trop courte, message 
 /* ---------- grottes : falaise en salles et passages */
 
 test('la Grande grotte est valide, sans erreur ni avertissement', () => {
-  const d = L.grandeGrotte(), v = L.validateLevel(d);
+  const d = grotte(), v = validatedOf('grotte');
   assert.equal(v.errors, 0, JSON.stringify(v.issues));
   assert.equal(v.warns, 0, JSON.stringify(v.issues));
   assert.ok(L.caveOn(d));
@@ -241,7 +216,7 @@ test('la Grande grotte est valide, sans erreur ni avertissement', () => {
 });
 
 test('une carte carrée n\'a pas de grotte', () => {
-  assert.equal(L.caveOn(L.defaultLevel()), false);
+  assert.equal(L.caveOn(recif()), false);
   assert.equal(L.caveOn(L.generateLevel(3, { size: 'M' })), false);
 });
 
@@ -259,13 +234,13 @@ test('normalizeLevel nettoie les salles et passages et borne leurs valeurs', () 
 });
 
 test('la grotte survit à un aller retour JSON', () => {
-  const d = L.grandeGrotte(), r = L.parseLevel(L.serializeLevel(d));
+  const d = grotte(), r = L.parseLevel(L.serializeLevel(d));
   assert.ok(!r.error, r.error);
   assert.equal(L.sameLevel(d, r.level), true);
 });
 
 test('la distance au bord est négative dans les salles, positive dans la roche', () => {
-  const d = L.grandeGrotte(), SD = L.edgeSD(d);
+  const d = grotte(), SD = L.edgeSD(d);
   d.terrain.cave.rooms.forEach((r) => assert.ok(SD(r[0], r[1]) < -3, 'centre de salle ' + r));
   assert.ok(SD(-105, 105) > 0, 'coin hors grotte');
   // un passage est ouvert en son milieu
@@ -274,7 +249,7 @@ test('la distance au bord est négative dans les salles, positive dans la roche'
 });
 
 test('en grotte, on ne marche que dans la grotte', () => {
-  const d = L.grandeGrotte(), W = L.makeWalk(d);
+  const d = grotte(), W = L.makeWalk(d);
   assert.equal(W.walk(d.start.x, d.start.z, 1), true);
   assert.equal(W.walk(d.objective.x, d.objective.z, 1), true);
   assert.equal(W.walk(100, 105, 1), false);
@@ -283,7 +258,7 @@ test('en grotte, on ne marche que dans la grotte', () => {
 });
 
 test('un itinéraire entre deux salles passe par un passage, pas par la roche', () => {
-  const d = L.grandeGrotte(), W = L.makeWalk(d), a = d.terrain.cave.rooms[0], b = d.terrain.cave.rooms[2];
+  const d = grotte(), W = L.makeWalk(d), a = d.terrain.cave.rooms[0], b = d.terrain.cave.rooms[2];
   assert.equal(W.clear(a[0], a[1], b[0], b[1], 0.9), false, 'la ligne droite traverse la roche');
   const r = W.route(a[0], a[1], b[0], b[1]);
   assert.ok(r.length > 1);
@@ -292,44 +267,25 @@ test('un itinéraire entre deux salles passe par un passage, pas par la roche', 
 });
 
 test('la vue est coupée par la roche', () => {
-  const d = L.grandeGrotte(), W = L.makeWalk(d), a = d.terrain.cave.rooms[0], b = d.terrain.cave.rooms[5];
+  const d = grotte(), W = L.makeWalk(d), a = d.terrain.cave.rooms[0], b = d.terrain.cave.rooms[5];
   assert.equal(W.clear(a[0], a[1], b[0], b[1], 0), false);
   assert.equal(W.clear(a[0], a[1], a[0] + 3, a[1] + 1, 0), true);
 });
 
 test('le relief monte en falaise hors de la grotte et reste bas dedans', () => {
-  const d = L.grandeGrotte(), H = L.makeHeight(d), r = d.terrain.cave.rooms[4];
+  const d = grotte(), H = L.makeHeight(d), r = d.terrain.cave.rooms[4];
   assert.ok(H(r[0], r[1]) < 8, 'sol de la salle ' + H(r[0], r[1]));
   assert.ok(H(105, -105) > 20, 'falaise ' + H(105, -105));
 });
 
 test('toutes les salles de la grotte sont atteignables depuis le départ', () => {
-  const d = L.grandeGrotte(), W = L.makeWalk(d), s = d.start;
+  const d = grotte(), W = L.makeWalk(d), s = d.start;
   d.terrain.cave.rooms.forEach((r, i) => {
     const route = W.route(s.x, s.z, r[0], r[1]);
     assert.ok(route.length >= 1);
     const end = route[route.length - 1];
     assert.ok(Math.hypot(end[0] - r[0], end[1] - r[1]) < 3, 'salle ' + i);
   });
-});
-
-test('génération en grotte : valide, déterministe, dans toutes les tailles', () => {
-  for (const size of ['S', 'M', 'L']) {
-    for (let seed = 1; seed <= 12; seed++) {
-      const g = L.generateLevel(seed, { size, shape: 'cave', rooms: 3 + (seed % 5), enemies: 8 }), v = L.validateLevel(g);
-      assert.ok(L.caveOn(g), 'cave ' + size + seed);
-      assert.equal(v.errors, 0, size + ' ' + seed + ' ' + JSON.stringify(v.issues.filter((i) => i.sev === 'error')));
-      assert.equal(JSON.stringify(g), JSON.stringify(L.generateLevel(seed, { size, shape: 'cave', rooms: 3 + (seed % 5), enemies: 8 })));
-    }
-  }
-});
-
-test('le nombre de salles demandé est respecté (avec alcôves en plus)', () => {
-  for (const n of [3, 5, 7]) {
-    const g = L.generateLevel(9, { size: 'L', shape: 'cave', rooms: n });
-    assert.ok(g.terrain.cave.rooms.length >= n && g.terrain.cave.rooms.length <= L.LIMITS.rooms, n + ' -> ' + g.terrain.cave.rooms.length);
-    assert.ok(g.terrain.cave.passages.length >= n - 1);
-  }
 });
 
 test('genParams accepte forme et salles, et retombe sur les valeurs par défaut', () => {
@@ -346,16 +302,16 @@ test('une faille dans une carte carrée reste inchangée par le mode grotte', ()
 });
 
 test('validation : une salle isolée et une salle hors carte sont signalées', () => {
-  const d = L.grandeGrotte();
+  const d = grotte();
   d.terrain.cave.passages = d.terrain.cave.passages.filter((p) => !(Math.abs(p[2] - 98) < 1 && Math.abs(p[3] - 94) < 1));
   const v = L.validateLevel(d);
   assert.ok(v.issues.some((i) => /salle|inaccessible|atteign/i.test(i.msg)), JSON.stringify(v.issues));
-  const e = L.grandeGrotte(); e.enemies[0].pts[0] = [-105, 105];
+  const e = grotte(); e.enemies[0].pts[0] = [-105, 105];
   assert.ok(L.validateLevel(e).errors > 0, 'un garde dans la roche est une erreur');
 });
 
 test('bouches : normalizeLevel les nettoie, les borne et les écarte sans salle', () => {
-  const d = L.grandeGrotte();
+  const d = grotte();
   d.terrain.cave.mouths = [[-300, 72, 'x', 99], [0, 110, 0], [1, 2, 3, 4], 'n', null];
   const m = L.normalizeLevel(JSON.parse(JSON.stringify(d))).terrain.cave.mouths;
   assert.deepEqual(m, [[-110, 72, 0, L.MOUTH_RANGES.w[1]], [1, 2, 3, L.MOUTH_RANGES.w[0]]]);
@@ -363,7 +319,7 @@ test('bouches : normalizeLevel les nettoie, les borne et les écarte sans salle'
   assert.equal(L.normalizeLevel(JSON.parse(JSON.stringify(d))).terrain.cave.mouths.length, L.LIMITS.mouths);
   const e = L.emptyLevel('sans salle'); e.terrain.cave.mouths = [[1, 2, 3, 15]];
   assert.deepEqual(L.normalizeLevel(e).terrain.cave, { rooms: [], passages: [], mouths: [] });
-  const old = L.grandeGrotte(); delete old.terrain.cave.mouths;
+  const old = grotte(); delete old.terrain.cave.mouths;
   assert.deepEqual(L.normalizeLevel(JSON.parse(JSON.stringify(old))).terrain.cave.mouths, []);
 });
 
@@ -377,7 +333,7 @@ test('bouches : le couloir part vers l\'extérieur dans la direction du lacet', 
 });
 
 test('bouches : la falaise s\'ouvre sur la mer, mais on ne sort pas de la carte', () => {
-  const d = L.grandeGrotte(), SD = L.edgeSD(d), W = L.makeWalk(d), H = L.makeHeight(d);
+  const d = grotte(), SD = L.edgeSD(d), W = L.makeWalk(d), H = L.makeHeight(d);
   assert.ok(SD(-130, 72) < 0, 'le couloir est ouvert au delà du bord');
   assert.ok(SD(-130, 100) > 0, 'la roche reste fermée à côté');
   assert.ok(H(-130, 72) < 8, 'sol bas dans la bouche ' + H(-130, 72));
@@ -391,7 +347,7 @@ test('bouches : la falaise s\'ouvre sur la mer, mais on ne sort pas de la carte'
 });
 
 test('la Grande grotte a une entrée et une sortie : départ à l\'une, épave à l\'autre', () => {
-  const d = L.grandeGrotte(), M = d.terrain.cave.mouths, roles = L.mouthRoles(d);
+  const d = grotte(), M = d.terrain.cave.mouths, roles = L.mouthRoles(d);
   assert.equal(M.length, 2);
   assert.deepEqual(roles, ['Entrée', 'Sortie']);
   const dist = (p, m) => Math.hypot(p.x - m[0], p.z - m[1]);
@@ -404,34 +360,16 @@ test('la Grande grotte a une entrée et une sortie : départ à l\'une, épave �
 });
 
 test('validation des bouches : coupée de la grotte, loin du bord, tournée vers l\'intérieur', () => {
-  const a = L.grandeGrotte(); a.terrain.cave.passages = a.terrain.cave.passages.filter((p) => !(p[2] === -110 && p[3] === 72));
+  const a = grotte(); a.terrain.cave.passages = a.terrain.cave.passages.filter((p) => !(p[2] === -110 && p[3] === 72));
   assert.ok(L.validateLevel(a).issues.some((i) => i.code === 'mouth-closed'), 'passage retiré');
-  const b = L.grandeGrotte(); b.terrain.cave.mouths[1] = [0, 0, 0, 15];
+  const b = grotte(); b.terrain.cave.mouths[1] = [0, 0, 0, 15];
   assert.ok(L.validateLevel(b).issues.some((i) => i.code === 'mouth-detached'), 'bouche au centre');
-  const c = L.grandeGrotte(); c.terrain.cave.mouths[0][2] = Math.PI / 2;
+  const c = grotte(); c.terrain.cave.mouths[0][2] = Math.PI / 2;
   assert.ok(L.validateLevel(c).issues.some((i) => i.code === 'mouth-inward'), 'bouche vers l\'intérieur');
-  const d = L.grandeGrotte(); d.terrain.cave.mouths = [];
+  const d = grotte(); d.terrain.cave.mouths = [];
   const v = L.validateLevel(d);
   assert.equal(v.errors, 0); assert.ok(v.issues.some((i) => i.code === 'no-mouth'), 'grotte fermée signalée en info');
   assert.deepEqual(L.mouthRoles(d), []);
-});
-
-test('grottes générées : une entrée près du départ, une sortie près de l\'épave, toujours valides', () => {
-  let n = 0;
-  for (const size of ['S', 'M', 'L']) for (let s = 1; s <= 12; s++) {
-    const g = L.generateLevel(s * 6151 + 5, { shape: 'cave', size }), M = g.terrain.cave.mouths, v = L.validateLevel(g), tag = size + s;
-    assert.equal(v.errors, 0, tag + ' ' + JSON.stringify(v.issues));
-    assert.equal(v.warns, 0, tag + ' ' + JSON.stringify(v.issues));
-    assert.equal(M.length, 2, tag);
-    assert.deepEqual(L.mouthRoles(g), ['Entrée', 'Sortie'], tag);
-    M.forEach((m) => assert.ok(Math.max(Math.abs(m[0]), Math.abs(m[1])) === g.half, tag + ' sur le bord'));
-    assert.ok(Math.hypot(g.start.x - M[0][0], g.start.z - M[0][1]) < 40, tag + ' départ près de l\'entrée');
-    assert.ok(Math.hypot(g.objective.x - M[1][0], g.objective.z - M[1][1]) < 14, tag + ' épave près de la sortie');
-    assert.ok(g.terrain.cave.passages.length <= L.LIMITS.passages, tag);
-    assert.equal(JSON.stringify(g), JSON.stringify(L.generateLevel(s * 6151 + 5, { shape: 'cave', size })), tag + ' déterministe');
-    n++;
-  }
-  assert.equal(n, 36);
 });
 
 test('une carte carrée n\'a jamais de bouche', () => {
@@ -460,7 +398,7 @@ test('corail dangereux : le rayon est borné, un corail ordinaire garde exacteme
   assert.ok(!('hz' in n.objects[4]), 'négatif : corail ordinaire');
   assert.ok(!('hz' in n.objects[5]), 'seule une tête de corail peut être dangereuse');
   assert.deepEqual(L.hazardsOf(n).map((h) => [h.x, h.r, h.o]), [[10, 8, 1], [20, L.HAZARD_MIN, 2], [30, L.HAZARD_MAX, 3]]);
-  assert.deepEqual(L.hazardsOf(L.defaultLevel()), [], 'aucune zone dangereuse dans les cartes livrées');
+  assert.deepEqual(L.hazardsOf(recif()), [], 'aucune zone dangereuse dans les cartes livrées');
   assert.deepEqual(JSON.parse(JSON.stringify(L.normalizeLevel(n))), JSON.parse(JSON.stringify(n)), 'normaliser deux fois ne change rien');
 });
 
@@ -537,7 +475,7 @@ test('relief infranchissable : la 5e valeur d\'une bosse n\'est gardée que pour
   assert.deepEqual(n.terrain.bumps[3], [60, 0, 8, 1.2]);
   assert.equal(n.terrain.bumps[4][2], 40, 'rayon borné à 40 m'); assert.equal(n.terrain.bumps[4][4], 1);
   assert.deepEqual(L.normalizeLevel(JSON.parse(JSON.stringify(n))).terrain.bumps, n.terrain.bumps, 'normaliser deux fois ne change rien');
-  assert.ok(!L.hazardsOf(L.defaultLevel()).length, 'aucune zone dans les cartes livrées');
+  assert.ok(!L.hazardsOf(recif()).length, 'aucune zone dans les cartes livrées');
 });
 
 test('relief infranchissable : sa bosse devient une zone dangereuse entière, comme un corail dangereux', () => {

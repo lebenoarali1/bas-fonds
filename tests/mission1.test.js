@@ -30,7 +30,7 @@ test('effectifs de l\'annexe A : 6 murs, environ 90 objets, 9 baudroies, 4 globe
   assert.equal(L.sonars.length, 1);
   assert.equal(L.npcs.filter((n) => n.k !== 'lampion').length, 4); assert.equal(L.npcs.filter((n) => n.k === 'lampion').length, 1);
   assert.ok(L.triggers.length >= 13 && L.triggers.length <= 18, 'zones : ' + L.triggers.length);
-  assert.ok(L.props.length <= LIMITS.props); assert.equal(L.scenes.length, 22); assert.ok(L.events.length <= LIMITS.events);
+  assert.ok(L.props.length <= LIMITS.props); assert.equal(L.scenes.length, 24); assert.ok(L.events.length <= LIMITS.events);
 });
 
 test('murs : hauteurs 12, 16 et 28 m, épaisseur 8 m, portes de 14 m entre extrémités', () => {
@@ -91,13 +91,13 @@ test('liaisons : chaque scène et chaque héros visé existent, chaque scène es
   L.events.filter((b) => b.do === 'scene').forEach((b) => assert.ok(ids.has(b.id), 'scène inconnue ' + b.id));
   L.scenes.forEach((s) => assert.ok(L.events.some((b) => b.do === 'scene' && b.id === s.id), 'scène jamais jouée : ' + s.id));
   ['murene', 'crabe', 'calamar'].forEach((k) => assert.ok(L.events.some((b) => b.do === 'unlock' && b.id === k)));
-  const emitted = new Set([...L.props.map((p) => p.ev), ...L.triggers.map((t) => t.ev), 'debut', 'acte3', 'blesse', 'secours', 'sortie_quatre']);
+  const emitted = new Set([...L.props.map((p) => p.ev), ...L.triggers.map((t) => t.ev), 'debut', 'acte3', 'blesse', 'secours', 'sortie_quatre', 'm_apres_crabe', 'c_apres_murene']);
   L.events.forEach((b) => assert.ok(emitted.has(b.ev), 'événement jamais émis : ' + b.ev));
 });
 
-test('scènes : cartes P0 et E2, caméra guidée P1 et E1, textes dans les limites, sans tiret cadratin ni points de suspension', () => {
+test('scènes : cartes P0 et E2, P1 parlée, caméra guidée E1, textes dans les limites, sans tiret cadratin ni points de suspension', () => {
   const by = Object.fromEntries(L.scenes.map((s) => [s.id, s]));
-  assert.equal(by.P0.card, true); assert.equal(by.E2.card, true); assert.equal(by.P1.cam.length, 3); assert.ok(by.E1a.cam && by.E1b.cam);
+  assert.equal(by.P0.card, true); assert.equal(by.E2.card, true); assert.ok(!by.P1.cam && !by.P1.card && by.P1.lines.length >= 4); assert.ok(by.E1a.cam && by.E1b.cam);
   assert.match(by.P0.lines[0].text, /N° 4112/); assert.match(by.E2.lines[0].text, /N° 4113/);
   const texts = [...L.scenes.flatMap((s) => s.lines.map((l) => l.text)), ...L.triggers.map((t) => t.text || '')];
   texts.forEach((t) => { assert.ok(t.length <= 79, t); assert.ok(!/[—…]/.test(t), t); });

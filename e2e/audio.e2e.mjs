@@ -110,7 +110,7 @@ test('sons : dans le jeu, la carte choisit l\'ambiance, la tension monte à l\'a
     await page.waitForFunction('__sea.state === "play"', null, { timeout: 120000 });
     await page.evaluate('__sea.setSpeed(3)');
     await page.evaluate('__sea.ENEMIES.forEach((e) => { e.alert = 6; })');
-    await page.waitForTimeout(2500);
+    await page.evaluate('__sea.advance(2.5)');
     // pause : le son est étouffé sans erreur
     await page.evaluate('__sea.pause()'); await page.waitForTimeout(400);
     await page.evaluate('__sea.resume()'); await page.waitForTimeout(400);

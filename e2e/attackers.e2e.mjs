@@ -2,7 +2,7 @@
 // Le test a d'abord été écrit contre la v2 : la raie cochée Ennemi y levait une erreur sur la lecture de la gueule (mouth, undefined), et le jeu se figeait.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 const KINDS = ['baudroie', 'requin', 'homard', 'globe', 'tortue', 'raie', 'hippo'];
 const NEUTRAL = ['tortue', 'raie', 'hippo'];
@@ -43,12 +43,12 @@ test('chaque espèce capable d\'attaquer capture, blesse, puis reprend sa ronde'
         const gi = await ev(`(() => { const e = __sea.spawnGuard('${kind}', 0, ${gx}, ${gz}, Math.PI / 2); e.d = { ...e.d, ahead: Math.min(e.d.ahead, 1.2) }; e.gauge = 1; e.alert = 1.4; return __sea.ENEMIES.indexOf(e); })()`);
         assert.equal(await ev(`__sea.ENEMIES[${gi}].harmless`), false, kind + ' est bien ennemi');
         assert.ok(await ev(`!!__sea.ENEMIES[${gi}].c.mouth`), kind + ' a un repère de gueule');
-        await page.waitForFunction(`__sea.HEROES[${k}].state === 'captured'`, null, { timeout: 60000 });
+        await until(page, `__sea.HEROES[${k}].state === 'captured'`, 60);
         let maxP = 0;
-        for (let i = 0; i < 400 && (await ev(`__sea.HEROES[${k}].state === 'captured'`)); i++) {
+        for (let i = 0; i < 3000 && (await ev(`__sea.HEROES[${k}].state === 'captured'`)); i++) {
           const s = await ev(`(() => { const a = __sea.attacks[0]; const h = __sea.HEROES[${k}]; return { p: a ? a.t / 4.2 : 1, ok: Number.isFinite(h.g.position.x + h.g.position.y + h.g.position.z) && Number.isFinite(h.g.scale.x) }; })()`);
           maxP = Math.max(maxP, s.p); assert.ok(s.ok, kind + ' : le héros garde une position valide');
-          await settle(page, 0.25);
+          await settle(page, 0.03);
         }
         assert.ok(maxP > 0.9, kind + ' : animation jouée jusqu\'au bout (' + maxP.toFixed(2) + ')');
         assert.equal(await ev(`__sea.HEROES[${k}].state`), 'wounded', kind + ' : héros blessé');

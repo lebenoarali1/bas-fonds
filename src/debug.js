@@ -318,16 +318,18 @@ export function createDebug(A) {
         const i = HEROES.indexOf(h); h.lvl = 0;
         for (let k = 0; k < h.lvMax + 3; k++) A.climb(i);
         if (h.lvl !== h.lvMax) return FAIL(h.name + ' : niveau ' + h.lvl + ' au lieu de ' + h.lvMax);
-        A.dive(i); if (h.lvl !== 0) return FAIL(h.name + ' : redescente refusée');
+        A.dive(i); if (h.lvl !== h.lvMax - 1) return FAIL(h.name + ' : redescente refusée (' + h.lvl + ')');
       }
       return PASS(act.length + ' héros');
     }],
-    ['Redescente automatique, sauf pour la Murène', async () => {
-      const out = []; const h = HEROES.find((x) => x.active && !x.fish), f = HEROES.find((x) => x.active && x.fish);
-      if (!h && !f) return SKIP('aucun héros actif');
-      if (h) { h.lvl = 1; h.lvT = 0.3; await waitSim(0.7); if (h.lvl !== 0) return FAIL(h.name + ' reste en altitude'); out.push(h.name + ' redescend'); }
-      if (f) { f.lvl = 2; f.lvT = 0.3; await waitSim(0.7); const ok = f.lvl === 2; f.lvl = 0; if (!ok) return FAIL('la Murène redescend seule'); out.push('Murène reste'); }
-      return PASS(out.join(' · '));
+    ['Redescente automatique par paliers, pour tous les héros', async () => {
+      const out = [];
+      for (const h of HEROES.filter((x) => x.active)) {
+        h.lvl = 2; h.lvT = 0.3; await waitSim(0.7);
+        if (h.lvl !== 1) { h.lvl = 0; return FAIL(h.name + ' : un seul niveau à la fois attendu, niveau ' + h.lvl); }
+        out.push(h.name + ' descend de 2 à 1'); h.lvl = 0; h.lvT = 0;
+      }
+      return out.length ? PASS(out.join(' · ')) : SKIP('aucun héros actif');
     }],
     ['Marche et course : vitesses conformes, rapport 1,8', async () => {
       const i = HEROES.findIndex((x) => x.active); if (i < 0) return SKIP('aucun héros actif');

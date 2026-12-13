@@ -9,7 +9,7 @@
  */
 
 import { genParams, GEN_DEFAULTS } from './level.js';
-import { attackMode } from './rules.js';
+import { attackMode, CONE_SCALE, CONE_PALETTES } from './rules.js';
 
 const PREFIX = 'sls.';
 
@@ -44,7 +44,7 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'capture', caus: 0.4 };
+export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'capture', caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {
@@ -56,6 +56,9 @@ export function loadOpts() {
   if (typeof s.fps === 'boolean') o.fps = s.fps;
   if (typeof s.hint === 'boolean') o.hint = s.hint;
   if (typeof s.fow === 'boolean') o.fow = s.fow;
+  if (typeof s.pauseDialog === 'boolean') o.pauseDialog = s.pauseDialog;
+  if (typeof s.cones === 'string' && Object.hasOwn(CONE_SCALE, s.cones)) o.cones = s.cones;
+  if (typeof s.palette === 'string' && Object.hasOwn(CONE_PALETTES, s.palette)) o.palette = s.palette;
   if (typeof s.attack === 'boolean' || typeof s.attack === 'string') o.attack = attackMode(s.attack);
   if (typeof s.caus === 'number' && s.caus >= 0 && s.caus <= 1) o.caus = s.caus;
   if (Number.isInteger(s.quality) || s.quality === 'auto') o.quality = s.quality;

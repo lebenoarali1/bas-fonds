@@ -6,3 +6,4 @@ dist/
 shots*/
 e2e/out/
 .vscode/*.local.json
+e2e-durees.json

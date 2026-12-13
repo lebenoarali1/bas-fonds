@@ -27,9 +27,14 @@ export const VERSION = 1;
 export const SIZES = { S: 70, M: 90, L: 110 };
 export const SIZE_NAMES = { S: 'Petite', M: 'Moyenne', L: 'Grande' };
 export const ENEMY_KINDS = ['baudroie', 'requin', 'homard', 'globe', 'baleine'];
-export const OBJECT_KINDS = ['pillar', 'bommie', 'arch', 'wall'];
+export const OBJECT_KINDS = ['pillar', 'bommie', 'arch', 'wall', 'toit'];
 /** Limites d'un objet mur : épaisseur et hauteur en mètres, et largeur minimale d'une porte (avertissement wall-gap en dessous). Un mur de 32 m ne bloque jamais le niveau 4. */
 export const WALL = { wMin: 2, wMax: 12, hMin: 2, hMax: 32, gap: 3 };
+/**
+ * Limites d'un objet `toit` (NIV25) : rectangle centré en (x, z) de largeur `w` (selon x) et de profondeur `d` (selon z), dont le dessous est à l'altitude `y` (de 8 à 32 m, au pas de 4), épaisseur `th`.
+ * Un toit ne bloque pas la marche : il ferme le passage par le haut (voir `levelCeiling`).
+ */
+export const ROOF = { sMin: 4, sMax: 80, yMin: 8, yMax: 32, yStep: 4, yDef: 12, th: 2 };
 /**
  * Formes de corail que l'on peut poser (champ facultatif `k` d'un objet `bommie`, absent pour la tête ronde d'origine) :
  * `r` multiplie la taille `s` pour donner le rayon d'encombrement, `top` la hauteur au dessus du sol.
@@ -56,7 +61,8 @@ export const TRIGGER_TYPES = ['msg', 'alarm', 'win', 'hurt'];
 /** Ce qu'un événement nommé peut faire (table `events`) : jouer une scène, déverrouiller un héros, ouvrir un objet, couper le coût de l'alerte, faire apparaître un PNJ, appliquer un effet de vision à un groupe de gardes. */
 export const EVENT_DO = ['scene', 'unlock', 'open', 'cutcost', 'spawn', 'vision'];
 /** Événements émis par le jeu lui même, sans zone ni objet (ils ne sont donc jamais « orphelins » faute d'émetteur) : un héros relevé, capturé ou blessé, la sortie à quatre. */
-export const SYSTEM_EVENTS = ['secours', 'capture', 'blesse', 'sortie_quatre'];
+/** Événements émis par le moteur : `m_apres_crabe` et `c_apres_murene` quand le second des deux est libéré alors que l'autre l'est déjà (NIV26). */
+export const SYSTEM_EVENTS = ['secours', 'capture', 'blesse', 'sortie_quatre', 'm_apres_crabe', 'c_apres_murene'];
 /** Identifiants des quatre héros dans les liaisons d'événements. */
 export const HERO_IDS = ['murene', 'crabe', 'calamar', 'seiche'];
 /**
@@ -101,6 +107,8 @@ export const WIN_R = 7;
 export const LIMITS = { objects: 160, enemies: 40, sonars: 12, bumps: 300, zones: 60, triggers: 20, npcs: 30, pts: 12, vents: 12, reefs: 24, canyon: 12, faults: 8, rooms: 12, passages: 16, mouths: 4, events: 40, scenes: 24, lines: 8, props: 30, heroStarts: 4, camPts: 6 };
 /** Rayon minimal et maximal, en mètres, de la zone dangereuse d'un corail (`hz` d'une tête de corail ; 0 ou absent : corail ordinaire). */
 export const HAZARD_MIN = 2, HAZARD_MAX = 16;
+/** Rayon de danger minimal ajouté à une falaise intermédiaire couronnée de corail (propriété `hz` d'un objet mur, au pas de 0,5 m). */
+export const WALL_HZ_MIN = 0.5;
 /** Hauteur de la falaise de bord au-dessus du fond, en mètres : plus haut que le niveau 4 (32 m), donc infranchissable même à la nage. */
 export const CLIFF_H = 46;
 /** Profondeur du canyon par défaut et bornes réglables dans l'éditeur, en mètres. */
@@ -224,8 +232,10 @@ export function normalizeLevel(src) {
     if (b.t === 'wall') {
       const ax = r2(num(b.ax)), az = r2(num(b.az)), bx = r2(num(b.bx)), bz = r2(num(b.bz));
       if (Math.hypot(bx - ax, bz - az) < 0.5) return null;
-      return { t: 'wall', x: r2((ax + bx) / 2), z: r2((az + bz) / 2), ax, az, bx, bz, w: r2(clamp(num(b.w, 8), WALL.wMin, WALL.wMax)), h: r2(clamp(num(b.h, 12), WALL.hMin, WALL.hMax)), yaw: r2(Math.atan2(bz - az, bx - ax)) };
+      const whz = num(b.hz, 0) > 0 ? r2(clamp(Math.round(num(b.hz) * 2) / 2, WALL_HZ_MIN, HAZARD_MAX)) : 0;
+      return { t: 'wall', x: r2((ax + bx) / 2), z: r2((az + bz) / 2), ax, az, bx, bz, w: r2(clamp(num(b.w, 8), WALL.wMin, WALL.wMax)), h: r2(clamp(num(b.h, 12), WALL.hMin, WALL.hMax)), yaw: r2(Math.atan2(bz - az, bx - ax)), ...(whz ? { hz: whz } : {}) };
     }
+    if (b.t === 'toit') return { t: 'toit', x: r2(num(b.x)), z: r2(num(b.z)), w: r2(clamp(num(b.w, 16), ROOF.sMin, ROOF.sMax)), d: r2(clamp(num(b.d, 16), ROOF.sMin, ROOF.sMax)), y: clamp(Math.round(num(b.y, ROOF.yDef) / ROOF.yStep) * ROOF.yStep, ROOF.yMin, ROOF.yMax) };
     const x = r2(num(b.x)), z = r2(num(b.z)), yaw = r2(num(b.yaw));
     if (b.t === 'pillar') return { t: 'pillar', x, z, r: r2(clamp(num(b.r, 2), 0.6, 6)), h: r2(clamp(num(b.h, 7), 2, 16)), yaw };
     if (b.t === 'bommie') { const hz = num(b.hz, 0) > 0 ? r2(clamp(num(b.hz), HAZARD_MIN, HAZARD_MAX)) : 0; return { t: 'bommie', x, z, s: r2(clamp(num(b.s, 2), 0.6, 6)), sy: r2(clamp(num(b.sy, 1), 0.5, 1.6)), yaw, ...(CORAL_KINDS.includes(b.k) && b.k !== 'head' ? { k: b.k } : {}), ...(hz ? { hz } : {}) }; }
@@ -268,6 +278,8 @@ export function normalizeLevel(src) {
   const seen = new Set(), scenes = arr(src.scenes).slice(0, LIMITS.scenes).map((s) => {
     const id = s && typeof s === 'object' ? idName(s.id) : ''; if (!id || seen.has(id)) return null; seen.add(id);
     /** @type {any} */ const o = { id, lines: arr(s.lines).slice(0, LIMITS.lines).map(cleanLine).filter(Boolean) };
+    if (s.live === true) o.live = true;
+    if (Array.isArray(s.garde) && s.garde.length >= 2) o.garde = [r2(clamp(num(s.garde[0]), -L.half, L.half)), r2(clamp(num(s.garde[1]), -L.half, L.half))];
     if (s.card === true) o.card = true;
     else { const cam = listOf(s.cam, 2, pt2, LIMITS.camPts).map((p) => [r2(clamp(p[0], -L.half, L.half)), r2(clamp(p[1], -L.half, L.half))]); if (cam.length) o.cam = cam; }
     return o;
@@ -436,14 +448,14 @@ export function edgeSD(L) {
   return (x, z) => {
     let d = 1e9, wob = null;
     for (let i = 0; i < R.length; i++) {
-      const r = R[i], dx = x - r.x, dz = z - r.z, db = Math.hypot(dx, dz) - r.b;
+      const r = R[i], dx = x - r.x, dz = z - r.z, db = Math.sqrt(dx * dx + dz * dz) - r.b;
       if (db > 14) { if (db < d) d = db; continue; }
-      const u = dx * r.c + dz * r.s, v = -dx * r.s + dz * r.c, k0 = Math.hypot(u / r.rx, v / r.rz), k1 = Math.hypot(u / (r.rx * r.rx), v / (r.rz * r.rz));
+      const u = dx * r.c + dz * r.s, v = -dx * r.s + dz * r.c, a0 = u / r.rx, b0 = v / r.rz, a1 = u / (r.rx * r.rx), b1 = v / (r.rz * r.rz), k0 = Math.sqrt(a0 * a0 + b0 * b0), k1 = Math.sqrt(a1 * a1 + b1 * b1);
       let e = k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -r.m;
       if (e < 24) { if (wob === null) wob = 2.2 * nz(x * 0.17 + 11, z * 0.17 - 5) + 0.7 * nz(x * 0.5 + 3, z * 0.5 + 9); e += wob; }
       if (e < d) d = e;
     }
-    for (let i = 0; i < P.length; i++) { const p = P[i], t = clamp(((x - p.ax) * p.dx + (z - p.az) * p.dz) / p.l2, 0, 1), e = Math.hypot(x - p.ax - p.dx * t, z - p.az - p.dz * t) - p.hw; if (e < d) d = e; }
+    for (let i = 0; i < P.length; i++) { const p = P[i], t = clamp(((x - p.ax) * p.dx + (z - p.az) * p.dz) / p.l2, 0, 1), ex = x - p.ax - p.dx * t, ez = z - p.az - p.dz * t, e = Math.sqrt(ex * ex + ez * ez) - p.hw; if (e < d) d = e; }
     return d;
   };
 }
@@ -626,9 +638,47 @@ export function obstaclesOf(L) {
     if (b.t === 'pillar') out.push({ x: b.x, z: b.z, r: b.r * 0.95, o: i, t: 'pillar', top: b.h });
     else if (b.t === 'bommie') out.push({ x: b.x, z: b.z, r: coralRadius(b), o: i, t: 'bommie', top: b.s * CORAL[b.k || 'head'].top * (b.sy || 1) });
     else if (b.t === 'wall') out.push({ x: b.x, z: b.z, r: b.w / 2, o: i, t: 'wall', top: b.h, ax: b.ax, az: b.az, bx: b.bx, bz: b.bz });
+    else if (b.t === 'toit') { /* un toit ne gêne pas la marche : voir roofsOf */ }
     else { [-1, 1].forEach((k) => out.push({ x: b.x + k * 3.6 * b.s * Math.cos(b.yaw), z: b.z - k * 3.6 * b.s * Math.sin(b.yaw), r: 1.15 * b.s, o: i, t: 'arch', top: 3.4 * b.s })); }
   });
   return out;
+}
+/**
+ * Toits du niveau (NIV25) : rectangles qui ferment un volume par le haut.
+ * @param {any} L niveau normalisé
+ * @returns {{x0:number,z0:number,x1:number,z1:number,y:number,top:number,o:number}[]} emprise, altitude du dessous `y` et du dessus `top`
+ */
+export function roofsOf(L) {
+  const out = [];
+  L.objects.forEach((b, i) => { if (b.t === 'toit') out.push({ x0: b.x - b.w / 2, z0: b.z - b.d / 2, x1: b.x + b.w / 2, z1: b.z + b.d / 2, y: b.y, top: b.y + ROOF.th, o: i }); });
+  return out;
+}
+/**
+ * Niveau maximal que peut atteindre un point sous un toit : le niveau le plus haut dont le héros (2 m) tient sous le dessous du toit. Hors de toute emprise, ou au dessus du toit : MAX.
+ * @param {{x0:number,z0:number,x1:number,z1:number,y:number,top:number}[]} roofs toits (roofsOf)
+ * @param {number} x position au sol
+ * @param {number} z position au sol
+ * @param {number} alt altitude actuelle, en mètres
+ * @param {number} [max] niveau maximal du jeu
+ * @returns {number} niveau maximal autorisé ici
+ */
+export function levelCeiling(roofs, x, z, alt, max = 4) {
+  let c = max;
+  roofs.forEach((r) => { if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && alt < r.y - 1e-6) c = Math.min(c, Math.max(0, Math.floor((r.y - 2) / LV_H + 1e-9))); });
+  return c;
+}
+/**
+ * Niveau minimal d'un point au dessus d'un toit : un héros qui le survole ne descend pas dessous (comme `levelFloor` pour les obstacles).
+ * @param {{x0:number,z0:number,x1:number,z1:number,y:number,top:number}[]} roofs toits (roofsOf)
+ * @param {number} x position au sol
+ * @param {number} z position au sol
+ * @param {number} alt altitude actuelle, en mètres
+ * @returns {number} niveau plancher
+ */
+export function roofFloor(roofs, x, z, alt) {
+  let f = 0;
+  roofs.forEach((r) => { if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && alt >= r.top - 0.5 - 1e-6) f = Math.max(f, Math.ceil((r.top - 0.5) / LV_H - 1e-9)); });
+  return f;
 }
 /**
  * Zones dangereuses du niveau : le disque de rayon `hz` autour de chaque corail déclaré dangereux, et le disque entier de chaque bosse de relief déclarée infranchissable (5e valeur à 1).
@@ -638,8 +688,21 @@ export function obstaclesOf(L) {
  */
 export function hazardsOf(L) {
   /** @type {{x:number,z:number,r:number,o:number,b?:number}[]} */ const out = [];
-  L.objects.forEach((b, i) => { if (b.t === 'bommie' && b.hz > 0) out.push({ x: b.x, z: b.z, r: b.hz, o: i }); });
+  L.objects.forEach((b, i) => {
+    if (b.t === 'bommie' && b.hz > 0) out.push({ x: b.x, z: b.z, r: b.hz, o: i });
+    else if (b.t === 'wall' && b.hz > 0) wallHazardDiscs(b).forEach((d) => out.push({ ...d, o: i }));
+  });
   L.terrain.bumps.forEach((b, i) => { if (b[4] > 0 && b[3] > 0) out.push({ x: b[0], z: b[1], r: b[2], o: -1, b: i }); });
+  return out;
+}
+/**
+ * Disques de danger d'une falaise intermédiaire couronnée de corail (NIV24) : un tous les max(w, 4) mètres le long du mur, de rayon max(w, 4) / 2 plus `hz`.
+ * @param {{ax:number,az:number,bx:number,bz:number,w:number,hz?:number}} b objet mur normalisé
+ * @returns {{x:number,z:number,r:number}[]}
+ */
+export function wallHazardDiscs(b) {
+  const len = Math.hypot(b.bx - b.ax, b.bz - b.az), step = Math.max(b.w, 4), n = Math.max(1, Math.ceil(len / step)), r = step / 2 + (b.hz || 0), out = [];
+  for (let i = 0; i <= n; i++) { const t = i / n; out.push({ x: r2(b.ax + (b.bx - b.ax) * t), z: r2(b.az + (b.bz - b.az) * t), r: r2(r) }); }
   return out;
 }
 /** Nombre maximal de coraux de décor posés sur l'ensemble des reliefs infranchissables d'un niveau. */
@@ -659,6 +722,26 @@ export function reliefCorals(L) {
       out.push({ t: 'bommie', x: r2(h.x + Math.cos(a) * d), z: r2(h.z + Math.sin(a) * d), s: r2(0.9 + rng() * 0.9), sy: r2(0.8 + rng() * 0.6), yaw: r2(rng() * TAU), hz: 1 });
     }
   }
+  return out;
+}
+/**
+ * Coraux dangereux de décor posés sur le sommet et le flanc des falaises intermédiaires couronnées (NIV24) : têtes rouges déterministes, jamais enregistrées.
+ * Le total avec ceux des reliefs reste sous RELIEF_CORALS_MAX. `up` est la hauteur au dessus du sol où la tête est posée.
+ * @param {any} L niveau normalisé
+ * @returns {{t:'bommie',x:number,z:number,s:number,sy:number,yaw:number,hz:number,up:number}[]} têtes de corail à dessiner
+ */
+export function wallCorals(L) {
+  const out = [], room = Math.max(0, RELIEF_CORALS_MAX - reliefCorals(L).length);
+  L.objects.forEach((b) => {
+    if (b.t !== 'wall' || !(b.hz > 0)) return;
+    const len = Math.hypot(b.bx - b.ax, b.bz - b.az), rng = mulberry32(Math.round(b.x * 131 + b.z * 71 + b.h * 17 + b.w * 7) | 0), n = clamp(Math.round(len / 2.2), 3, 40);
+    const ux = (b.bx - b.ax) / len, uz = (b.bz - b.az) / len;
+    for (let k = 0; k < n && out.length < room; k++) {
+      const t = (k + rng() * 0.8) / n, side = rng() < 0.55 ? 0 : (rng() < 0.5 ? -1 : 1), flank = side !== 0, lat = flank ? side * (b.w / 2 + 0.2) : (rng() - 0.5) * b.w * 0.7;
+      const x = b.ax + ux * len * t - uz * lat, z = b.az + uz * len * t + ux * lat;
+      out.push({ t: 'bommie', x: r2(x), z: r2(z), s: r2(0.8 + rng() * 0.8), sy: r2(0.8 + rng() * 0.6), yaw: r2(rng() * TAU), hz: 1, up: r2(flank ? b.h * (0.25 + rng() * 0.6) : b.h) });
+    }
+  });
   return out;
 }
 /**
@@ -790,9 +873,9 @@ export const blocksAt = (o, lv) => lv * LV_H < o.top - 0.5;
  * @returns {number} distance au cœur de l'obstacle, à comparer avec o.r
  */
 export function obsDist(o, x, z) {
-  if (o.ax === undefined) return Math.hypot(x - o.x, z - o.z);
-  const dx = o.bx - o.ax, dz = o.bz - o.az, l2 = dx * dx + dz * dz || 1, t = clamp(((x - o.ax) * dx + (z - o.az) * dz) / l2, 0, 1);
-  return Math.hypot(x - o.ax - dx * t, z - o.az - dz * t);
+  if (o.ax === undefined) { const px = x - o.x, pz = z - o.z; return Math.sqrt(px * px + pz * pz); }
+  const dx = o.bx - o.ax, dz = o.bz - o.az, l2 = dx * dx + dz * dz || 1, t = clamp(((x - o.ax) * dx + (z - o.az) * dz) / l2, 0, 1), ex = x - o.ax - dx * t, ez = z - o.az - dz * t;
+  return Math.sqrt(ex * ex + ez * ez);
 }
 /**
  * Distance entre deux segments (0 s'ils se croisent).
@@ -887,7 +970,7 @@ export function reachability(L, extra = [], full = false) {
   if (blocked[sj * n + si]) return { ok: false, reason: 'start', total: n * n, visited: 0 };
   const seen = new Uint8Array(n * n), q = new Int32Array(n * n); let h = 0, t = 0; q[t++] = sj * n + si; seen[sj * n + si] = 1;
   /** Vrai si la case (i, j) est dans le rayon d'arrivée de l'objectif. */
-  const goal = (i, j) => Math.hypot(i * cell - half - cx, j * cell - half - cz) < WIN_R - 0.5;
+  const wr = WIN_R - 0.5, goal = (i, j) => { const gx = i * cell - half - cx, gz = j * cell - half - cz; return gx * gx + gz * gz < wr * wr; };
   let found = goal(si, sj);
   while (h < t && (full || !found)) {
     const k = q[h++], i = k % n, j = (k - i) / n;
@@ -953,7 +1036,8 @@ export function validateLevel(L) {
   const dSG = Math.hypot(L.start.x - L.objective.x, L.start.z - L.objective.z);
   if (dSG < 40) add('warn', 'too-close', 'Départ et objectif sont à moins de 40 m : le niveau sera très court.', L.objective);
   const rep = reachability(L, [], cave);
-  if (!rep.ok) add('error', 'unreachable', rep.reason === 'start' ? 'Le départ est enfermé par des obstacles.' : 'L\'objectif n\'est pas atteignable à pied depuis le départ.', rep.reason === 'start' ? L.start : L.objective);
+  if (!rep.ok && L.objects.some((b) => b.t === 'wall' && b.hz > 0) && reachability({ ...L, objects: L.objects.map((b) => (b.t === 'wall' && b.hz > 0 ? { ...b, hz: 0 } : b)) }, [], cave).ok) add('error', 'wall-hazard-block', 'Le corail dangereux d\'une falaise intermédiaire ferme le passage du départ à l\'objectif.', L.start);
+  else if (!rep.ok) add('error', 'unreachable', rep.reason === 'start' ? 'Le départ est enfermé par des obstacles.' : 'L\'objectif n\'est pas atteignable à pied depuis le départ.', rep.reason === 'start' ? L.start : L.objective);
   L.enemies.forEach((e, i) => {
     const name = 'Ennemi ' + (i + 1) + ' (' + e.k + ')';
     e.pts.forEach(([x, z], j) => {

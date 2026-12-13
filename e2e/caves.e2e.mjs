@@ -1,7 +1,7 @@
 // Grottes : falaise en salles et passages. Menu, héros enfermés dans la grotte, trajet de salle en salle, gardes aveugles à travers la roche, éditeur de salles et de passages.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch } from './helpers.mjs';
+import { launch, until } from './helpers.mjs';
 
 /** Vrai si le point (x, z) est dans une salle ou un passage de la grotte (marge en mètres). */
 const INSIDE = `(function (x, z, m) {
@@ -34,17 +34,17 @@ test('menu : la Grande grotte se choisit et se lance, le générateur propose la
   try {
     await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
     await page.click('.scr.on .lc:has-text("Grande grotte")');
-    await page.waitForFunction('__sea.level && __sea.level.name === "Grande grotte"', null, { timeout: 60000 });
+    await until(page, '__sea.level && __sea.level.name === "Grande grotte"', 60);
     assert.match(await page.evaluate("document.querySelector('.scr.on .lvinfo').innerText"), /valide/i);
     assert.equal(await page.evaluate('__sea.level.terrain.cave.rooms.length >= 6'), true);
     // le générateur : forme de la carte
-    await page.click('.scr.on button[data-tab="gen"]'); await page.waitForTimeout(1500);
+    await page.click('.scr.on button[data-tab="gen"]'); await page.waitForFunction("/Forme de la carte/.test(document.querySelector('.scr.on .genbox')?.innerText || '')");
     assert.match(await page.evaluate("document.querySelector('.scr.on .genbox').innerText"), /Forme de la carte/);
-    await page.click('.scr.on .genbox button:has-text("Grotte à salles")'); await page.waitForTimeout(2500);
+    await page.click('.scr.on .genbox button:has-text("Grotte à salles")'); await page.waitForFunction('!!(__sea.level.terrain.cave && __sea.level.terrain.cave.rooms.length >= 3)');
     assert.equal(await page.evaluate('!!(__sea.level.terrain.cave && __sea.level.terrain.cave.rooms.length >= 3)'), true);
     assert.match(await page.evaluate("document.querySelector('.scr.on .genbox').innerText"), /Salles/);
     assert.match(await page.evaluate("document.querySelector('.scr.on .lvinfo').innerText"), /valide/i);
-    await page.click('.scr.on .genbox button:has-text("Carré")'); await page.waitForTimeout(2500);
+    await page.click('.scr.on .genbox button:has-text("Carré")'); await page.waitForFunction('__sea.level.terrain.cave.rooms.length === 0');
     assert.equal(await page.evaluate('__sea.level.terrain.cave.rooms.length'), 0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
@@ -55,9 +55,9 @@ test('grotte : les héros restent dans la grotte, vont de salle en salle par les
   try {
     await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
     await page.click('.scr.on .lc:has-text("Grande grotte")');
-    await page.waitForFunction('__sea.level && __sea.level.name === "Grande grotte"', null, { timeout: 60000 });
+    await until(page, '__sea.level && __sea.level.name === "Grande grotte"', 60);
     await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
-    await page.waitForFunction('__sea.state === "play"', null, { timeout: 120000 });
+    await until(page, '__sea.state === "play"', 120);
     await page.evaluate('__sea.setSpeed(3)');
     const inside = (x, z, m) => page.evaluate(`${INSIDE}(${x}, ${z}, ${m})`);
 
@@ -214,9 +214,9 @@ test('grotte : entrée et sortie ouvertes sur la mer, les héros ne quittent pas
   try {
     await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
     await page.click('.scr.on .lc:has-text("Grande grotte")');
-    await page.waitForFunction('__sea.level && __sea.level.name === "Grande grotte"', null, { timeout: 60000 });
+    await until(page, '__sea.level && __sea.level.name === "Grande grotte"', 60);
     await page.click('.scr.on .mb.big:has-text("Jouer cette carte")');
-    await page.waitForFunction('__sea.state === "play"', null, { timeout: 120000 });
+    await until(page, '__sea.state === "play"', 120);
     await page.evaluate('__sea.setSpeed(3)');
     const info = await page.evaluate('({ M: __sea.level.terrain.cave.mouths, half: __sea.level.half, obj: __sea.level.objective, s: { x: __sea.HEROES[0].pos.x, z: __sea.HEROES[0].pos.y } })');
     assert.equal(info.M.length, 2, 'deux bouches');
@@ -235,13 +235,13 @@ test('grotte : entrée et sortie ouvertes sur la mer, les héros ne quittent pas
 
     // une image de chaque bouche, pour l'œil
     for (const [i, m] of info.M.entries()) {
-      await page.evaluate(`(() => { __sea.camS.tx = ${m[0]}; __sea.camS.tz = ${m[1]}; })()`); await page.waitForTimeout(1200);
+      await page.evaluate(`(() => { __sea.camS.tx = ${m[0]}; __sea.camS.tz = ${m[1]}; })()`); await page.evaluate('__sea.advance(0.6)');
       await page.screenshot({ path: `${process.env.E2E_SHOTS || '/tmp'}/bouche-${i}.png` });
     }
 
     // atteindre la sortie finit la mission
     await page.evaluate(`(() => { const h = __sea.HEROES[0]; h.pos.set(${info.obj.x}, ${info.obj.z + 3}); h.target = null; })()`);
-    await page.waitForFunction('__sea.state === "end"', null, { timeout: 30000 });
+    await until(page, '__sea.state === "end"', 30);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

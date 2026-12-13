@@ -25,13 +25,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { LV_H, HOVER_T, RUN, SPEEDS, panStep, DIFFICULTY, angDiff, levelOfAlt, guardSphere, guardY, stepAlt, fowLight, fowVisible, FOW_R, FOW_DARK, enemySees, timeScale, climb as climbRule, tickDescent, DET, NOISE, heroPace, fillTime, gaugeStep, guardState, camoHides, hearsNoise, investigateStep, nearestPoint, CAPTURE, attackMode, isFree, canCapture, rescueStep, canRescue, defeatStep } from './rules.js';
+import { MAX_LEVEL, LV_H, HOVER_T, RUN, SPEEDS, panStep, DIFFICULTY, angDiff, levelOfAlt, guardSphere, guardY, stepAlt, fowLight, fowVisible, FOW_R, FOW_DARK, enemySees, timeScale, climb as climbRule, fanAlphas, FAN_ALPHA_MAX, FAN_EDGE_W, CONE_PALETTES, DEFAULT_PALETTE, coneShape, CONE_SCALE, tickDescent, diveRule, DESCENT_STEP_T, DET, NOISE, heroPace, fillTime, gaugeStep, guardState, camoHides, hearsNoise, investigateStep, nearestPoint, CAPTURE, attackMode, isFree, canCapture, rescueStep, canRescue, defeatStep } from './rules.js';
 import { mergeMap, matchAction } from './keymap.js';
 import { store, loadOpts, loadSel } from './store.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
-import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, obstaclesOf, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
+import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, ROOF, obstaclesOf, roofsOf, levelCeiling, roofFloor, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, wallCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
 import { PROP_RULES, PROP_NAMES, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
 import { makePropMesh, paintProp } from './propmesh.js';
 import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed } from './skills.js';
@@ -53,7 +53,7 @@ import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, c
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
 import { createDialog, SPEAKERS } from './dialog.js';
-import { sceneKind, cardText, cinemaStart, cinemaStep, createQueue, busy as cinemaBusy } from './cinema.js';
+import { sceneKind, cardText, cinemaStart, cinemaStep, createQueue, talkFreezes, lineAt, CINEMA, busy as cinemaBusy } from './cinema.js';
 import { ORDERS, createOrders, enqueue, clearHero, clearAll, takeNext, launch, startGap, markers, count as orderCount, describe as describeOrder } from './orders.js';
 import { evName } from './level.js';
 import { loadChars, saveChars, cleanTraits, accentOf, traitsOf, sameTraits, isEnemy, defaultEnemy } from './chars.js';
@@ -304,6 +304,15 @@ function inst(geo, mat, base, fn, o = {}) {
   return out;
 }
 const obstacles = [];
+/** Toits du niveau (NIV25) : ferment un volume par le haut sans gêner la marche. */
+/** @type {{x0:number,z0:number,x1:number,z1:number,y:number,top:number,o:number}[]} */
+const ROOFS = [];
+/**
+ * Niveau plancher d'un héros : obstacles et toits au dessous de lui.
+ * @param {any} h héros
+ * @returns {number}
+ */
+const floorOf = (h) => Math.max(obstacles.length ? levelFloor(obstacles, h.pos.x, h.pos.y, h.alt, HERO_PAD) : 0, ROOFS.length ? roofFloor(ROOFS, h.pos.x, h.pos.y, h.alt) : 0);
 /** Zones de corail dangereux du niveau : disques où aucun héros n'entre, à aucune altitude (voir hazardsOf). */
 const hazards = [];
 /** Marge de sécurité que prennent les ordres des héros autour d'une zone dangereuse : plus que la portée de l'embuscade, car le trajet coupe les angles. */
@@ -579,7 +588,7 @@ const CORAL_RENDER = {
  */
 function buildObjects(L) {
   objParts.length = 0;
-  obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o)); buildProps(L);
+  obstacles.length = 0; obstaclesOf(L).forEach((o) => obstacles.push(o)); ROOFS.length = 0; roofsOf(L).forEach((r) => ROOFS.push(r)); buildProps(L);
   hazards.length = 0; hazardsOf(L).forEach((o) => hazards.push(o)); hazards.forEach((z, zi) => { const hz = hazardZone(z, hazards, zi); hz.userData.cat = 'hazard'; worldObjs.push(hz); objParts.push(hz); });
   const d = new THREE.Object3D(), c = new THREE.Color();
   const P = L.objects.filter((b) => b.t === 'pillar');
@@ -593,11 +602,11 @@ function buildObjects(L) {
   }
   // coraux : une série d'instances par forme (tête, branchu, table, cerveau, éventail, orgue), les dangereux à part pour pouvoir les masquer ; ceux d'un relief infranchissable sont des têtes dangereuses
   const BK = {};
-  L.objects.filter((o) => o.t === 'bommie').concat(reliefCorals(L)).forEach((o) => { const key = (o.k || 'head') + (o.hz > 0 ? ':h' : ''); (BK[key] = BK[key] || []).push(o); });
+  L.objects.filter((o) => o.t === 'bommie').concat(reliefCorals(L), wallCorals(L)).forEach((o) => { const key = (o.k || 'head') + (o.hz > 0 ? ':h' : ''); (BK[key] = BK[key] || []).push(o); });
   Object.keys(BK).forEach((key) => {
     const kind = key.split(':')[0], B = BK[key], cr = CORAL_RENDER[kind], bg = cr.geo(), m = new THREE.InstancedMesh(bg[0], cr.mat(), B.length);
-    B.forEach(({ x, z, s, sy, yaw, hz }, i) => {
-      cr.place(d, x, z, s, sy, yaw); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+    B.forEach(({ x, z, s, sy, yaw, hz, up }, i) => {
+      cr.place(d, x, z, s, sy, yaw); if (up) d.position.y += up; d.updateMatrix(); m.setMatrixAt(i, d.matrix);
       if (hz > 0) c.setHSL(0.96 + (hv(x, z, 3) - 0.5) * 0.04, 0.34, 0.26 + hv(x, z, 4) * 0.07, THREE.SRGBColorSpace);
       else cr.color(i, c, x, z);
       m.setColorAt(i, c); aoSpots.push({ x, z, r: s * CORAL[kind].r * 1.3, core: true, obj: true });
@@ -626,6 +635,19 @@ function buildObjects(L) {
       c.setHSL(0.56 + (hv(w.x, w.z, 1) - 0.5) * 0.04, 0.1, 0.34 + hv(w.x, w.z, 2) * 0.1); mb.setColorAt(i, c); mc.setColorAt(i * 2, c); mc.setColorAt(i * 2 + 1, c);
     });
     [mb, mc].forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'wall'; scene.add(m); worldObjs.push(m); objParts.push(m); });
+  }
+  // toits : une grille de barreaux et de poutres (grille de cachot vue d'en haut), jamais une dalle pleine ; un seul lot d'instances, aucun travail par image
+  const RF = L.objects.filter((b) => b.t === 'toit');
+  if (RF.length) {
+    const mat = once('mWall', () => env(0xffffff, 'rock', 0.4, 0.95, 0.14)), box = once('gWallBox', () => new THREE.BoxGeometry(1, 1, 1)), bars = [];
+    RF.forEach((r) => {
+      const y = r.y + ROOF.th / 2;
+      for (let x = r.x - r.w / 2; x <= r.x + r.w / 2 + 1e-6; x += 3) bars.push([x, y, r.z, 0.5, ROOF.th * 0.5, r.d]);
+      for (let z = r.z - r.d / 2; z <= r.z + r.d / 2 + 1e-6; z += 8) bars.push([r.x, y - 0.3, z, r.w, ROOF.th * 0.8, 0.9]);
+    });
+    const m = new THREE.InstancedMesh(box, mat, bars.length);
+    bars.forEach(([x, y, z, sx, sy, sz], i) => { d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.set(sx, sy, sz); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.56, 0.12, 0.3 + hv(x, z, 5) * 0.08); m.setColorAt(i, c); });
+    m.castShadow = false; m.receiveShadow = true; m.userData.cat = 'wall'; scene.add(m); worldObjs.push(m); objParts.push(m);
   }
 }
 
@@ -750,36 +772,75 @@ function buildObjective() {
  * @returns {{m: THREE.Mesh, range: number, fov: number, N: number, Mr: number, alpha: Float32Array, yo: number, rgb: number[]}} l'éventail, déjà ajouté à la scène
  */
 function makeFan(range, fov, yo = 0.14) {
-  const N = 24, Mr = 8, nv = 1 + Mr * (N + 1), pos = new Float32Array(nv * 3), col = new Float32Array(nv * 4), idx = [];
-  const alpha = new Float32Array(nv); alpha[0] = 0.62;
-  for (let r = 0; r < Mr; r++) for (let k = 0; k <= N; k++) { const u = (k / N) * 2 - 1; alpha[1 + r * (N + 1) + k] = 0.55 * (1 - Math.pow(Math.abs(u), 5)) * Math.pow(1 - r / Mr, 0.7) + 0.08; }
+  const N = 24, Mr = 8, nv = 1 + Mr * (N + 1), alpha0 = fanAlphas(N, Mr);
+  const RIB = fanRibbons(N, Mr), nt = nv + RIB.verts, pos = new Float32Array(nt * 3), col = new Float32Array(nt * 4), idx = [];
+  const alpha = new Float32Array(nt); alpha.set(alpha0);
   for (let k = 0; k < N; k++) idx.push(0, 1 + k, 2 + k);
   for (let r = 0; r < Mr - 1; r++) for (let k = 0; k < N; k++) { const a = 1 + r * (N + 1) + k, b = a + 1, c = a + N + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  for (let q = 0; q < RIB.quads; q++) { const v = nv + q * 4; idx.push(v, v + 1, v + 2, v + 2, v + 1, v + 3); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setIndex(idx);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }));
   m.frustumCulled = false; m.renderOrder = 5; scene.add(m);
-  const fan = { m, range, fov, N, Mr, alpha, yo, rgb: [1, 0.62, 0.08] };
+  const fan = { m, range, fov, N, Mr, nv, alpha, yo, rgb: [1, 0.62, 0.08], rib: RIB, pattern: 'solid', palA: 1 };
   setFanColor(fan, fan.rgb); return fan;
 }
-/** Colore un éventail ou un disque de vision d'une couleur [r, g, b], en gardant la transparence propre à chaque sommet. */
 /**
- * Colore un éventail de vision d'une couleur [r, g, b] de 0 à 1, en gardant la transparence propre à chaque sommet.
- * @param {{m: THREE.Mesh, alpha: Float32Array}} f éventail créé par makeFan
- * @param {number[]} rgb composantes rouge, vert, bleu
+ * Découpe le liseré d'un éventail en rubans : l'arc, les deux bords et l'axe, chacun en deux exemplaires (le second sert au motif « double »).
+ * @param {number} N divisions de l'arc
+ * @param {number} Mr rangées de la pointe au bord
+ * @returns {{quads: number, verts: number, lines: {kind: string, n: number, second: boolean}[]}} plan des rubans, un quadrilatère par segment
  */
-function setFanColor(f, rgb) { const c = f.m.geometry.attributes.color; for (let i = 0; i < c.count; i++) c.setXYZW(i, rgb[0], rgb[1], rgb[2], f.alpha[i]); c.needsUpdate = true; }
-/** Pose un éventail de vision au sol en (x, z) avec le cap yaw, en suivant le relief sommet par sommet. */
+function fanRibbons(N, Mr) {
+  const lines = [];
+  for (const second of [false, true]) { lines.push({ kind: 'arc', n: N, second }, { kind: 'left', n: Mr, second }, { kind: 'right', n: Mr, second }, { kind: 'axis', n: Mr, second }); }
+  const quads = lines.reduce((s, l) => s + l.n, 0);
+  return { quads, verts: quads * 4, lines };
+}
 /**
- * Pose un éventail de vision au sol en (x, z) avec le cap yaw, en suivant le relief sommet par sommet.
- * @param {{m: THREE.Mesh, range: number, fov: number, N: number, Mr: number, yo: number}} f éventail créé par makeFan
+ * Colore un éventail de vision d'une couleur [r, g, b] de 0 à 1, en gardant la transparence propre à chaque sommet, et règle son liseré (DET16).
+ * Motifs du liseré : plein au calme, tireté en soupçon, double en alerte, pour que l'état se lise aussi sans la couleur.
+ * @param {{m: THREE.Mesh, alpha: Float32Array, nv?: number, rib?: any, pattern?: string, palA?: number}} f éventail créé par makeFan
+ * @param {number[]} rgb composantes rouge, vert, bleu
+ * @param {string} [pattern] 'solid', 'dash' ou 'double'
+ * @param {number} [palA] coefficient de transparence de la palette
+ */
+function setFanColor(f, rgb, pattern = 'solid', palA = 1) {
+  const c = f.m.geometry.attributes.color, nv = f.nv ?? c.count; f.pattern = pattern; f.palA = palA;
+  for (let i = 0; i < nv; i++) c.setXYZW(i, rgb[0], rgb[1], rgb[2], Math.min(FAN_ALPHA_MAX, f.alpha[i] * palA));
+  if (f.rib) {
+    const e = rgb.map((v) => v * 0.55 + 0.45); let q = 0;
+    for (const l of f.rib.lines) for (let s = 0; s < l.n; s++, q++) {
+      const on = l.second ? pattern === 'double' : true, hole = pattern === 'dash' && s % 2 === 1, a = on && !hole ? 1 : 0;
+      for (let v = 0; v < 4; v++) c.setXYZW(nv + q * 4 + v, e[0], e[1], e[2], a);
+    }
+  }
+  c.needsUpdate = true;
+}
+/**
+ * Pose un éventail de vision au sol en (x, z) avec le cap yaw, en suivant le relief sommet par sommet, liseré compris.
+ * @param {{m: THREE.Mesh, range: number, fov: number, N: number, Mr: number, nv: number, rib: any, yo: number}} f éventail créé par makeFan
  * @param {number} x position en mètres
  * @param {number} z position en mètres
  * @param {number} yaw cap en radians
  */
 function updateFan(f, x, z, yaw) {
-  const p = f.m.geometry.attributes.position, { N, Mr, range, fov } = f;
+  const p = f.m.geometry.attributes.position, { N, Mr, range, fov, nv } = f;
   p.setXYZ(0, x, H(x, z) + f.yo, z);
   for (let r = 0; r < Mr; r++) { const dist = range * (r + 1) / Mr; for (let k = 0; k <= N; k++) { const ang = yaw + ((k / N) * 2 - 1) * fov / 2, px = x + Math.sin(ang) * dist, pz = z + Math.cos(ang) * dist; p.setXYZ(1 + r * (N + 1) + k, px, H(px, pz) + f.yo, pz); } }
+  let q = 0; const hw = FAN_EDGE_W / 2, pts = [];
+  for (const l of f.rib.lines) {
+    const sc = l.second ? 0.9 : 1; pts.length = 0;
+    for (let s = 0; s <= l.n; s++) {
+      const t = s / l.n; let ang, dist;
+      if (l.kind === 'arc') { ang = yaw + (t * 2 - 1) * fov * sc / 2; dist = range * sc; } else { ang = yaw + (l.kind === 'left' ? -1 : l.kind === 'right' ? 1 : 0) * fov * sc / 2; dist = range * sc * t; }
+      const px = x + Math.sin(ang) * dist, pz = z + Math.cos(ang) * dist; pts.push(px, H(px, pz) + f.yo + 0.03, pz);
+    }
+    for (let s = 0; s < l.n; s++, q++) {
+      const ax = pts[s * 3], ay = pts[s * 3 + 1], az = pts[s * 3 + 2], bx = pts[s * 3 + 3], by = pts[s * 3 + 4], bz = pts[s * 3 + 5];
+      const sx = bx - ax, sz = bz - az, dl = Math.hypot(sx, sz) || 1, dx = -sz / dl * hw, dz = sx / dl * hw;
+      const o = nv + q * 4; p.setXYZ(o, ax - dx, ay, az - dz); p.setXYZ(o + 1, ax + dx, ay, az + dz); p.setXYZ(o + 2, bx - dx, by, bz - dz); p.setXYZ(o + 3, bx + dx, by, bz + dz);
+    }
+  }
   p.needsUpdate = true;
 }
 
@@ -974,7 +1035,7 @@ function addEnemy(kind, pts, heading = 0, o = {}) {
   const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
   e.grp = o.grp || ''; e.vm = 1; e.hunter = !!o.hunter; e.retreat = null;
   const vs = game.vision;
-  if (lv <= 1) { e.fan = makeFan(d.range * vs, d.fov); if (lv === 1) e.fan2 = makeFan(d.range * vs, d.fov, LV_H + 0.14); }
+  if (lv <= 1) { const sh = coneShape(d, vs, opts.cones); e.fan = makeFan(sh.range, sh.fov); if (lv === 1) e.fan2 = makeFan(sh.range, sh.fov, LV_H + 0.14); }
   else { const s = guardSphere(e.base, lv, sky, vs); e.zone = makeSphereZone(s.rad, s.reach); }
   e.badge = badge(lv); e.gaugeS = gaugeSprite(); e.drop = lv && !sky ? makeDrop(0xffc060) : null;
   scene.add(c.g); ENEMIES.push(e); castTree(c.g, !!d.cast); return e;
@@ -1012,8 +1073,9 @@ const NPCS = [];
  * @param {any} o réglages : vitesse, altitude, qualité minimale, ombre, cône
  */
 function addNPC(kind, make, pts, o) {
-  const c = buildCreature(make), fan = makeFan(o.view?.[0] ?? 8, o.view?.[1] ?? 1.3); styleCreature(c, SPECIES[kind].base, CHARS[kind]); setFanColor(fan, [0.35, 0.95, 0.8]); fan.m.visible = false;
-  const n = { fan, zoneOn: false, ahead: o.view?.[2] ?? 1.5, kind, li: o.li, hid: o.hid || '', c, g: c.g, pts, i: 0, x: pts[0][0], z: pts[0][1], yaw: o.yaw ?? 0, heading: 0, speed: o.speed || 0, hover: o.hover, bob: o.bob ?? 0.25, turn: o.turn || 1.2, minQ: o.minQ, ph: R() * 6, shadow: o.blob ? shadowFor(kind, o.blob) : null, cast: !!o.cast, bank: o.bank ?? 0.5 };
+  const view0 = { range: o.view?.[0] ?? 8, fov: o.view?.[1] ?? 1.3 }, sh = coneShape(view0, 1, opts.cones);
+  const c = buildCreature(make), fan = makeFan(sh.range, sh.fov); styleCreature(c, SPECIES[kind].base, CHARS[kind]); setFanColor(fan, [0.35, 0.95, 0.8]); fan.m.visible = false;
+  const n = { fan, view0, zoneOn: false, ahead: o.view?.[2] ?? 1.5, kind, li: o.li, hid: o.hid || '', c, g: c.g, pts, i: 0, x: pts[0][0], z: pts[0][1], yaw: o.yaw ?? 0, heading: 0, speed: o.speed || 0, hover: o.hover, bob: o.bob ?? 0.25, turn: o.turn || 1.2, minQ: o.minQ, ph: R() * 6, shadow: o.blob ? shadowFor(kind, o.blob) : null, cast: !!o.cast, bank: o.bank ?? 0.5 };
   scene.add(c.g); NPCS.push(n); castTree(c.g, n.cast);
 }
 /**
@@ -1429,6 +1491,8 @@ function climb(i) {
   const h = HEROES[i];
   if (!isFree(h) || game.state !== 'play' || cinemaDeny()) return;
   if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
+  const ceil = ROOFS.length ? levelCeiling(ROOFS, h.pos.x, h.pos.y, h.alt) : MAX_LEVEL;
+  if (h.lvl >= ceil) { toast(h.name + ' : Plafond', true); audio.play('denied'); return; }
   const r = climbRule(h.lvl, h.lvMax); h.lvT = HOVER_T; h.autoDown = false;
   if (r.atMax) { toast(h.name + ' : niveau maximum (' + h.lvMax + ')', true); audio.play('denied'); return; }
   h.lvl = r.lvl; audio.play('climb');
@@ -1441,7 +1505,8 @@ function dive(i) {
   const h = HEROES[i];
   if (!isFree(h) || game.state !== 'play' || cinemaDeny()) return;
   if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; }
-  if (h.lvl > 0) { h.lvl = 0; h.lvT = 0; h.autoDown = false; audio.play('dive'); }
+  const fl = floorOf(h), r = diveRule(h.lvl, fl);
+  if (r.changed) { h.lvl = r.lvl; h.lvT = r.timer; h.autoDown = false; audio.play('dive'); }
 }
 /**
  * Place un héros directement à un endroit (outil de debug).
@@ -1746,7 +1811,7 @@ const editor = createEditor({
   test: (L) => testFromEditor(L), exit: () => closeEditor(), validate: validateLevel,
   save: saveLevel, list: listLevels, remove: deleteLevel, get: getSavedLevel, importText: importLevelText,
   npcPos: (i) => { const n = NPCS.find((q) => q.li === i); return n ? { x: n.x, z: n.z } : null; },
-  enemyInfo: (k) => ENEMY_DEF[k] && { range: ENEMY_DEF[k].range * ((CHARS[k] || {}).vision ?? 1), fov: ENEMY_DEF[k].fov, sph: ENEMY_DEF[k].sph * ((CHARS[k] || {}).vision ?? 1), label: ENEMY_DEF[k].label },
+  enemyInfo: (k) => ENEMY_DEF[k] && { ...coneShape(ENEMY_DEF[k], game.vision, opts.cones, (CHARS[k] || {}).vision ?? 1), sph: ENEMY_DEF[k].sph * ((CHARS[k] || {}).vision ?? 1), label: ENEMY_DEF[k].label },
 });
 /**
  * Ouvre l'éditeur sur un niveau vide ou sur une copie du niveau choisi (un niveau enregistré s'édite en place).
@@ -1821,7 +1886,7 @@ const atelier = {
 const ui = createUI({
   game, HEROES, QUAL, opts, audio, atelier,
   keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
-  nq: () => NQ, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
+  nq: () => NQ, setCones, setPalette, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
   saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k), useSkill: (k) => useSkill(k),
   levelChanged: () => { ensureLevel(); }, previewCanvas: () => ensureMini(), levelGeom: () => levelGeom(),
@@ -1985,14 +2050,14 @@ const firedEv = new Set();
  */
 function playScene(id) {
   const s = (LV.scenes || []).find((x) => x.id === id); if (!s) return false;
-  if (sceneKind(s) === 'talk') { dialog.push(s.lines); return true; }
+  if (sceneKind(s) === 'talk' && !talkFreezes(s, opts.pauseDialog)) { dialog.push(s.lines); return true; }
   CIN.list.push(s); return true;
 }
 /**
  * File des scènes figées (cartes-titres et caméra guidée, SCN02) : `cur` est la lecture en cours, `scene` sa scène, `skip` une demande de saut du joueur.
- * @type {{list:any[], cur:any|null, scene:any|null, skip:boolean}}
+ * @type {{list:any[], cur:any|null, scene:any|null, skip:boolean, lastSkip:number|null}}
  */
-const CIN = { ...createQueue(), scene: null, skip: false };
+const CIN = { ...createQueue(), scene: null, skip: false, lastSkip: /** @type {number|null} */ (null) };
 /** Héros dont la fin de mission attend la fin des scènes figées (épilogue de la mission 1), ou null. */
 let endAfter = null;
 /**
@@ -2026,7 +2091,33 @@ function healCinema() {
  * Passe la scène figée en cours (touche de saut, clic sur la carte).
  * @returns {boolean} vrai s'il y avait une scène à passer
  */
-function cinemaSkip() { if (!CIN.cur) return false; CIN.skip = true; return true; }
+function cinemaSkip() {
+  if (!CIN.cur) return false;
+  const c = CIN.cur, now = performance.now() / 1000;
+  // scène parlée figée : Entrée passe la réplique en cours, deux appuis en moins de CINEMA.doubleTap passent la scène entière
+  if (c.lines && !(CIN.lastSkip != null && now - CIN.lastSkip < CINEMA.doubleTap)) {
+    CIN.lastSkip = now; const i = lineAt(c.starts, c.t);
+    if (i + 1 < c.starts.length) { c.t = c.starts[i + 1]; dialog.skip(); return true; }
+  }
+  CIN.lastSkip = now; CIN.skip = true; if (c.lines) dialog.clear(); return true;
+}
+/**
+ * Position du locuteur d'une réplique, pour la caméra d'une scène parlée figée : un héros, le Lampion, un garde (le plus proche de la caméra, ou le point `garde` de la scène). L'avis n'a pas de position.
+ * @param {string|null} who locuteur
+ * @param {number[]|null} garde point imposé pour le garde
+ * @returns {{x:number,z:number}|null}
+ */
+function speakerPos(who, garde) {
+  if (!who) return null;
+  const h = HEROES.find((x) => x.id === who); if (h) return { x: h.pos.x, z: h.pos.y };
+  if (who === 'lampion') { const n = NPCS.find((x) => x.kind === 'lampion'); return n ? { x: n.x, z: n.z } : null; }
+  if (who === 'garde') {
+    if (garde) return { x: garde[0], z: garde[1] };
+    let best = null, bd = Infinity; ENEMIES.forEach((e) => { if (e.kind === 'meduse') return; const d = Math.hypot(e.x - camS.tx, e.z - camS.tz); if (d < bd) { bd = d; best = e; } });
+    return best ? { x: best.x, z: best.z } : null;
+  }
+  return null;
+}
 /**
  * Fait avancer les scènes figées : démarre la suivante quand la file n'est pas vide, déplace la caméra guidée, rend la main au héros choisi à la fin,
  * et termine la mission qui attendait la fin de l'épilogue. Ne tourne que pendant la partie (ni menu, ni pause menu).
@@ -2036,19 +2127,19 @@ function cinemaTick(rdt) {
   const card = $('#card');
   if (game.state !== 'play') { if (card) card.classList.remove('on'); return; }
   if (!CIN.cur && CIN.list.length) {
-    const s = CIN.list.shift(); CIN.scene = s; CIN.cur = cinemaStart(s, { x: camS.tx, z: camS.tz }); CIN.skip = false;
+    const s = CIN.list.shift(); CIN.scene = s; CIN.cur = cinemaStart(s, { x: camS.tx, z: camS.tz }, sceneKind(s) === 'talk'); CIN.skip = false;
     document.body.classList.add('cine'); camGoto = null; ptrs.clear(); tapStart = null; if (aim) cancelAim();
     if (CIN.cur.kind === 'card') { card.querySelector('p').textContent = cardText(s); card.classList.add('on'); } else dialog.push(s.lines);
   }
   if (CIN.cur) {
     fault('scene');
-    const r = cinemaStep(CIN.cur, rdt, CIN.skip); CIN.skip = false;
+    const r = cinemaStep(CIN.cur, rdt, CIN.skip, speakerPos); CIN.skip = false;
     if (r.cam) { camS.tx = r.cam.x; camS.tz = r.cam.z; }
     if (r.done) {
       const kind = CIN.cur.kind; CIN.cur = null; CIN.scene = null; card.classList.remove('on');
       if (!CIN.list.length) {
         document.body.classList.remove('cine');
-        if (kind === 'cam') { const h = HEROES[selected]; if (h) camGoto = { x: h.pos.x, z: h.pos.y }; }
+        if (kind !== 'card') { const h = HEROES[selected]; if (h) camGoto = { x: h.pos.x, z: h.pos.y }; }
       }
     }
   }
@@ -2273,6 +2364,9 @@ function finishUse(h, p) {
 function unlockHero(id) {
   const h = HEROES.find((x) => x.id === id); if (!h || !h.locked) return;
   h.locked = false; h.lvT = HOVER_T; ui.log(h.name + ' est libéré', 'info'); audio.play('select');
+  // NIV26 : le second des deux héros libérés rencontre l'autre ; les scènes ne supposent aucun ordre
+  const other = id === 'murene' ? 'crabe' : id === 'crabe' ? 'murene' : null, o = other && HEROES.find((x) => x.id === other);
+  if (o && o.active && !o.locked) emitEvent(id === 'murene' ? 'm_apres_crabe' : 'c_apres_murene');
 }
 
 /* ------------------------------------------------------------ coût de l'alerte, renforts, effets de vision (v2, lot 6) */
@@ -2540,12 +2634,30 @@ function setState(st, screen) {
  */
 function enterMenuCam() { camS.tx = SPAWN.x + 6; camS.tz = SPAWN.z - 6; camS.dist = 38; camS.pitch = 0.5; camGoto = null; }
 /**
+ * Change la palette des cônes de vision (DET16) : tous les cônes de gardes reprennent leur couleur d'état dans la nouvelle palette.
+ * @param {string} key clé de CONE_PALETTES
+ */
+function setPalette(key) {
+  if (!Object.hasOwn(CONE_PALETTES, key)) return;
+  opts.palette = key; store.set('opts', opts); ENEMIES.forEach((e) => { e.fs = undefined; });
+}
+/**
+ * Change le réglage « Cônes de vision » : tous les cônes des gardes et des PNJ prennent la nouvelle portée et la nouvelle ouverture (DET15).
+ * @param {string} key clé de CONE_SCALE
+ */
+function setCones(key) {
+  if (!Object.hasOwn(CONE_SCALE, key)) return;
+  opts.cones = key; store.set('opts', opts);
+  ENEMIES.forEach((e) => { if (e.kind !== 'meduse') setGuardVision(e); });
+  NPCS.forEach((n) => { const sh = coneShape(n.view0, 1, opts.cones); n.fan.range = sh.range; n.fan.fov = sh.fov; });
+}
+/**
  * Règle la portée de vision d'un garde : multiplicateur de difficulté (`game.vision`) fois celui des effets en cours (`e.vm`, treuil et lampe). Recalcule le cône ou la sphère.
  * @param {any} e garde (pas une méduse sonar)
  */
 function setGuardVision(e) {
   const v = game.vision * (e.vm ?? 1);
-  if (e.fan) { e.fan.range = e.d.range * v; if (e.fan2) e.fan2.range = e.fan.range; }
+  if (e.fan) { const sh = coneShape(e.d, v, opts.cones); e.fan.range = sh.range; e.fan.fov = sh.fov; if (e.fan2) { e.fan2.range = sh.range; e.fan2.fov = sh.fov; } }
   if (e.zone) { const s = guardSphere(e.base, e.lv, e.sky, v); e.zone.setRad(s.rad, s.reach); }
 }
 /**
@@ -3424,24 +3536,21 @@ $('#benchBtn').addEventListener('click', () => { $('#rep').classList.remove('on'
 /* ------------------------------------------------------------ boucle */
 let last = performance.now(), T = 0, RT = 0, fpsShow = 0, fpsAcc = 0, fpsN = 0, frameN = 0;
 const tmpV = new THREE.Vector3();
+/** Mesures des tests : appelées après chaque pas simulé par `__sea.advance`. @type {Array<() => void>} */
+const probes = [];
 /**
- * Boucle principale, une fois par image : temps, héros, gardes, PNJ, faune, caméra, ombres, rendu (monde, contours ou atelier), mini carte.
- * @param {number} now horodatage de requestAnimationFrame en millisecondes
+ * Un pas de simulation : cinéma, temps, héros, gardes, règles, caméra et brouillard. Aucun dessin : `__sea.advance` l'appelle seul pour avancer le monde sans le rendre (TEC16).
+ * @param {number} rdt durée du pas en secondes, déjà bornée à 0,05
+ * @param {number} raw durée réelle de l'image, pour les images par seconde
+ * @returns {string|undefined} 'atelier' si l'atelier est ouvert : le monde n'est alors pas simulé
  */
-function frame(now) {
-  requestAnimationFrame(frame);
-  let dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
-  const raw = dt, rdt = Math.min(dt, 0.05); guarded('cinemaTick', () => cinemaTick(rdt), healCinema); dt = cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
+function stepWorld(rdt, raw) {
+  let dt = rdt; guarded('cinemaTick', () => cinemaTick(rdt), healCinema); dt = cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
   hazMats.ring.opacity = 0.34 + 0.14 * Math.sin(RT * 1.8); hazMats.fill.opacity = 0.4 + 0.05 * Math.sin(RT * 1.2);
   const live = isLive(); if (live) game.time += dt;
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }
   const q = QUAL[qi];
-  if (game.state === 'atelier') {
-    viewer.render({ dt: rdt, w: W, h: Hh, pr: curPR, q });
-    lastInfo = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-    if (frameN % 15 === 0) ui.atelierTick();
-    dbg.update(); return;
-  }
+  if (game.state === 'atelier') return 'atelier';
 
   stepFow(); guarded('stepDialog', () => stepDialog(rdt), healCinema);
   HEROES.forEach((h, i) => {
@@ -3475,9 +3584,9 @@ function frame(now) {
     if (hazards.length && !gone && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : une plante-poisson guette, il faut contourner la zone', true); } }
     if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); h.pos.x = cx; h.pos.y = cz; }
     // au dessus d'un obstacle qui le bloquerait plus bas, un héros ne redescend pas : la descente automatique est suspendue et reprend dès qu'il en sort
-    const fl = obstacles.length ? levelFloor(obstacles, h.pos.x, h.pos.y, h.alt, HERO_PAD) : 0;
+    const fl = floorOf(h);
     if (h.lvl < fl && !h.atk && !gone) { h.lvl = fl; h.autoDown = false; }
-    if (h.locked) { h.lvl = h.lockLv; h.lvT = 0; } else if (h.lvl > 0 && !h.fish && h.lvl - 1 >= fl) { const r = tickDescent(h.lvl, h.lvT, dt, h.fish); if (r.lvl === 0) h.autoDown = true; h.lvl = r.lvl; h.lvT = r.timer; }
+    if (h.locked) { h.lvl = h.lockLv; h.lvT = 0; } else if (h.lvl > 0 && h.lvl - 1 >= fl) { const r = tickDescent(h.lvl, h.lvT, dt); if (r.lvl < h.lvl) h.autoDown = true; h.lvl = r.lvl; h.lvT = r.timer; }
     const alT = h.lvl * LV_H; if (!h.atk) h.alt = stepAlt(h.alt, alT, dt, !!h.autoDown); if (h.alt === alT) h.autoDown = false;
     h.mv = lerp(h.mv, moving ? 1 : 0, Math.min(1, dt * 8));
     h.rs = lerp(h.rs, moving && h.run ? 1 : 0, Math.min(1, dt * 6)); h.at += dt * (1 + 0.7 * h.rs);
@@ -3503,11 +3612,11 @@ function frame(now) {
     if (live) h.cd = cdStep(h.cd, dt);
     const skl = skillOf(h.id); if (skl) updateSkillChip(h, skl);
     if (aim && aim.i === i && (h.state !== 'free' || h.locked || h.dead)) cancelAim();
-    const lab = h.locked ? 'Enfermé' : h.dead ? 'Mort' : h.state === 'captured' ? 'Capturé' : h.state === 'wounded' ? 'Blessé' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (h.fish ? ', libre' : ', ' + Math.ceil(h.lvT) + ' s') : h.role;
+    const lab = h.locked ? 'Enfermé' : h.dead ? 'Mort' : h.state === 'captured' ? 'Capturé' : h.state === 'wounded' ? 'Blessé' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (', ' + Math.ceil(h.lvT) + ' s') : h.role;
     if (lab !== h.chipTxt) { h.chipTxt = lab; h.chipSpan.textContent = lab; }
     const cls = h.locked ? 5 : h.dead ? 3 : h.state !== 'free' ? 4 : h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); h.chip.classList.toggle('dead', cls === 3); h.chip.classList.toggle('wounded', cls === 4); h.chip.classList.toggle('locked', cls === 5); }
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
-    if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + (h.fish ? 1 : clamp(h.lvT / HOVER_T, 0, 1)).toFixed(3) + ')';
+    if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + clamp(h.lvT / HOVER_T, 0, 1).toFixed(3) + ')';
   });
   if (live) { guarded('updateTriggers', () => updateTriggers(dt)); guarded('stepProps', () => stepProps(dt)); guarded('stepReinforce', () => stepReinforce(dt)); guarded('stepSkills', () => stepSkills(dt)); guarded('stepOrders', () => stepOrders()); }
   if (orderCount(ORD)) refreshOrderMarkers();
@@ -3587,7 +3696,7 @@ function frame(now) {
     const gs = guardState(e.gauge, e.alert, !!e.inv), st = gs === 'alerte' ? 1 : gs === 'suspicion' ? 2 : 0;
     const gn = e.alert <= 0 && e.gauge > 0 ? Math.max(1, Math.round(e.gauge * GAUGE_STEPS)) : 0, gv = gn > 0 && !hid && aids;
     e.gaugeS.visible = gv; if (gv) { e.gaugeS.position.set(e.x, wy + 3.9, e.z); if (e.gaugeS.userData.n !== gn) { e.gaugeS.userData.n = gn; e.gaugeS.material.map = gaugeTex[gn]; } }
-    if (st !== e.fs) { e.fs = st; const col = st === 1 ? [1, 0.1, 0.08] : st === 2 ? [1, 0.88, 0.12] : [1, 0.62, 0.08]; if (e.fan) setFanColor(e.fan, col); if (e.fan2) setFanColor(e.fan2, col); if (e.zone) e.zone.color(col); }
+    if (st !== e.fs) { e.fs = st; const P = CONE_PALETTES[opts.palette] || CONE_PALETTES.contraste, col = st === 1 ? P.alerte : st === 2 ? P.soupcon : P.calme, pat = st === 1 ? 'double' : st === 2 ? 'dash' : 'solid'; if (e.fan) setFanColor(e.fan, col, pat, P.alpha); if (e.fan2) setFanColor(e.fan2, col, pat, P.alpha); if (e.zone) e.zone.color(col); }
   });
   if (retired.length) retired.splice(0).forEach(removeEnemy);
   guarded('stepEat', () => stepEat(dt), healEat); guarded('stepAttacks', () => stepAttacks(dt)); guarded('stepAmbush', () => stepAmbush(dt)); guarded('stepRescue', () => stepRescue(dt), () => HEROES.forEach((w) => { w.rescueT = 0; }));
@@ -3633,6 +3742,14 @@ function frame(now) {
   if (game.state === 'menu') camS.yawT += rdt * 0.07;
   updateCam(rdt);
   /** @type {THREE.FogExp2} */ (scene.fog).density = q.fog * MOOD.k * clamp(54 / camS.dist, 0.22, 1);
+}
+/**
+ * Le dessin d'une image : ombre du soleil, contours, composition et rendu, statistiques, mini carte, panneau debug.
+ * @param {number} rdt durée du pas en secondes
+ * @param {number} raw durée réelle de l'image
+ */
+function renderWorld(rdt, raw) {
+  const q = QUAL[qi];
   if (q.shadow > 0) {
     const half = clamp(camS.dist * 0.9, 38, 100), snap = (2 * half) / q.shadow, sx = Math.round(camS.tx / snap) * snap, sz = Math.round(camS.tz / snap) * snap;
     sun.target.position.set(sx, 0, sz); sun.position.set(sx + SUN_OFF.x, SUN_OFF.y, sz + SUN_OFF.z);
@@ -3656,6 +3773,23 @@ function frame(now) {
   dbg.update();
   if (bench.on) benchStep(raw);
 }
+/**
+ * Boucle d'animation : mesure l'image, avance le monde puis le dessine.
+ * @param {number} now horodatage du navigateur en millisecondes
+ */
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = (now - last) / 1000; last = now; if (dt <= 0) return; fpsBuf.push(dt); if (fpsBuf.length > 900) fpsBuf.shift();
+  const raw = dt, rdt = Math.min(dt, 0.05);
+  if (stepWorld(rdt, raw) === 'atelier') {
+    const q = QUAL[qi];
+    viewer.render({ dt: rdt, w: W, h: Hh, pr: curPR, q });
+    lastInfo = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    if (frameN % 15 === 0) ui.atelierTick();
+    dbg.update(); return;
+  }
+  renderWorld(rdt, raw);
+}
 const dbg = createDebug({
   game, HEROES, ENEMIES, NPCS, QUAL, camS, obstacles, audio, opts, setOpt: setDebugOpt,
   T: () => T, speedIdx: () => speedIdx, setSpeed, orderMove, climb, dive, zoomBy, seesHero, sight, emitNoise, spawnGuard, removeSpawned, startEat, injectFault, applyDifficulty, setDifficulty, setAllZones,
@@ -3671,7 +3805,17 @@ requestAnimationFrame(frame);
 /** @type {any} */ (window).__sea = {
   screenOf(o) { v3.set(o.g.position.x, o.g.position.y + 0.9, o.g.position.z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   get H() { return H; }, get opts() { return opts; }, get level() { return LV; }, loadLevel, generateLevel, defaultLevel, BUILTIN_LEVELS, HEROES, ENEMIES, NPCS, camS, game, ui, audio, orderMove, climb, dive, setSpeed, toggleZone, onTap, seesHero, sight, emitNoise, spawnGuard, removeSpawned, applyDifficulty,
-  startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
+  setCones, setPalette, startMission, pause, resume, toMenu, continuePlay, endMission, select, report, setQ, bench: startBench, benchText, QUAL, LV_H, HOVER_T, RUN, zoomBy,
+  /**
+   * Avance le monde de `seconds` secondes de temps de jeu (le temps `T`, vitesse de jeu comprise) par pas fixes, sans dessiner, puis dessine une image : les tests n'attendent plus en temps réel.
+   * En pause (vitesse 0) le temps de jeu ne coule pas : le nombre de pas est celui d'une durée réelle de `seconds`.
+   * @param {number} seconds durée de temps de jeu
+   * @param {number} [step] pas réel en secondes (borné à 0,05)
+   * @returns {number} nombre de pas joués
+   */
+  /** Fonctions appelées après chaque pas de `advance` (mesures des tests de bout en bout). */
+  probes,
+  advance(seconds, step = 1 / 30) { const h = Math.min(Math.max(step, 0.001), 0.05), sc = timeScale(game.state, speedIdx, bench.on), n = Math.max(0, Math.round(seconds / (h * (sc > 0 ? sc : 1)))); if (game.state === 'atelier') return 0; for (let i = 0; i < n; i++) { stepWorld(h, h); if (probes.length) probes.forEach((f) => f()); } renderWorld(h, h); return n; },
   injectFault, get faults() { return [...FAULTS]; }, healAttack,
   startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, get selected() { return selected; }, get props() { return PROPS; }, get npcs() { return NPCS; }, useSkill, castSkill, cancelAim, get aim() { return aim; }, get cinema() { return CIN; }, cinemaSkip, cinemaOn, get endAfter() { return endAfter; }, get ink() { return INK; }, get skillFxCount() { return skillFx.length; }, get decoys() { return DECOYS; }, get obstacles() { return obstacles; }, get reinf() { return REINF; }, get visionFx() { return visionFx; }, detected, get calmT() { return calmT; }, useProp, unlockHero, get dialog() { return dialog; }, emitEvent, get firedEv() { return firedEv; }, playScene, get trigState() { return trigState; }, get alarmT() { return alarmT; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },

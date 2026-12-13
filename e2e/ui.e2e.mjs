@@ -1,7 +1,7 @@
 // Parcours complet de l'interface : menus, sélection, pause, touches, détection, fin de mission, debug, qualité.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, settle } from './helpers.mjs';
+import { launch, settle, until } from './helpers.mjs';
 
 test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
   const { browser, page, errors } = await launch();
@@ -68,7 +68,7 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
     await step('menu de qualité : choix enregistré', async () => {
       await page.click('#qBtn'); await page.waitForTimeout(150);
       assert.equal(await ev('document.querySelectorAll("#qpop .qr").length'), 7);
-      await page.click('#qpop .qr >> nth=2'); await page.waitForTimeout(1500);
+      await page.click('#qpop .qr >> nth=2'); await page.waitForFunction('__sea.qi === 1');
       assert.equal(await ev('__sea.qi'), 1);
       assert.equal(await ev('JSON.parse(localStorage.getItem("sls.opts")).quality'), 1);
       await ev('__sea.setQ(0)');
@@ -85,7 +85,7 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
 
     await step('fin de mission à l\'épave, continuer, recommencer', async () => {
       await ev('__sea.HEROES[0].pos.set(76, -74)');
-      await page.waitForFunction('__sea.state === "end"', null, { timeout: 60000 });
+      await until(page, '__sea.state === "end"', 60);
       assert.equal(await ev('__sea.game.screen'), 'end');
       await page.click('.scr.on .mb:has-text("Continuer à jouer")');
       await settle(page, 0.4);
@@ -125,7 +125,7 @@ test('parcours de l\'interface', { timeout: 900000 }, async (t) => {
 
     await step('banc d\'essai automatique (version rapide)', async () => {
       await ev('__sea.bench(true, true)');
-      await page.waitForFunction('!document.body.classList.contains("benching")', null, { timeout: 300000 });
+      await until(page, '!document.body.classList.contains("benching")', 300);
       const o = await ev('JSON.parse(localStorage.getItem("sls.opts"))');
       assert.equal(o.quality, 'auto');
       assert.ok(Number.isInteger(o.autoQ));
