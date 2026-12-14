@@ -49,7 +49,7 @@ import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
-import { CHASE, startChase, chaseStep, SHOT, NET_T, CALL, canShoot, canIssueCall, aimDuration, canStartShot, projectileStep, devourDialog } from './combat.js';
+import { CHASE, startChase, chaseStep, SHOT, NET_T, NET_BITE_RANGE, CALL, canShoot, canIssueCall, aimDuration, canStartShot, projectileStep, devourDialog, canBiteNetted } from './combat.js';
 import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
@@ -3385,7 +3385,8 @@ function mouthOffset(kind) {
  * @returns {boolean} faux si l'attaque n'a pas lieu
  */
 function startAttack(e, h) {
-  if (game.attack === 'off' || e.atk || e.demo || e.sky || e.kind === 'meduse' || !isFree(h) || game.state !== 'play') return false;
+  const trapped = h.state === 'netted' && h.nettedByShot && !h.dead;
+  if (game.attack === 'off' || e.atk || e.demo || e.sky || e.kind === 'meduse' || (!isFree(h) && !trapped) || game.state !== 'play') return false;
   const mouth = mouthOffset(e.kind);
   if (!mouth.ok || !e.c.mouth) { dbg.note('startAttack : ' + e.kind + ' n\'a pas de gueule, attaque refusée'); return false; }
   const ang = Math.atan2(e.x - h.pos.x, e.z - h.pos.y), dist = stageDistance(SPECIES[e.kind].size) + mouth.fwd;
@@ -3393,6 +3394,8 @@ function startAttack(e, h) {
   const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to, ty, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
   ATTACKS.push(a); e.atk = h.atk = a;
   const devouring = game.attack === 'devore' && alarmT <= 0;
+  if (h.netMesh) h.netMesh.visible = false;
+  h.nettedByShot = false; h.netLeft = 0;
   if (devouring) { h.state = 'devouring'; h.dead = false; }
   else if (game.attack === 'mort') { h.dead = true; }
   else { h.state = 'captured'; game.captures++; }
@@ -3896,9 +3899,9 @@ function stepWorld(rdt, raw) {
     h.alSeen = Math.max(0, h.alSeen - dt);
     if (live && !gone && h.run && h.spd >= DET.stillSpeed) emitNoise({ x: px, z: pz, radius: NOISE.run, source: 'course' });
     h.c.update(h.at, h.mv, h.camo);
-    const rn = h.state === 'wounded' && !h.dead && game.state !== 'menu' ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * GAUGE_STEPS) : -1;
+    const rn = (h.state === 'wounded' || h.state === 'netted') && !h.dead && game.state !== 'menu' ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * GAUGE_STEPS) : -1;
     h.rescueS.visible = rn >= 0;
-    { const rp = h.state === 'wounded' && !h.dead ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * 100) : -1; if (rp !== h.rgP && h.rg) { h.rgP = rp; h.rg.style.display = rp >= 0 ? 'block' : 'none'; if (rp >= 0) h.rg.style.setProperty('--r', (rp / 100).toFixed(2)); } }
+    { const rp = (h.state === 'wounded' || h.state === 'netted') && !h.dead ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * 100) : -1; if (rp !== h.rgP && h.rg) { h.rgP = rp; h.rg.style.display = rp >= 0 ? 'block' : 'none'; if (rp >= 0) h.rg.style.setProperty('--r', (rp / 100).toFixed(2)); } }
     if (rn >= 0) { h.rescueS.position.set(px, wy + 2.4, pz); if (h.rescueS.userData.n !== rn) { h.rescueS.userData.n = rn; h.rescueS.material.map = rescueTex[rn]; } }
     const ss = 1.5 + h.hover * 0.2 + h.alt * 0.06; h.shadow.position.set(px, gy + 0.08, pz); h.shadow.scale.set(ss, 1, ss);
     if (h.alt > 0.5) { setDrop(h.drop, px, wy - 0.3, gy + 0.1, pz); h.drop.visible = true; } else h.drop.visible = false;
@@ -3907,7 +3910,7 @@ function stepWorld(rdt, raw) {
     if (live) h.cd = cdStep(h.cd, dt);
     const skl = skillOf(h.id); if (skl) updateSkillChip(h, skl);
     if (aim && aim.i === i && (h.state !== 'free' || h.locked || h.dead)) cancelAim();
-    const lab = h.locked ? 'Enfermé' : h.dead ? 'Mort' : h.state === 'captured' ? 'Capturé' : h.state === 'wounded' ? 'Blessé' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (', ' + Math.ceil(h.lvT) + ' s') : h.role;
+    const lab = h.locked ? 'Enfermé' : h.dead ? 'Mort' : h.state === 'netted' ? 'Pris dans un filet' : h.state === 'captured' ? 'Capturé' : h.state === 'wounded' ? 'Blessé' : h.seenT > 0 ? 'Repéré' : h.camo ? 'Camouflée' : h.lvl > 0 ? 'Niveau ' + h.lvl + ' sur ' + h.lvMax + (', ' + Math.ceil(h.lvT) + ' s') : h.role;
     if (lab !== h.chipTxt) { h.chipTxt = lab; h.chipSpan.textContent = lab; }
     const cls = h.locked ? 5 : h.dead ? 3 : h.state !== 'free' ? 4 : h.seenT > 0 ? 1 : h.camo ? 2 : 0; if (cls !== h.chipCls) { h.chipCls = cls; h.chip.classList.toggle('seen', cls === 1); h.chip.classList.toggle('camo', cls === 2); h.chip.classList.toggle('dead', cls === 3); h.chip.classList.toggle('wounded', cls === 4); h.chip.classList.toggle('locked', cls === 5); }
     const lt = 'N' + h.lvl; if (lt !== h.chipLvTxt) { h.chipLvTxt = lt; h.chipLv.textContent = lt; h.chip.classList.toggle('up', h.lvl > 0); }
@@ -3991,6 +3994,10 @@ function stepWorld(rdt, raw) {
         let prey = null, pd = Infinity;
         seenL.forEach((h) => { const dh = Math.hypot(h.pos.x - e.x, h.pos.y - e.z); if (dh < pd && canCapture(game.attack, true, true, h, dh)) { pd = dh; prey = h; } });
         if (prey) startAttack(e, prey);
+      }
+      if (live && e.alert > 0 && !e.atk && !e.harmless && game.attack !== 'off') {
+        const netted = HEROES.find((h) => h.active && !h.dead && canBiteNetted(h.state, Math.hypot(h.pos.x - e.x, h.pos.y - e.z), game.attack) && WALK.clear(e.x, e.z, h.pos.x, h.pos.y));
+        if (netted) startAttack(e, netted);
       }
     }
     stepGuardShot(e, dt, wy);

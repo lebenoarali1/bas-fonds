@@ -9,6 +9,8 @@
 export const SHOT = Object.freeze({ aim: 0.8, speed: 9, hit: 1.2, cool: 4, maxRange: 14 });
 /** Durée maximale d'un filet avant libération spontanée. */
 export const NET_T = 10;
+/** Distance à laquelle un garde en alerte mord un héros encore pris dans un filet. */
+export const NET_BITE_RANGE = 3;
 /** Réglages initiaux de poursuite, à régler après les premiers essais tactiques. */
 export const CHASE = Object.freeze({ speedK: 1, search: 8, leash: 30, arrive: 0.5 });
 /** Rayon d'écoute d'un cri lors de la mise en joue. */
@@ -161,4 +163,15 @@ export function devourDialog(enemyLabel, heroName, heroId) {
     { who: 'garde', text: enemyLabel + ' a dévoré ' + heroName + '.' },
     { who: heroId, text: pronoun + ' ne se relèvera pas.' },
   ];
+}
+
+/**
+ * Un garde peut-il mordre un héros encore entravé par son filet ?
+ * @param {string} state état du héros
+ * @param {number} distance distance au sol garde-héros en mètres
+ * @param {string} mode mode de combat
+ * @returns {boolean}
+ */
+export function canBiteNetted(state, distance, mode) {
+  return state === 'netted' && mode !== 'off' && distance <= NET_BITE_RANGE;
 }

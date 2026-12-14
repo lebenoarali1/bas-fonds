@@ -79,3 +79,9 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - L'alarme scriptée de l'acte III conserve son exception : le mode Dévoration y suit la voie capture/blessure, pas la mort définitive.
 - Sur les niveaux à sortie collective, une mort déclenche la défaite après le dialogue, puisque l'objectif exige que tous les héros soient libres.
 - Le comportement du dialogue de mort et le nouveau mode doivent encore être validés en navigateur.
+
+## Filet et morsure à courte portée
+
+- Un héros pris dans le filet peut maintenant être secouru par un allié en 3 s ou se libérer seul après 10 s. Sa jauge de secours et son état sont visibles dans la barre des héros.
+- Un garde en alerte qui rejoint le héros entravé à 3 m ou moins déclenche la morsure, qui suit ensuite le mode de combat choisi. En mode dévoration, la mort définitive survient après l'animation de morsure et le dialogue SCN08.
+- Les règles de seuil de morsure sont testées dans `tests/combat.test.js`. Validation navigateur à venir.

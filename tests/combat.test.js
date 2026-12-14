@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHOT, NET_T, CHASE, CALL, canShoot, canIssueCall, aimDuration, canStartShot, startChase, chaseStep, nearestPatrol, projectileStep, netStep, devourDialog } from '../src/combat.js';
+import { SHOT, NET_T, NET_BITE_RANGE, CHASE, CALL, canShoot, canIssueCall, aimDuration, canStartShot, startChase, chaseStep, nearestPatrol, projectileStep, netStep, devourDialog, canBiteNetted } from '../src/combat.js';
 
 const near = (a, b, e = 1e-8) => assert.ok(Math.abs(a - b) <= e, a + ' vs ' + b);
 
@@ -104,4 +104,12 @@ test('le dialogue de dévoration nomme le garde et accorde le héros', () => {
     { who: 'murene', text: 'Elle ne se relèvera pas.' },
   ]);
   assert.equal(devourDialog('Requin', 'Crabe', 'crabe')[1].text, 'Il ne se relèvera pas.');
+});
+
+test('un garde en alerte mord un héros pris dans son filet à trois mètres', () => {
+  assert.equal(NET_BITE_RANGE, 3);
+  assert.equal(canBiteNetted('netted', 3, 'devore'), true);
+  assert.equal(canBiteNetted('netted', 3.01, 'devore'), false);
+  assert.equal(canBiteNetted('free', 2, 'devore'), false);
+  assert.equal(canBiteNetted('netted', 2, 'off'), false);
 });
