@@ -49,7 +49,7 @@ import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
-import { CHASE, startChase, chaseStep, SHOT, NET_T, CALL, canShoot, aimDuration, canStartShot, projectileStep, devourDialog } from './combat.js';
+import { CHASE, startChase, chaseStep, SHOT, NET_T, CALL, canShoot, canIssueCall, aimDuration, canStartShot, projectileStep, devourDialog } from './combat.js';
 import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
