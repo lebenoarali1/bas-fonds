@@ -514,7 +514,7 @@ export const attackMode = (v) => (v === 'off' || v === 'capture' || v === 'mort'
 export const isFree = (h) => !!h.active && !h.dead && !h.locked && (h.state || 'free') === 'free';
 /**
  * Un garde capture-t-il ce héros ? En mode capture, il faut un garde en alerte, un héros libre qu'il voit, à CAPTURE.reach mètres au plus ; en mode mort, tout héros libre vu par un garde en alerte, à toute distance (ancien comportement) ; mode désactivé : jamais.
- * @param {'off'|'capture'|'mort'} mode mode attaque
+ * @param {'off'|'capture'|'mort'|'devore'} mode mode attaque
  * @param {boolean} alerted le garde est en alerte
  * @param {boolean} seen le garde voit ce héros
  * @param {{active?:boolean,dead?:boolean,locked?:boolean,state?:string,[k:string]:any}} h héros visé
