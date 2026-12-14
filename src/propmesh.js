@@ -72,6 +72,23 @@ export function makePropMesh(d) {
     case 'lampe':
       add(cyl(0.3, 0.5, 1.2), iron, 0, 0.6, 0); parts.bulb = add(new THREE.SphereGeometry(1.1, 12, 10), mat(0xfff3b0, 0xffe070, 0.3, 0), 0, 2, 0); pick = 2;
       break;
+    case 'caserne': {
+      const stone = mat(0x59666b, 0x10191b, 0.9, 0.15), trim = mat(0x26373a, 0, 0.8, 0.35);
+      // Bâtiment cylindrique de 6 m de diamètre et 9 m de haut, avec une entrée côté +Z.
+      add(cyl(2.85, 3, 0.5, 12), trim, 0, 0.25, 0);
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2;
+        if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.35) continue;
+        add(box(0.55, 9, 0.55), stone, Math.sin(a) * 2.65, 4.5, Math.cos(a) * 2.65);
+      }
+      add(cyl(0.22, 0.22, 0.45, 10), trim, 0, 8.95, 0);
+      add(cyl(3.05, 2.85, 0.35, 12), trim, 0, 9.0, 0);
+      parts.seal = new THREE.Group(); g.add(parts.seal);
+      add(box(2.1, 7.6, 0.35), iron, 0, 4.25, 2.55, parts.seal);
+      add(box(2.3, 0.35, 0.55), trim, 0, 8.1, 2.55, parts.seal);
+      pick = 5;
+      break;
+    }
     default: add(box(1, 1, 1), iron, 0, 0.5, 0);
   }
   g.userData.parts = parts; g.userData.cat = 'prop'; g.userData.pick = pick; g.userData.inert = PROP_INERT.includes(d.k);
@@ -96,6 +113,7 @@ export function paintProp(g, d, st, anim) {
     case 'filet': p.net.position.y = open ? 12 : 4.5; p.net.material.opacity = open ? 0.25 : 0.7; break;
     case 'herse': p.bars.scale.y = Math.max(0.001, anim); p.bars.visible = anim > 0; break;
     case 'lanterne': case 'lampe': p.bulb.material.emissiveIntensity = open ? 1 : 0.05; p.bulb.material.color.setHex(open ? (d.k === 'lampe' ? 0xfff3b0 : 0xffcf5a) : 0x5a5a50); break;
+    case 'caserne': p.seal.visible = !open; break;
     case 'treuil': p.drum.rotation.y = open ? 1.2 : 0; break;
     default:
   }

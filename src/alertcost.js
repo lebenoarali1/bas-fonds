@@ -27,6 +27,8 @@ export const ALERT_COST = {
   sep: 1.4, // écart entre deux renforts apparus au même point, en mètres
 };
 
+/** Délai propre aux casernes du Bagne : sortie des renforts trois secondes après l'alerte. */
+export const CASERNE_DELAY = 3;
 /** Événement qui arrête le coût de l'alerte (arrivée de Lampion). */
 export const COST_OFF_EVENT = 'acte3';
 
@@ -138,7 +140,7 @@ export function reinfStop(st) { st.stopped = true; if (st.phase === 'wait') st.p
  * Après `reinfStop`, les renforts en vie rentrent aussitôt.
  * @param {ReturnType<typeof createReinf>} st épisode (modifié)
  * @param {number} dt durée du pas en secondes
- * @param {{calmT:number, alive:number, spawns:{x:number,z:number}[], heroes:{x:number,z:number}[], clear:(ax:number,az:number,bx:number,bz:number)=>boolean}} ctx contexte du moteur
+ * @param {{calmT:number, alive:number, spawns:{x:number,z:number}[], heroes:{x:number,z:number}[], clear:(ax:number,az:number,bx:number,bz:number)=>boolean, delay?:number}} ctx contexte du moteur
  * @returns {{spawn:{x:number,z:number}|null, n:number, retreat:boolean}}
  */
 export function reinfStep(st, dt, ctx) {
@@ -146,9 +148,10 @@ export function reinfStep(st, dt, ctx) {
   if (st.stopped) { if (ctx.alive > 0) out.retreat = true; st.phase = 'idle'; return out; }
   if (st.phase === 'wait') {
     st.t += dt;
-    if (st.t >= ALERT_COST.delay) {
+    const delay = typeof ctx.delay === 'number' ? ctx.delay : ALERT_COST.delay;
+    if (st.t >= delay) {
       const from = st.from || { x: 0, z: 0 }, p = pickSpawn(ctx.spawns, from, ctx.heroes, ctx.clear);
-      if (!p) { st.t = ALERT_COST.delay - ALERT_COST.retry; return out; }
+      if (!p) { st.t = delay - ALERT_COST.retry; return out; }
       out.spawn = p; out.n = Math.max(0, Math.min(ALERT_COST.count, ALERT_COST.max - ctx.alive)); st.phase = 'live'; st.t = 0;
     }
     return out;

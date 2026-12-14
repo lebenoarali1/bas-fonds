@@ -316,6 +316,7 @@ function cleanProp(p, half) {
   if ((p.st === 'open' || p.st === 'closed') && p.st !== (PROP_LIT.includes(p.k) ? 'open' : 'closed')) o.st = p.st;
   const ev = evName(p.ev); if (ev) o.ev = ev;
   const opens = (Array.isArray(p.opens) ? p.opens : []).map(idName).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, PROP_LIMITS.opens); if (opens.length) o.opens = opens;
+  const closes = (Array.isArray(p.closes) ? p.closes : []).map(idName).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, PROP_LIMITS.opens); if (closes.length) o.closes = closes;
   if (p.k === 'herse') { if (p.alert === true) o.alert = true; if (p.full === true) o.full = true; }
   const need = evName(p.need); if (need) o.need = need;
   const grp = cleanGrp(p.grp); if (grp) o.grp = grp;
@@ -1106,6 +1107,11 @@ export function validateLevel(L) {
     props.forEach((p) => { if (ids.has(p.id)) dup.add(p.id); ids.add(p.id); });
     dup.forEach((id) => { const p = props.find((q) => q.id === id); add('error', 'prop-id-dup', 'Deux objets interactifs portent l\'identifiant « ' + id + ' ».', p ? { x: p.x, z: p.z } : null); });
     props.forEach((p) => (p.opens || []).forEach((id) => { if (!ids.has(id)) add('error', 'prop-opens-unknown', 'L\'objet « ' + p.id + ' » ouvre « ' + id + ' », qui n\'existe pas.', { x: p.x, z: p.z }); }));
+    props.forEach((p) => (p.closes || []).forEach((id) => {
+      const target = props.find((q) => q.id === id);
+      if (!target) add('error', 'prop-closes-unknown', 'L\'objet « ' + p.id + ' » ferme « ' + id + ' », qui n\'existe pas.', { x: p.x, z: p.z });
+      else if (p.k !== 'levier' || target.k !== 'caserne') add('error', 'prop-closes-kind', 'Seul un levier peut fermer une caserne : « ' + p.id + ' » vers « ' + id + ' ».', { x: p.x, z: p.z });
+    }));
     const opened = new Set([...props.flatMap((p) => p.opens || []), ...binds.filter((b) => b.do === 'open').map((b) => b.id)]);
     const team = teamOf(L);
     props.forEach((p) => {

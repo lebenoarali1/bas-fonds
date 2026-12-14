@@ -10,15 +10,15 @@
 import { LV_H } from './rules.js';
 
 /** Types d'objets interactifs. */
-export const PROP_KINDS = ['cle', 'levier', 'cage', 'registre', 'ratelier', 'filet', 'herse', 'lanterne', 'treuil', 'lampe'];
+export const PROP_KINDS = ['cle', 'levier', 'cage', 'registre', 'ratelier', 'filet', 'herse', 'lanterne', 'treuil', 'lampe', 'caserne'];
 /** Noms affichés des types. */
-export const PROP_NAMES = { cle: 'Clé', levier: 'Levier', cage: 'Cage', registre: 'Registre', ratelier: 'Râtelier', filet: 'Filet', herse: 'Herse', lanterne: 'Lanterne', treuil: 'Treuil', lampe: 'Lampe' };
+export const PROP_NAMES = { cle: 'Clé', levier: 'Levier', cage: 'Cage', registre: 'Registre', ratelier: 'Râtelier', filet: 'Filet', herse: 'Herse', lanterne: 'Lanterne', treuil: 'Treuil', lampe: 'Lampe', caserne: 'Caserne' };
 /** Durée d'action par défaut en secondes (hypothèse provisoire, à fixer en jouant), un paramètre `t` de chaque objet la remplace. */
-export const PROP_T = { cle: 2, levier: 2, cage: 3, registre: 4, ratelier: 3, filet: 3, herse: 4, lanterne: 2, treuil: 3, lampe: 3 };
+export const PROP_T = { cle: 2, levier: 2, cage: 3, registre: 4, ratelier: 3, filet: 3, herse: 4, lanterne: 2, treuil: 3, lampe: 3, caserne: 3 };
 /** Types qui n'ont pas d'action de joueur : on ne clique pas dessus (la lanterne s'éteint par un effet de vision, le filet se relève par le secours ; la lampe du phare, elle, s'actionne). */
-export const PROP_INERT = ['lanterne', 'filet'];
+export const PROP_INERT = ['lanterne', 'filet', 'caserne'];
 /** Types qui démarrent à l'état « open » (allumés) quand `st` est absent ; tous les autres démarrent « closed ». */
-export const PROP_LIT = ['lanterne'];
+export const PROP_LIT = ['lanterne', 'caserne'];
 /** Noms affichés des héros. */
 export const HERO_NAMES = { murene: 'Murène', crabe: 'Crabe', calamar: 'Calamar', seiche: 'Seiche' };
 /** Niveau d'altitude maximal de chaque héros (plafonds de la v2 : Crabe 1, Seiche 2, Calamar 3, Murène 4). */

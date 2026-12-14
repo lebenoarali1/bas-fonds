@@ -35,7 +35,7 @@ import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel
 import { PROP_RULES, PROP_NAMES, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
 import { makePropMesh, paintProp } from './propmesh.js';
 import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed, CAMO_HELD, camoHoldStep } from './skills.js';
-import { ALERT_COST, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
+import { ALERT_COST, CASERNE_DELAY, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
 import { SAVE_VERSION, QUICK, listSaves, getSave, putSave, deleteSave, latestSave, rebaseSavedAltitude } from './saves.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
@@ -2475,6 +2475,13 @@ function finishUse(h, p) {
   ui.log(h.name + ' : ' + actionLabel(p.d).toLowerCase() + ' (' + PROP_NAMES[p.d.k].toLowerCase() + ')', 'info'); audio.play('zone');
   openProp(p);
   (p.d.opens || []).forEach((id) => { const q = PROPS.find((x) => x.d.id === id); if (q) openProp(q); });
+  (p.d.closes || []).forEach((id) => {
+    const q = PROPS.find((x) => x.d.id === id);
+    if (q && q.d.k === 'caserne' && q.st !== 'closed') {
+      q.st = 'closed'; q.closeReq = false; q.byAlert = false; syncProp(q);
+      ui.log('La caserne ' + id + ' est condamnée', 'info');
+    }
+  });
 }
 /**
  * Déverrouille un héros enfermé, dans la même image : il redevient sélectionnable et commandable.
@@ -2504,6 +2511,16 @@ const retired = [];
 const LAMPION = { hover: LV_H, yaw: -Math.PI / 2 };
 /**
  * Remet à zéro le coût de l'alerte pour une nouvelle partie ou un chargement : plus de renfort, plus d'effet de vision, épisode vide (arrêté si `acte3` est déjà venu).
+ */
+/** Points de renfort : sur un niveau qui possède des casernes, seules les casernes ouvertes sont actives. */
+function reinforcementSites() {
+  const hasBarracks = PROPS.some((p) => p.d.k === 'caserne');
+  return hasBarracks
+    ? PROPS.filter((p) => p.d.k === 'caserne' && p.st === 'open').map((p) => ({ x: p.d.x, z: p.d.z }))
+    : (LV.spawns || []);
+}
+/**
+ * Remet à zéro le coût de l'alerte pour une nouvelle partie ou un chargement.
  */
 function resetReinforce() {
   ENEMIES.filter((e) => e.hunter).forEach(removeEnemy);
@@ -2578,10 +2595,15 @@ function spawnReinforcements(p, n) {
  */
 function stepReinforce(dt) {
   pruneFx(visionFx, T);
-  if (!(LV.spawns && LV.spawns.length) && !ENEMIES.some((e) => e.hunter)) return;
+  const sites = reinforcementSites();
+  if (!sites.length && !ENEMIES.some((e) => e.hunter)) {
+    if (REINF.phase === 'wait') { REINF.phase = 'idle'; REINF.t = 0; }
+    return;
+  }
   const heroes = HEROES.filter((h) => h.active && !h.dead && !h.locked).map((h) => ({ x: h.pos.x, z: h.pos.y }));
   const clear = (/** @type {number} */ ax, /** @type {number} */ az, /** @type {number} */ bx, /** @type {number} */ bz) => WALK.clear(ax, az, bx, bz) && !(obstacles.length && wallBlocksView(obstacles, ax, az, 0, bx, bz, 0));
-  const r = reinfStep(REINF, dt, { calmT, alive: ENEMIES.filter((e) => e.hunter).length, spawns: LV.spawns || [], heroes, clear });
+  const hasBarracks = PROPS.some((p) => p.d.k === 'caserne');
+  const r = reinfStep(REINF, dt, { calmT, alive: ENEMIES.filter((e) => e.hunter).length, spawns: sites, heroes, clear, ...(hasBarracks ? { delay: CASERNE_DELAY } : {}) });
   if (r.spawn) spawnReinforcements(r.spawn, r.n);
   if (r.retreat) retreatReinforcements();
 }
@@ -2972,7 +2994,7 @@ function endMission(h) {
 function detected(msg, e = null, at = null) {
   game.alerts++; ui.log(msg, 'alert'); audio.play('alert');
   alertHerse(e ? e.x : at ? at.x : null, e ? e.z : at ? at.z : null);
-  if (e && !e.hunter && !e.demo && alertCostNow(LV, firedEv)) reinfAlert(REINF, true, (LV.spawns || []).length, { x: e.x, z: e.z });
+  if (e && !e.hunter && !e.demo && alertCostNow(LV, firedEv)) reinfAlert(REINF, true, reinforcementSites().length, { x: e.x, z: e.z });
   if (e) sfxAt(e.kind === 'meduse' ? 'sonar' : 'notice-' + e.kind, e.x, e.z);
 }
 /**
