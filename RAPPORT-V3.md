@@ -140,3 +140,11 @@ Le rapport V2.1 identifie DET17 (cône de détection 3D) et IA06 (rondes avec al
 - Toutes les modifications de cette refonte sont poussées sur `v3`.
 - `main` est restée inchangée ; aucun merge, tag ou publication n'a été effectué.
 - Ce rapport décrit la branche de travail, pas une version publiée.
+
+## Suivi de validation — 14 décembre 2026
+
+- E2E n°47 : 228 réussites, 35 échecs et un fichier en dépassement de délai.
+- E2E n°48 (commit `c654e4a`) : 232 réussites, 32 échecs, 23 fichiers sur 33 réussis, aucun dépassement de délai. CI n°68 réussie. [Journal E2E](https://github.com/lebenoarali1/bas-fonds/actions/runs/49372920469).
+- Échecs restants au n°48 : ACT19 (1), alertcost (7), bagne-editeur (1), capture (6), caves (1), dialog (2), lot4 (3), mission1 (5), props (2), vision (4). Les comptes incluent les tests parents.
+- Deux attentes historiques recalées après lecture des journaux : hauteurs des six murs (9, 12, 28 m) et inventaire de la copie éditeur (27 objets interactifs contre 16 en V2). Les assertions exactes restent actives. Nouvelle validation nécessaire.
+- Les échecs de progression narrative, combat, ciblage et brouillard restent ouverts ; aucun résultat positif anticipé. Parcours intégré avec gardes actifs et validation humaine non réalisés.
