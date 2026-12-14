@@ -49,7 +49,7 @@ import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
-import { CHASE, startChase, chaseStep } from './combat.js';
+import { CHASE, startChase, chaseStep, SHOT, NET_T, CALL, canShoot, aimDuration, canStartShot, projectileStep } from './combat.js';
 import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
@@ -1073,7 +1073,7 @@ function addEnemy(kind, pts, heading = 0, o = {}) {
   const ch = CHARS[kind] || {}, vm = ch.vision ?? 1, d = vm === 1 && ch.speed == null ? ENEMY_DEF[kind] : { ...ENEMY_DEF[kind], range: ENEMY_DEF[kind].range * vm, sph: ENEMY_DEF[kind].sph * vm, speed: ch.speed ?? ENEMY_DEF[kind].speed };
   const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, sky = isSky(kind);
   styleCreature(c, SPECIES[kind].base, ch);
-  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, chase: null, chaseRoute: null, chaseRouteAt: 0, chaseRouteTarget: null, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
+  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, chase: null, chaseRoute: null, chaseRouteAt: 0, chaseRouteTarget: null, shot: null, shotCooldown: 0, callCooldown: 0, callMuted: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
   e.grp = o.grp || ''; e.vm = 1; e.hunter = !!o.hunter; e.retreat = null;
   const vs = game.vision;
   if (lv <= 1) { const sh = coneShape(d, vs, opts.cones); e.fan = makeFan(sh.range, sh.fov); if (lv === 1) e.fan2 = makeFan(sh.range, sh.fov, LV_H + 0.14); }
@@ -3073,10 +3073,118 @@ function stepGuardChase(e, dt) {
 }
 
 /**
+ * Libère les ressources visuelles d'un tir en cours.
+ * @param {any} e garde tireur
+ */
+function clearGuardShot(e) {
+  const shot = e.shot; if (!shot) return;
+  if (shot.trace) { scene.remove(shot.trace); shot.trace.geometry.dispose(); shot.trace.material.dispose(); }
+  if (shot.mesh) { scene.remove(shot.mesh); shot.mesh.geometry.dispose(); shot.mesh.material.dispose(); }
+  e.shot = null;
+}
+
+/**
+ * Prend un héros dans un filet : ses ordres sont annulés, il reste immobile et un maillage le signale.
+ * @param {any} h héros touché
+ * @param {any} e garde tireur
+ */
+function netHero(h, e) {
+  if (!isFree(h)) return false;
+  h.state = 'netted'; h.nettedByShot = true; h.netLeft = NET_T; h.target = null; h.queue = []; h.run = false; h.rescueT = 0;
+  h.mk.visible = false;
+  if (!h.netMesh) {
+    h.netMesh = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xb9f1f3, wireframe: true, transparent: true, opacity: 0.78, depthWrite: false })
+    );
+    h.netMesh.scale.set(1.7, 1.25, 1.7); h.netMesh.position.y = 0.7; h.g.add(h.netMesh);
+  }
+  h.netMesh.visible = true;
+  ui.log(h.name + ' est pris dans un filet lancé par ' + e.d.label, 'alert'); audio.play('alert');
+  return true;
+}
+
+/**
+ * Démarre la mise en joue si un garde hostile en alerte voit une cible dans sa portée de tir.
+ * @param {any} e garde
+ * @param {any} h héros vu
+ * @param {number} wy altitude du garde
+ */
+function tryStartGuardShot(e, h, wy) {
+  if (e.shot || e.shotCooldown > 0 || !canShoot(e.kind, { harmless: e.harmless, sky: e.sky, hostile: !e.harmless })) return;
+  if (alarmT > 0 || game.attack === 'off' || game.state !== 'play' || game.freeze) return;
+  const dist = Math.hypot(h.pos.x - e.x, h.g.position.y - wy, h.pos.y - e.z);
+  const blind = INK.length > 0 && inkOn(INK, T, e.x, e.z);
+  if (!canStartShot({ alerted: e.alert > 0, visible: true, mode: game.attack, cooldown: e.shotCooldown, dist: Math.hypot(h.pos.x - e.x, h.pos.y - e.z), ink: blind })) return;
+  const trace = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x9befff, transparent: true, opacity: 0.9 }));
+  trace.renderOrder = 8; scene.add(trace);
+  e.shot = { phase: 'aim', hero: h, t: 0, duration: aimDuration(game.diff), trace, mesh: null, projectile: null };
+  e.shotCooldown = SHOT.cool;
+  if (e.callCooldown <= 0 && e.callMuted <= 0) {
+    emitNoise({ x: e.x, z: e.z, radius: CALL.radius, source: 'guard_call' });
+    e.callCooldown = CALL.cool;
+  }
+}
+
+/**
+ * Fait avancer la visée ou le projectile d'un garde. Le projectile est bloqué par le relief et les murs à son altitude.
+ * @param {any} e garde
+ * @param {number} dt pas de simulation
+ * @param {number} wy altitude du garde
+ */
+function stepGuardShot(e, dt, wy) {
+  e.shotCooldown = Math.max(0, (e.shotCooldown || 0) - dt);
+  e.callCooldown = Math.max(0, (e.callCooldown || 0) - dt);
+  e.callMuted = Math.max(0, (e.callMuted || 0) - dt);
+  const shot = e.shot; if (!shot) return;
+  if (shot.phase === 'aim') {
+    const h = shot.hero, blind = INK.length > 0 && inkOn(INK, T, e.x, e.z);
+    if (!isFree(h) || game.attack === 'off' || alarmT > 0 || blind || sight(e, h, wy) === null) { clearGuardShot(e); return; }
+    const from = new THREE.Vector3(e.x, wy + 0.4, e.z);
+    const to = new THREE.Vector3(h.g.position.x, h.g.position.y, h.g.position.z);
+    shot.trace.geometry.setFromPoints([from, to]);
+    shot.t += dt;
+    if (shot.t < shot.duration) return;
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, distance = Math.hypot(dx, dy, dz);
+    if (distance < 0.01) { clearGuardShot(e); return; }
+    shot.projectile = { x: from.x, y: from.y, z: from.z, vx: dx / distance * SHOT.speed, vy: dy / distance * SHOT.speed, vz: dz / distance * SHOT.speed, remaining: distance, speed: SHOT.speed };
+    shot.mesh = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshBasicMaterial({ color: 0xe7fbff, transparent: true, opacity: 0.95 }));
+    shot.mesh.position.copy(from); shot.mesh.renderOrder = 9; scene.add(shot.mesh);
+    scene.remove(shot.trace); shot.trace.geometry.dispose(); shot.trace.material.dispose(); shot.trace = null; shot.phase = 'fly';
+    audio.play('alert');
+    return;
+  }
+  if (shot.phase !== 'fly' || !shot.projectile) return;
+  const p = shot.projectile, step = projectileStep(p, dt), n = step.projectile;
+  const la = (p.y - H(p.x, p.z)) / LV_H, lb = (n.y - H(n.x, n.z)) / LV_H;
+  const blocked = !WALK.clear(p.x, p.z, n.x, n.z, 0.2) || wallBlocksView(obstacles, p.x, p.z, la, n.x, n.z, lb);
+  if (blocked) { clearGuardShot(e); return; }
+  const hit = HEROES.find((h) => isFree(h) && !h.camo && Math.hypot(h.pos.x - n.x, h.g.position.y - n.y, h.pos.y - n.z) <= SHOT.hit);
+  if (hit) { netHero(hit, e); clearGuardShot(e); return; }
+  shot.projectile = n; shot.mesh.position.set(n.x, n.y, n.z);
+  if (step.done) clearGuardShot(e);
+}
+
+/** Libère les héros pris dans un filet après dix secondes, sauf s'ils sont secourus avant. */
+function stepNettedHeroes(dt) {
+  HEROES.forEach((h) => {
+    if (h.state !== 'netted' || !h.nettedByShot) return;
+    h.netLeft = Math.max(0, (h.netLeft || 0) - dt);
+    if (h.netLeft <= 0) {
+      h.state = 'free'; h.nettedByShot = false; h.netLeft = 0;
+      if (h.netMesh) h.netMesh.visible = false;
+      ui.log(h.name + ' se libère de son filet', 'info');
+    }
+  });
+}
+
+/**
+ * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle)./**
  * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle).
  * @param {any} e garde à retirer
  */
 function removeEnemy(e) {
+  clearGuardShot(e);
   const i = ENEMIES.indexOf(e); if (i >= 0) ENEMIES.splice(i, 1);
   const bi = blobs.indexOf(e.shadow); if (bi >= 0) blobs.splice(bi, 1);
   [e.g, e.shadow, e.badge, e.gaugeS, e.drop, e.ring, e.pulse, e.fan && e.fan.m, e.fan2 && e.fan2.m, e.zone && e.zone.shell, e.zone && e.zone.wire, e.zone && e.zone.ring].forEach((o) => {
@@ -3329,7 +3437,9 @@ function stepAttacks(dt) {
  * @param {any} w héros blessé
  */
 function reviveHero(w) {
-  w.state = 'free'; w.rescueT = 0; w.seenT = 0; ui.log(w.name + ' est relevé', 'info'); audio.play('select');
+  w.state = 'free'; w.rescueT = 0; w.seenT = 0; w.nettedByShot = false; w.netLeft = 0;
+  if (w.netMesh) w.netMesh.visible = false;
+  ui.log(w.name + ' est relevé', 'info'); audio.play('select');
   if (w.net) { w.net = false; PROPS.forEach((p) => { if (p.d.k === 'filet') openProp(p); }); }
   emitEvent('secours');
 }
@@ -3338,8 +3448,9 @@ function reviveHero(w) {
  * @param {number} dt temps de jeu écoulé, en secondes
  */
 function stepRescue(dt) {
+  stepNettedHeroes(dt);
   HEROES.forEach((w) => {
-    if (!w.active || w.dead || w.state !== 'wounded' || game.state !== 'play') { w.rescueT = 0; return; }
+    if (!w.active || w.dead || (w.state !== 'wounded' && w.state !== 'netted') || game.state !== 'play') { w.rescueT = 0; return; }
     const wp = { x: w.pos.x, z: w.pos.y, alt: w.alt };
     const ok = HEROES.some((r) => isFree(r) && canRescue(wp, { x: r.pos.x, z: r.pos.y, alt: r.alt, spd: r.spd || 0, moving: !!r.target || !!(r.queue && r.queue.length), seenAlert: r.alSeen > 0 }));
     const s = rescueStep(w.rescueT, ok, dt); w.rescueT = s.t; if (s.done) reviveHero(w);
@@ -3819,12 +3930,14 @@ function stepWorld(rdt, raw) {
       }
       if (r.fired) { if (!e.hunter) e.inv = null; detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré', e); }
       if (first && e.alert > 0) {
+        tryStartGuardShot(e, first, wy);
         first.seenT = DET.hold;
         let prey = null, pd = Infinity;
         seenL.forEach((h) => { const dh = Math.hypot(h.pos.x - e.x, h.pos.y - e.z); if (dh < pd && canCapture(game.attack, true, true, h, dh)) { pd = dh; prey = h; } });
         if (prey) startAttack(e, prey);
       }
     }
+    stepGuardShot(e, dt, wy);
     if (live && DECOYS.length && !blind && !e.demo && !e.atk && !e.harmless && !e.hunter && e.alert <= 0 && !(e.inv && e.inv.src === 'mirage')) {
       const dc = DECOYS.find((q) => !q.by.has(e) && sightAt(e, q.x, q.y, q.z, 0, false, wy) !== null);
       if (dc) { dc.by.add(e); e.inv = { x: dc.x, z: dc.z, phase: 'go', t: 0, src: 'mirage' }; }

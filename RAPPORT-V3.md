@@ -66,3 +66,8 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 ## Résultats de validation intermédiaires
 
 - La première CI du recalage a détecté trois erreurs dans les tests : un mauvais alias d'import, un cas générique de mouvement déplacé à tort et un scénario Debug qui supposait que la Murène survole les murs de 28 m. Les corrections ont été ajoutées ; le prochain passage CI fait foi.
+
+## Lot C en cours
+
+- ATE11 : première intégration de la poursuite des gardes mobiles après détection. Les gardes vont au dernier point vu, cherchent pendant la durée configurée et reviennent à leur ronde. Les déplacements utilisent le chemin de contournement du projet, en bloquant les obstacles qui dépassent leur niveau.
+- ATE10 : première intégration du tir de filet, de la visée visible, du projectile 3D, du blocage par roche/murs, de l'état entravé, du secours et de la libération automatique. Les paramètres sont centralisés dans `src/combat.js` et leurs règles pures sont testées. Validation navigateur encore à faire.
