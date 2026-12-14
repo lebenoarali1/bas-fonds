@@ -49,7 +49,7 @@ import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
-import { CHASE, startChase, chaseStep, SHOT, NET_T, CALL, canShoot, aimDuration, canStartShot, projectileStep } from './combat.js';
+import { CHASE, startChase, chaseStep, SHOT, NET_T, CALL, canShoot, aimDuration, canStartShot, projectileStep, devourDialog } from './combat.js';
 import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
@@ -1927,6 +1927,7 @@ const atelier = {
 const ui = createUI({
   game, HEROES, QUAL, opts, audio, atelier,
   keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
+  setAttackMode: (v) => { opts.attack = attackMode(v); game.attack = opts.attack; },
   nq: () => NQ, setCones, setPalette, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
   saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k), useSkill: (k) => useSkill(k),
@@ -2063,6 +2064,8 @@ function toast(msg, info) { const t = $('#toast'); t.textContent = msg; t.classL
 const dialog = createDialog();
 /** Réplique actuellement dessinée dans la boîte de dialogue (pour ne reconstruire le DOM que quand elle change). */
 let dlgCur = null;
+/** Drapeau de fin associé à la scène de mort qui suit une dévoration. */
+let deathScene = null;
 /** Élément DOM de la boîte de dialogue, trouvé à la première image. */
 let dlgEl = null;
 /**
@@ -2077,7 +2080,15 @@ function stepDialog(rdt) {
   const c = dialog.step(game.state === 'paused' ? 0 : rdt);
   if (c === dlgCur) return;
   dlgCur = c; el.textContent = '';
-  if (!c) { el.classList.remove('on'); return; }
+  if (!c) {
+    el.classList.remove('on');
+    if (deathScene && dialog.pending === 0 && game.state === 'play') {
+      const forceDefeat = deathScene.forceDefeat;
+      deathScene = null; game.freeze = false;
+      if (forceDefeat) defeat();
+    }
+    return;
+  }
   const sp = c.who ? SPEAKERS[c.who] : null;
   if (sp) { const p = document.createElement('i'); p.textContent = sp.ini; p.style.background = sp.css; const n = document.createElement('b'); n.textContent = sp.name; n.style.color = sp.css; el.append(p, n); }
   const t = document.createElement('span'); t.textContent = c.text; el.append(t);
@@ -2127,7 +2138,7 @@ function resetCinema() {
  * Remet en état sain les scènes et les dialogues après une exception : scène terminée, file vidée, boîte de réplique fermée, caméra libre.
  */
 function healCinema() {
-  resetCinema(); dialog.clear(); dlgCur = null; const d = dlgEl || $('#dlg'); if (d) d.classList.remove('on');
+  resetCinema(); dialog.clear(); dlgCur = null; deathScene = null; game.freeze = false; const d = dlgEl || $('#dlg'); if (d) d.classList.remove('on');
 }
 /**
  * Passe la scène figée en cours (touche de saut, clic sur la carte).
@@ -3356,11 +3367,14 @@ function startAttack(e, h) {
   const to = { x: h.pos.x + Math.sin(ang) * dist, z: h.pos.y + Math.cos(ang) * dist }, ty = biteHeight(h.g.position.y, mouth.up, guardY(false, H(to.x, to.z), 0, e.d.hover));
   const a = { e, h, t: -APPROACH_T, ang, from: { x: e.x, z: e.z }, to, ty, stage: new THREE.Vector3(h.pos.x, h.g.position.y, h.pos.y), scale0: h.g.scale.x, sfx: false };
   ATTACKS.push(a); e.atk = h.atk = a;
-  if (game.attack === 'mort') h.dead = true; else { h.state = 'captured'; game.captures++; }
+  const devouring = game.attack === 'devore' && alarmT <= 0;
+  if (devouring) { h.state = 'devouring'; h.dead = false; }
+  else if (game.attack === 'mort') { h.dead = true; }
+  else { h.state = 'captured'; game.captures++; }
   h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; h.mk.visible = false; h.rescueT = 0;
   if (HEROES[selected] === h) { const n = HEROES.findIndex((x) => isFree(x)); if (n >= 0) select(n); }
-  ui.log(game.attack === 'mort' ? h.name + ' est attaqué par ' + e.d.label : h.name + ' est capturé', 'alert');
-  if (game.attack !== 'mort') emitEvent('capture');
+  ui.log(devouring ? h.name + ' est sur le point d’être dévoré par ' + e.d.label : game.attack === 'mort' ? h.name + ' est attaqué par ' + e.d.label : h.name + ' est capturé', 'alert');
+  if (!devouring && game.attack !== 'mort') emitEvent('capture');
   return true;
 }
 /**
@@ -3372,6 +3386,7 @@ function healAttack(a) {
   const { e, h } = a; if (e) { e.atk = null; e.dy = 0; e.mv = 0; }
   if (!h) return;
   h.atk = null; h.shadow.visible = true; h.drop.visible = false; h.g.scale.setScalar(a.scale0); h.dead = false;
+  if (h.state === 'devouring' || h.state === 'dead') h.state = 'free';
   if (h.state === 'captured') finishCapture(h);
 }
 /**
@@ -3381,6 +3396,16 @@ function healAttack(a) {
 function endAttack(a) {
   const i = ATTACKS.indexOf(a); if (i >= 0) ATTACKS.splice(i, 1);
   const { e, h } = a; e.atk = null; h.atk = null; h.shadow.visible = true;
+  if (h.state === 'devouring') {
+    h.dead = true; h.state = 'dead'; h.target = null; h.queue = []; h.run = false;
+    const forceDefeat = (LV.triggers || []).some((t) => t.all && t.t === 'win');
+    deathScene = { hero: h.id, guard: e.kind, forceDefeat };
+    game.freeze = true;
+    const label = SPECIES[e.kind]?.label || e.d.label || e.kind;
+    dialog.clear(); dlgCur = null; dialog.push(devourDialog(label, h.name, h.id));
+    ui.log(h.name + ' a été dévoré', 'alert'); audio.play('denied');
+    return;
+  }
   if (h.state !== 'captured') return;
   if (ENEMIES.includes(e)) { e.gauge = 1; e.alert = Math.max(e.alert, DET.hold); }
   finishCapture(h);
@@ -3784,7 +3809,7 @@ const pf = (name) => { if (!prof.on) return; const n = performance.now(); (prof.
  * @returns {string|undefined} 'atelier' si l'atelier est ouvert : le monde n'est alors pas simulé
  */
 function stepWorld(rdt, raw) {
-  let dt = rdt; guarded('cinemaTick', () => cinemaTick(rdt), healCinema); dt = cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
+  let dt = rdt; guarded('cinemaTick', () => cinemaTick(rdt), healCinema); dt = game.freeze || cinemaOn() ? 0 : rdt * timeScale(game.state, speedIdx, bench.on); T += dt; RT += rdt; uTime.value = T; frameN++;
   hazMats.ring.opacity = 0.34 + 0.14 * Math.sin(RT * 1.8); hazMats.fill.opacity = 0.4 + 0.05 * Math.sin(RT * 1.2);
   const live = isLive(); if (live) game.time += dt;
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.6) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; $('#fps').textContent = Math.round(fpsShow) + ' fps'; $('#fps').dataset.l = fpsShow >= 50 ? 'ok' : fpsShow >= 30 ? 'mid' : 'low'; }

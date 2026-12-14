@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHOT, NET_T, CHASE, CALL, canShoot, aimDuration, canStartShot, startChase, chaseStep, nearestPatrol, projectileStep, netStep } from '../src/combat.js';
+import { SHOT, NET_T, CHASE, CALL, canShoot, aimDuration, canStartShot, startChase, chaseStep, nearestPatrol, projectileStep, netStep, devourDialog } from '../src/combat.js';
 
 const near = (a, b, e = 1e-8) => assert.ok(Math.abs(a - b) <= e, a + ' vs ' + b);
 
@@ -88,4 +88,12 @@ test('un projectile avance de 9 m/s et s arrête à sa cible', () => {
 test('le filet libère spontanément au bout de 10 s', () => {
   assert.deepEqual(netStep(NET_T, 3), { remaining: 7, free: false });
   assert.deepEqual(netStep(0.1, 0.2), { remaining: 0, free: true });
+});
+
+test('le dialogue de dévoration nomme le garde et accorde le héros', () => {
+  assert.deepEqual(devourDialog('Baudroie', 'Murène', 'murene'), [
+    { who: 'garde', text: 'Baudroie a dévoré Murène.' },
+    { who: 'murene', text: 'Elle ne se relèvera pas.' },
+  ]);
+  assert.equal(devourDialog('Requin', 'Crabe', 'crabe')[1].text, 'Il ne se relèvera pas.');
 });

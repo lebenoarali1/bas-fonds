@@ -271,6 +271,24 @@ export function createUI(api) {
       r.appendChild(g); optBody.appendChild(r);
     });
     optBody.appendChild(tgl('Couper le son', () => opts.muted, (v) => { opts.muted = v; audio.setMuted(v); }));
+    optBody.appendChild(el('h3', '', 'Combat'));
+    const ra = el('div', 'r2'); ra.appendChild(el('span', 'lb', 'Mode des gardes'));
+    const ag = el('div', 'seg'); ag.id = 'optAttack';
+    const modes = [['devore', 'Dévoration'], ['capture', 'Capture'], ['mort', 'Mort'], ['off', 'Aucun']];
+    modes.forEach(([key, label]) => {
+      const b = el('button', 'tg' + ((opts.attack || 'devore') === key ? ' on' : ''), label);
+      b.dataset.k = key;
+      b.title = key === 'devore' ? 'Mort définitive après morsure et dialogue de défaite'
+        : key === 'capture' ? 'Capture avec possibilité de sauvetage'
+          : key === 'mort' ? 'Mort immédiate, sans scène dédiée' : 'Les gardes n’attaquent pas';
+      b.addEventListener('click', () => {
+        api.setAttackMode(key);
+        saveOpts();
+        ag.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      });
+      ag.appendChild(b);
+    });
+    ra.appendChild(ag); optBody.appendChild(ra);
     optBody.appendChild(el('h3', '', 'Affichage'));
     optBody.appendChild(tgl('Afficher les images par seconde', () => opts.fps, (v) => { opts.fps = v; document.body.classList.toggle('nofps', !v); }));
     optBody.appendChild(tgl('Afficher l\'aide de départ', () => opts.hint, (v) => { opts.hint = v; }));

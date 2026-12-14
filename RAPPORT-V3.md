@@ -71,3 +71,11 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 
 - ATE11 : première intégration de la poursuite des gardes mobiles après détection. Les gardes vont au dernier point vu, cherchent pendant la durée configurée et reviennent à leur ronde. Les déplacements utilisent le chemin de contournement du projet, en bloquant les obstacles qui dépassent leur niveau.
 - ATE10 : première intégration du tir de filet, de la visée visible, du projectile 3D, du blocage par roche/murs, de l'état entravé, du secours et de la libération automatique. Les paramètres sont centralisés dans `src/combat.js` et leurs règles pures sont testées. Validation navigateur encore à faire.
+
+## ATE13 et SCN08 intégrés
+
+- Le mode `devore` devient le mode par défaut pour les nouvelles parties. Les Options permettent de choisir Dévoration, Capture, Mort ou Aucun.
+- La dévoration est appliquée après l'animation de morsure. Le héros passe alors à l'état mort définitif, la simulation est figée et le dialogue SCN08 nomme l'espèce du garde et le héros ; le genre grammatical est adapté.
+- L'alarme scriptée de l'acte III conserve son exception : le mode Dévoration y suit la voie capture/blessure, pas la mort définitive.
+- Sur les niveaux à sortie collective, une mort déclenche la défaite après le dialogue, puisque l'objectif exige que tous les héros soient libres.
+- Le comportement du dialogue de mort et le nouveau mode doivent encore être validés en navigateur.

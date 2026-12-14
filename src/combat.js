@@ -145,3 +145,18 @@ export function netStep(t, dt) {
   const remaining = Math.max(0, t - dt);
   return { remaining, free: remaining <= 0 };
 }
+
+/**
+ * Dialogue de mort après une dévoration. La deuxième réplique emploie le genre grammatical du héros.
+ * @param {string} enemyLabel espèce du garde
+ * @param {string} heroName nom du héros
+ * @param {string} heroId identifiant du héros
+ * @returns {{who:string,text:string}[]}
+ */
+export function devourDialog(enemyLabel, heroName, heroId) {
+  const pronoun = heroId === 'murene' || heroId === 'seiche' ? 'Elle' : 'Il';
+  return [
+    { who: 'garde', text: enemyLabel + ' a dévoré ' + heroName + '.' },
+    { who: heroId, text: pronoun + ' ne se relèvera pas.' },
+  ];
+}
