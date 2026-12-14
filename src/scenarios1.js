@@ -133,16 +133,19 @@ export function mission1Scenarios(HEROES) {
     }, 'La herse du bloc B est fermée (28 m) jusqu\'au levier du niveau 2 ; la grande herse arrête tous les niveaux jusqu\'au plafond ; trois herses se ferment à l\'alerte tant que l\'événement acte3 n\'est pas venu.'],
 
     ['Mission 1 : pouvoirs réservés', () => {
-      const none = new Set(), cle = new Set(['cle_prise']), ok = (/** @type {string} */ id, /** @type {string} */ h, /** @type {number} */ lvl, /** @type {Set<string>} */ fired = none) => canUse(prop(id), h, lvl * LV_H, fired, propStart(prop(id))).ok;
+      const none = new Set(), cle = new Set(['cle_prise']);
+      // Le scénario contrôle les droits après que les prérequis narratifs ont été validés.
+      const trials = new Set(['trial_seiche', 'trial_murene', 'trial_crabe', 'trial_calamar']);
+      const ok = (/** @type {string} */ id, /** @type {string} */ h, /** @type {number} */ lvl, /** @type {Set<string>} */ fired = none) => canUse(prop(id), h, lvl * LV_H, fired, propStart(prop(id))).ok;
       const checks = [
-        ['râtelier : Seiche seule', ok('ratelier', 'seiche', 0) && !ok('ratelier', 'murene', 0) && !ok('ratelier', 'crabe', 0)],
+        ['râtelier : Seiche après son épreuve', ok('ratelier', 'seiche', 0, trials) && !ok('ratelier', 'murene', 0, trials) && !ok('ratelier', 'crabe', 0, trials)],
         ['cellule de Murène : Seiche avec la clé seulement', !ok('celMurene', 'seiche', 0) && ok('celMurene', 'seiche', 0, cle) && !ok('celMurene', 'crabe', 0, cle)],
         ['levier du bloc B : niveau 2 requis', ok('levierB', 'seiche', 2) && !ok('levierB', 'seiche', 0) && !ok('levierB', 'crabe', 1)],
-        ['cage de Calamar : Murène au niveau 3', ok('cageCalamar', 'murene', 3) && !ok('cageCalamar', 'murene', 2) && !ok('cageCalamar', 'seiche', 3)],
+        ['cage de Calamar : Murène après son épreuve au niveau 3', ok('cageCalamar', 'murene', 3, trials) && !ok('cageCalamar', 'murene', 2, trials) && !ok('cageCalamar', 'seiche', 3, trials)],
         ['lampe du phare : Murène au niveau 4', ok('lampe', 'murene', 4) && !ok('lampe', 'murene', 3) && !ok('lampe', 'calamar', 4)],
         ['treuil : Murène au niveau 4', ok('treuil', 'murene', 4) && !ok('treuil', 'seiche', 2) && !ok('treuil', 'calamar', 3)],
-        ['registre : Calamar seul', ok('registre', 'calamar', 0) && !ok('registre', 'murene', 0)],
-        ['grandes cages : Crabe seul', ok('cageGrande', 'crabe', 0) && !ok('cageGrande', 'seiche', 0)],
+        ['registre : Calamar après son épreuve', ok('registre', 'calamar', 0, trials) && !ok('registre', 'murene', 0, trials)],
+        ['grandes cages : Crabe après son épreuve', ok('cageGrande', 'crabe', 0, trials) && !ok('cageGrande', 'seiche', 0, trials)],
       ];
       const bad = checks.filter((c) => !c[1]).map((c) => c[0]); if (bad.length) return FAIL('refus ou accord inattendu : ' + bad.join(' ; '));
       const msg = canUse(prop('treuil'), 'seiche', 16, none, 'closed').msg; if (!/Réservé : Murène/.test(msg)) return FAIL('message de refus : ' + msg);
