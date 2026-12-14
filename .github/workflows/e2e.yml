@@ -1,8 +1,10 @@
 name: Tests de bout en bout
 
-# Lancement à la main (onglet Actions) : le rendu logiciel est lent, une dizaine de minutes ou plus.
+# Exécution manuelle ou à chaque mise à jour de la branche V3.
 on:
   workflow_dispatch:
+  push:
+    branches: [v3]
 
 jobs:
   e2e:
