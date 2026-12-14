@@ -33,6 +33,8 @@ test('qui peut se servir d\'un objet : autorisation, événement préalable, alt
   assert.equal(P.canUse(lev, 'seiche', 2 * LV_H, none, 'open').ok, false, 'déjà fait');
   assert.equal(P.canUse({ k: 'lanterne' }, 'seiche', 0, none, 'open').ok, false, 'une lanterne est inerte');
   assert.equal(P.canUse({ k: 'caserne' }, 'crabe', 6, none, 'open').ok, false, 'une caserne n\'est pas actionnable');
+  assert.equal(P.propStart({ k: 'parchemin' }), 'open');
+  assert.equal(P.canUse({ k: 'parchemin' }, 'seiche', 0, none, 'open').ok, false, 'un parchemin se ramasse au contact, pas par action');
 });
 
 test('verbes d\'action et durées par défaut', () => {

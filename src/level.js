@@ -17,6 +17,7 @@ import { TAU, clamp, smooth, mulberry32 } from './math.js';
 import { LV_H } from './rules.js';
 import { cleanLine } from './dialog.js';
 import { PROP_KINDS, PROP_LIT, PROP_T, PROP_LIMITS, CASERNE, HERO_LV_MAX, propStart } from './props.js';
+import { PARCHEMIN, cleanScrollTitle, cleanScrollText, scrollEvent } from './tutorials.js';
 import { bagneData } from './mission1.js';
 import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
 
@@ -70,7 +71,10 @@ export const HERO_IDS = ['murene', 'crabe', 'calamar', 'seiche'];
  * @param {any} L niveau normalisé
  * @returns {string[]}
  */
-export const emittedEvents = (L) => [...(L.triggers || []).map((t) => t.ev), ...(L.props || []).map((p) => p.ev)].filter(Boolean);
+export const emittedEvents = (L) => [
+  ...(L.triggers || []).map((t) => t.ev),
+  ...(L.props || []).flatMap((p) => [p.ev, ...(p.k === 'parchemin' ? [scrollEvent(p.id)] : [])]),
+].filter(Boolean);
 /** Longueur maximale d'un nom d'événement (hypothèse : la spécification dit 12 mais nomme `cages_ouvertes`, 14 caractères, voir le rapport v2). */
 export const EV_MAX = 16;
 /** Longueur maximale d'un identifiant d'objet ou de scène (12, comme la spécification). */
@@ -307,6 +311,10 @@ function cleanProp(p, half) {
   const lim = (/** @type {any} */ v) => r2(clamp(num(v), -half, half));
   /** @type {any} */ const o = { id, k: p.k, x: lim(p.x), z: lim(p.z) };
   if (p.k === 'caserne') o.r = r2(clamp(num(p.r, CASERNE.radius), CASERNE.minRadius, CASERNE.maxRadius));
+  if (p.k === 'parchemin') {
+    o.title = cleanScrollTitle(p.title);
+    o.text = cleanScrollText(p.text);
+  }
   if (p.k === 'herse') {
     o.x2 = lim(p.x2 === undefined ? num(p.x) + 10 : p.x2); o.z2 = lim(p.z2 === undefined ? p.z : p.z2);
     if (Math.hypot(o.x2 - o.x, o.z2 - o.z) < 0.5) return null;
@@ -1094,7 +1102,11 @@ export function validateLevel(L) {
   {
     // événements nommés et scènes (NIV18) : un événement émis par une zone ou un objet doit faire quelque chose, une scène doit avoir de quoi la jouer
     const sceneIds = new Set((L.scenes || []).map((s) => s.id)), binds = L.events || [];
-    const bound = new Set([...binds.filter((b) => b.do !== 'scene' || sceneIds.has(b.id)).map((b) => b.ev), ...(L.props || []).map((p) => p.need).filter(Boolean)]);
+    const bound = new Set([
+      ...binds.filter((b) => b.do !== 'scene' || sceneIds.has(b.id)).map((b) => b.ev),
+      ...(L.props || []).map((p) => p.need).filter(Boolean),
+      ...(L.props || []).filter((p) => p.k === 'parchemin').map((p) => scrollEvent(p.id)),
+    ]);
     const targeted = new Set(binds.filter((b) => b.do === 'scene').map((b) => b.id));
     new Set(emittedEvents(L)).forEach((ev) => { if (!bound.has(ev) && !SYSTEM_EVENTS.includes(ev)) add('warn', 'event-orphan', 'L\'événement « ' + ev + ' » n\'a ni scène ni action.'); });
     {
@@ -1110,6 +1122,13 @@ export function validateLevel(L) {
     props.forEach((p) => { if (ids.has(p.id)) dup.add(p.id); ids.add(p.id); });
     dup.forEach((id) => { const p = props.find((q) => q.id === id); add('error', 'prop-id-dup', 'Deux objets interactifs portent l\'identifiant « ' + id + ' ».', p ? { x: p.x, z: p.z } : null); });
     props.forEach((p) => (p.opens || []).forEach((id) => { if (!ids.has(id)) add('error', 'prop-opens-unknown', 'L\'objet « ' + p.id + ' » ouvre « ' + id + ' », qui n\'existe pas.', { x: p.x, z: p.z }); }));
+    const scrolls = props.filter((p) => p.k === 'parchemin');
+    if (scrolls.length > PARCHEMIN.max) add('error', 'parchemin-count', 'Un niveau ne peut contenir plus de ' + PARCHEMIN.max + ' parchemins.', scrolls[PARCHEMIN.max] || null);
+    scrolls.forEach((p) => {
+      if (p.id.length > PARCHEMIN.maxId) add('error', 'parchemin-id', 'L’identifiant du parchemin « ' + p.id + ' » doit faire ' + PARCHEMIN.maxId + ' caractères au plus pour son événement de ramassage.', { x: p.x, z: p.z });
+      if (!p.text) add('error', 'parchemin-empty', 'Le parchemin « ' + p.id + ' » ne contient aucun texte.', { x: p.x, z: p.z });
+      if (!inb(p.x, p.z, 1) || inObs(p.x, p.z, p.lv || 0, 0.6)) add('error', 'parchemin-blocked', 'Le parchemin « ' + p.id + ' » est placé hors du passage praticable ou dans un obstacle.', { x: p.x, z: p.z });
+    });
     props.forEach((p) => (p.closes || []).forEach((id) => {
       const target = props.find((q) => q.id === id);
       if (!target) add('error', 'prop-closes-unknown', 'L\'objet « ' + p.id + ' » ferme « ' + id + ' », qui n\'existe pas.', { x: p.x, z: p.z });

@@ -2,7 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../src/level.js';
 import { LV_H } from '../src/rules.js';
+import { scrollEvent, PARCHEMIN } from '../src/tutorials.js';
 import { recif, grotte, validatedOf } from './fixtures.js';
+
+test('format des parchemins : événements, limites de longueur, validation du texte et du placement', () => {
+  const d = L.normalizeLevel({ ...L.emptyLevel(), props: [
+    { id: 'notes', k: 'parchemin', x: -40, z: 0, title: 'Règles', text: 'Lire {touche:skill}.' },
+  ] });
+  assert.equal(d.props[0].title, 'Règles');
+  assert.equal(d.props[0].text, 'Lire {touche:skill}.');
+  assert.deepEqual(L.emittedEvents(d), [scrollEvent('notes')]);
+  assert.equal(scrollEvent('abcdef').length, 16);
+  assert.equal(PARCHEMIN.max, 8);
+  const empty = L.normalizeLevel({ ...L.emptyLevel(), props: [{ id: 'notes', k: 'parchemin', x: -40, z: 0, text: '' }] });
+  assert.ok(L.validateLevel(empty).issues.some((i) => i.code === 'parchemin-empty'));
+  const blocked = L.normalizeLevel({ ...L.emptyLevel(), objects: [{ t: 'wall', ax: 0, az: -10, bx: 0, bz: 10, w: 8, h: 12 }], props: [{ id: 'notes', k: 'parchemin', x: 0, z: 0, text: 'ok' }] });
+  assert.ok(L.validateLevel(blocked).issues.some((i) => i.code === 'parchemin-blocked'));
+  const tooMany = L.normalizeLevel({ ...L.emptyLevel(), props: Array.from({ length: 9 }, (_, i) => ({ id: 'n' + i, k: 'parchemin', x: -40 + i * 5, z: 0, text: 'ok' })) });
+  assert.ok(L.validateLevel(tooMany).issues.some((i) => i.code === 'parchemin-count'));
+  const longId = L.normalizeLevel({ ...L.emptyLevel(), props: [{ id: 'tropLong', k: 'parchemin', x: -40, z: 0, text: 'ok' }] });
+  assert.ok(L.validateLevel(longId).issues.some((i) => i.code === 'parchemin-id'));
+});
 
 test('le grand récif est valide, sans erreur ni avertissement', () => {
   const d = recif(), v = validatedOf('recif');

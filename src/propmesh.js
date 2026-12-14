@@ -72,6 +72,28 @@ export function makePropMesh(d) {
     case 'lampe':
       add(cyl(0.3, 0.5, 1.2), iron, 0, 0.6, 0); parts.bulb = add(new THREE.SphereGeometry(1.1, 12, 10), mat(0xfff3b0, 0xffe070, 0.3, 0), 0, 2, 0); pick = 2;
       break;
+    case 'parchemin': {
+      // Coquille ouverte, papier et point d'interrogation sculpté en tubes lumineux, sans image bitmap.
+      const shell = new THREE.Group(); g.add(shell); parts.shell = shell;
+      const shellMat = mat(0xe9a96f, 0x4b1806, 0.85, 0.05);
+      const half = new THREE.SphereGeometry(0.78, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      const bowl = add(half, shellMat, 0, 0.22, 0, shell); bowl.scale.set(1.25, 0.45, 0.9);
+      const paperMat = mat(0xfff0c2, 0x4b3b0d, 0.75, 0);
+      const paperRoll = add(cyl(0.22, 0.22, 1.15, 10), paperMat, 0.05, 0.52, -0.05, shell);
+      paperRoll.rotation.z = Math.PI / 2;
+      add(box(0.8, 0.08, 0.95), paperMat, 0.1, 0.48, -0.26, shell).rotation.x = -0.12;
+      const question = new THREE.Group(); shell.add(question); question.position.set(0.08, 0.92, -0.4);
+      const qMat = new THREE.MeshBasicMaterial({ color: 0xffff82, toneMapped: false });
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.3, 0.48, 0), new THREE.Vector3(0.02, 0.68, 0),
+        new THREE.Vector3(0.36, 0.48, 0), new THREE.Vector3(0.31, 0.2, 0),
+        new THREE.Vector3(0.03, -0.02, 0), new THREE.Vector3(0, -0.24, 0),
+      ]);
+      add(new THREE.TubeGeometry(curve, 18, 0.095, 7, false), qMat, 0, 0, 0, question);
+      add(new THREE.SphereGeometry(0.11, 8, 6), qMat, 0, -0.52, 0, question);
+      pick = 3.2;
+      break;
+    }
     case 'caserne': {
       const stone = mat(0x59666b, 0x10191b, 0.9, 0.15), trim = mat(0x26373a, 0, 0.8, 0.35);
       // Bâtiment cylindrique de diamètre 2r et de 9 m de haut, avec une entrée côté +Z.
@@ -106,6 +128,7 @@ export function makePropMesh(d) {
 export function paintProp(g, d, st, anim) {
   const p = g.userData.parts, open = st === 'open';
   switch (d.k) {
+    case 'parchemin': p.shell.visible = open; break;
     case 'cle': p.key.visible = !open; break;
     case 'levier': p.handle.rotation.z = open ? -0.8 : 0.8; break;
     case 'cage': p.door.rotation.y = open ? 1.9 : 0; break;

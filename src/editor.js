@@ -17,6 +17,7 @@ import { STEPS } from './steps.js';
 import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, WALL_HZ_MIN, ROOF, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, blocksAt, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
 import { SPEAKER_IDS, SPEAKERS, DIALOG, lineChars, textRoom } from './dialog.js';
 import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, CASERNE, propStart } from './props.js';
+import { PARCHEMIN, cleanScrollTitle, cleanScrollText } from './tutorials.js';
 import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
 import { fixedLevelOf } from './species.js';
 
@@ -1168,6 +1169,17 @@ export function createEditor(api) {
         const n = idName(v); if (!n || (ed.L.props || []).some((q, j) => j !== s.i && q.id === n)) return;
         const old = it.id; (ed.L.props || []).forEach((q) => { if (q.opens) q.opens = q.opens.map((x) => (x === old ? n : x)); if (q.closes) q.closes = q.closes.map((x) => (x === old ? n : x)); }); (ed.L.events || []).forEach((b) => { if (b.do === 'open' && b.id === old) b.id = n; }); it.id = n;
       }, { text: true, max: 12 });
+      if (it.k === 'parchemin') {
+        field(box, 'Titre', () => it.title || '', (v) => { it.title = cleanScrollTitle(v); }, { text: true, max: PARCHEMIN.maxTitle });
+        const textWrap = el('div', 'rw'), textLabel = el('label', '', 'Texte (' + PARCHEMIN.maxChars + ' caractères au plus)');
+        const area = el('textarea', 'txt'); area.maxLength = PARCHEMIN.maxChars; area.rows = 5; area.value = it.text || ''; area.setAttribute('aria-label', 'Texte du parchemin');
+        const counter = el('small', 'tip', area.value.length + '/' + PARCHEMIN.maxChars);
+        area.addEventListener('input', () => { counter.textContent = area.value.length + '/' + PARCHEMIN.maxChars; });
+        area.addEventListener('change', () => { it.text = cleanScrollText(area.value); commit('Modifier le parchemin'); });
+        textWrap.append(textLabel, area, counter); box.appendChild(textWrap);
+        box.appendChild(el('p', 'tip', 'Marqueurs de touche : {touche:skill}, {touche:pause}, {touche:climb}, {touche:dive}, {touche:highlight}, {touche:zones}, {touche:quicksave}. Le nom de touche affiché suit les commandes du joueur.'));
+        if (it.id.length > PARCHEMIN.maxId) box.appendChild(el('p', 'tip', 'Identifiant trop long : ' + PARCHEMIN.maxId + ' caractères au plus pour l’événement de ramassage.'));
+      }
       if (it.k === 'caserne') field(box, 'Rayon (m)', () => it.r ?? CASERNE.radius, (v) => { it.r = r2(clamp(+v, CASERNE.minRadius, CASERNE.maxRadius)); }, { min: CASERNE.minRadius, max: CASERNE.maxRadius, step: 0.5 });
       if (it.k === 'herse') {
         field(box, 'Fin x', () => it.x2, (v) => { it.x2 = r2(clamp(+v, -half(), half())); }, { min: -half(), max: half(), step: 0.5 });
