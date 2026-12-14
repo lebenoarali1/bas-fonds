@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bagne, validateLevel, normalizeLevel, BUILTIN_LEVELS, LIMITS, teamOf, heroLock } from '../src/level.js';
-import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PILLAR_R, PILLAR_H, WALL_NORTH_H, WALL_SOUTH_H, WALL_BIG_H, LIGHTHOUSE_PILLAR_H, PRISON_ROOF_Y, WINDOWS, LIGHT_FX } from '../src/mission1.js';
+import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PILLAR_R, PILLAR_H, WALL_NORTH_H, WALL_SOUTH_H, WALL_BIG_H, LIGHTHOUSE_PILLAR_H, PRISON_ROOF_Y, WINDOWS, LIGHT_FX, BAGNE_TRIALS } from '../src/mission1.js';
 import { obstaclesOf, obsDist, HERO_R } from '../src/level.js';
 import { DIALOG, SPEAKER_IDS } from '../src/dialog.js';
 import { propStart } from '../src/props.js';
@@ -22,6 +22,13 @@ test('carte intégrée : identifiant bagne, nom, demi-côté 90, graine 1, dépa
   assert.equal(BUILTIN_LEVELS.bagne, bagne);
   assert.equal(L.name, 'Bagne de la Vase'); assert.equal(L.half, 90); assert.equal(L.seed, 1);
   assert.deepEqual(L.start, { x: -83, z: 68 }); assert.deepEqual(L.objective, { x: 66, z: -62 });
+});
+
+test('épreuves d’entrée : quatre héros, quatre pouvoirs, quatre zones avec fenêtres et événements distincts', () => {
+  assert.deepEqual(BAGNE_TRIALS.map((t) => t.hero), ['seiche', 'murene', 'crabe', 'calamar']);
+  assert.deepEqual(BAGNE_TRIALS.map((t) => t.event), ['trial_seiche', 'trial_murene', 'trial_crabe', 'trial_calamar']);
+  assert.deepEqual(BAGNE_TRIALS.map((t) => t.skills), [['mirage', 'camo'], ['eclair'], ['fracas'], ['encre']]);
+  assert.ok(BAGNE_TRIALS.every((t) => t.r >= 3 && t.lv >= 0 && t.lv <= 4));
 });
 
 test('effectifs de l\'annexe A : 6 murs, environ 90 objets, 9 baudroies, 4 globes, 1 sonar, 5 PNJ dont Lampion, 13 à 18 zones, props sur 30', () => {

@@ -39,6 +39,18 @@ export const WINDOWS = { crabe: 14, seiche: 11 };
  * La lampe du phare réduit la portée de toutes les baudroies d'un facteur 0,75 pendant 20 s (ampleur à cadrer, valeur par défaut retenue). Les globes ne sont pas touchés.
  */
 export const LIGHT_FX = { treuil: { grp: 'cour', f: 0.5, t: 20 }, lampe: { grp: '', f: 0.75, t: 20 } };
+
+/**
+ * Épreuves d'entrée du Bagne : le bon héros doit utiliser son pouvoir dans la zone, à une altitude
+ * ne dépassant pas son plafond, sans être détecté. Ces positions sont une proposition de cadrage,
+ * à ajuster après une vraie traversée de mission.
+ */
+export const BAGNE_TRIALS = Object.freeze([
+  { hero: 'seiche', x: -83, z: 56, r: 4, lv: 2, skills: ['mirage', 'camo'], event: 'trial_seiche', label: 'Mirage ou camouflage' },
+  { hero: 'murene', x: -70, z: 50, r: 6, lv: 4, skills: ['eclair'], event: 'trial_murene', label: 'Éclair' },
+  { hero: 'crabe', x: -30, z: 46, r: 6, lv: 1, skills: ['fracas'], event: 'trial_crabe', label: 'Fracas' },
+  { hero: 'calamar', x: 10, z: -42, r: 6, lv: 3, skills: ['encre'], event: 'trial_calamar', label: 'Encre' },
+]);
 /**
  * Tracé de référence de l'annexe A (318 m). Il coupe les bouts arrondis de trois murs (les portes ne laissent que 6 m libres, centrées en z = 46, -30 et 40) :
  * il n'est pas praticable tel quel, il reste ici comme référence de longueur et de zigzag.
@@ -135,7 +147,11 @@ function steps() {
     S('murene', 'Libérer Murène : cellule du centre', 'cle_prise', 'murene_libre'),
     S('crabe', 'Libérer Crabe : levier au niveau 2', '', 'levier_B'),
     S('calamar', 'Libérer Calamar : cage haute, avec Murène', 'murene_libre', 'calamar_libre'),
-    S('cour', 'Rejoindre la cour', 'calamar_libre', 'a5_cour'),
+    S('trial_seiche', 'Réussir le Mirage ou le camouflage', '', 'trial_seiche'),
+    S('trial_murene', 'Réussir l’Éclair de Murène', 'murene_libre', 'trial_murene'),
+    S('trial_crabe', 'Réussir le Fracas du Crabe', 'levier_B', 'trial_crabe'),
+    S('trial_calamar', 'Réussir l’Encre du Calamar', 'calamar_libre', 'trial_calamar'),
+    S('cour', 'Rejoindre la cour après les quatre épreuves', 'epreuves_bagne', 'a5_cour'),
     S('lanternes', 'Passer les lanternes de la cour', 'a5_cour', 'b2_nord'),
     S('registre', 'Lire le registre des Écoutes : Calamar', 'a5_cour', 'registre_lu'),
     S('phare', 'Allumer la lampe du phare : Murène, niveau 4', 'a5_cour', 'lampe'),
@@ -243,7 +259,7 @@ function triggers() {
   const M = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ r, /** @type {string} */ ev, /** @type {string} */ text = '', /** @type {any} */ o = {}) => ({ t: 'msg', x, z, r, text, ...(ev ? { ev } : {}), ...o });
   return [
     M(-83, 56, 4, 'a1_cellule'), M(-70, 50, 6, 'a1_garde'), M(-34, 46, 8, 'a1_sortie'),
-    M(26, -30, 8, 'a5_cour', '', { all: true }), M(42, 6, 14, 'b1_cour'), M(42, 30, 6, 'b2_nord'), M(0, 0, 9, 'b4_phare'),
+    M(26, -30, 8, 'a5_cour', '', { all: true, need: 'epreuves_bagne' }), M(42, 6, 14, 'b1_cour'), M(42, 30, 6, 'b2_nord'), M(0, 0, 9, 'b4_phare'),
     M(42, 22, 5, '', 'Le treuil des lanternes, au niveau 4'), M(-47, -30, 8, '', 'Les grandes cages : une porte à forcer'),
     M(54, 40, 10, 'acte3'), { t: 'alarm', x: 54, z: 40, r: 6 }, { t: 'hurt', x: 56, z: 40, r: 5, hero: 'crabe' },
     M(66, -62, 8, 'c4_sortie', '', { hero: 'seiche' }), { t: 'win', x: 66, z: -62, r: 7, all: true },

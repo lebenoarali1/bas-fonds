@@ -62,7 +62,7 @@ export const TRIGGER_TYPES = ['msg', 'alarm', 'win', 'hurt'];
 export const EVENT_DO = ['scene', 'unlock', 'open', 'cutcost', 'spawn', 'vision'];
 /** Événements émis par le jeu lui même, sans zone ni objet (ils ne sont donc jamais « orphelins » faute d'émetteur) : un héros relevé, capturé ou blessé, la sortie à quatre. */
 /** Événements émis par le moteur : `m_apres_crabe` et `c_apres_murene` quand le second des deux est libéré alors que l'autre l'est déjà (NIV26). */
-export const SYSTEM_EVENTS = ['secours', 'capture', 'blesse', 'sortie_quatre', 'm_apres_crabe', 'c_apres_murene', 'pouvoir_mirage', 'pouvoir_camo', 'pouvoir_eclair', 'pouvoir_fracas', 'pouvoir_encre'];
+export const SYSTEM_EVENTS = ['secours', 'capture', 'blesse', 'sortie_quatre', 'm_apres_crabe', 'c_apres_murene', 'pouvoir_mirage', 'pouvoir_camo', 'pouvoir_eclair', 'pouvoir_fracas', 'pouvoir_encre', 'trial_seiche', 'trial_murene', 'trial_crabe', 'trial_calamar', 'epreuves_bagne'];
 /** Identifiants des quatre héros dans les liaisons d'événements. */
 export const HERO_IDS = ['murene', 'crabe', 'calamar', 'seiche'];
 /**
@@ -263,6 +263,7 @@ export function normalizeLevel(src) {
     if (!t || !TRIGGER_TYPES.includes(t.t)) return null;
     const o = { t: t.t, x: r2(num(t.x)), z: r2(num(t.z)), r: r2(clamp(num(t.r, 8), 3, 40)), text: String(t.text == null ? '' : t.text).slice(0, 100) };
     const ev = evName(t.ev); if (ev) o.ev = ev;
+    const need = evName(t.need); if (need) o.need = need;
     if ((t.t === 'win' || t.t === 'msg') && t.all === true) o.all = true;
     if (t.t === 'hurt') o.hero = HERO_IDS.includes(t.hero) ? t.hero : 'crabe';
     else if (t.t === 'msg' && HERO_IDS.includes(t.hero)) o.hero = t.hero;
@@ -1098,6 +1099,7 @@ export function validateLevel(L) {
     new Set(emittedEvents(L)).forEach((ev) => { if (!bound.has(ev) && !SYSTEM_EVENTS.includes(ev)) add('warn', 'event-orphan', 'L\'événement « ' + ev + ' » n\'a ni scène ni action.'); });
     {
       const known = new Set([...emittedEvents(L), ...SYSTEM_EVENTS, ...binds.map((b) => b.ev)]);
+      L.triggers.forEach((t) => { if (t.need && !new Set([...emittedEvents(L), ...SYSTEM_EVENTS, ...binds.map((b) => b.ev)]).has(t.need)) add('error', 'trigger-need-unknown', 'La zone attend l’événement « ' + t.need + ' » qui n’existe nulle part.', { x: t.x, z: t.z }); });
       (L.steps || []).forEach((s) => [s.from, s.done].forEach((ev) => { if (ev && !known.has(ev)) add('warn', 'step-event-unknown', 'L\'étape « ' + s.id + ' » attend l\'événement « ' + ev + ' » qui n\'existe nulle part.'); }));
     }
     (L.scenes || []).forEach((s) => { if (!targeted.has(s.id)) add('warn', 'scene-orphan', 'La scène « ' + s.id + ' » n\'a aucun événement pour la jouer.'); });

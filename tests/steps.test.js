@@ -47,7 +47,7 @@ test('format : steps normalisé (24, 60 caractères), aller-retour, carte sans s
 
 test('validation : étape-événement inconnu signalé, mission 1 sans avertissement d\'étape', () => {
   const m = BUILTIN_LEVELS.bagne();
-  assert.ok(m.steps.length === 17 && m.steps.every((s) => s.text.length <= STEPS.text));
+  assert.ok(m.steps.length === 21 && m.steps.every((s) => s.text.length <= STEPS.text));
   assert.ok(!validateLevel(normalizeLevel(m)).issues.some((i) => i.code === 'step-event-unknown'));
   const bad = normalizeLevel({ ...m, steps: [...m.steps, { id: 'z', text: 'Rien', done: 'jamais_emis' }] });
   assert.ok(validateLevel(bad).issues.some((i) => i.code === 'step-event-unknown'));
