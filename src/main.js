@@ -1927,7 +1927,7 @@ const atelier = {
 const ui = createUI({
   game, HEROES, QUAL, opts, audio, atelier,
   keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
-  setAttackMode: (v) => { opts.attack = attackMode(v); game.attack = opts.attack; },
+  setAttackMode: (v) => { const mode = attackMode(v); opts.attack = mode; game.attack = mode; },
   nq: () => NQ, setCones, setPalette, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
   saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k), useSkill: (k) => useSkill(k),
