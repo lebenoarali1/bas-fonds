@@ -17,6 +17,8 @@
  */
 
 import * as THREE from 'three';
+import { BAGNE_TRIALS } from './mission1.js';
+import { TRIAL_WINDOW, canEnterTrial, trialStep, trialAccepts } from './trials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -2121,6 +2123,53 @@ function stepDialog(rdt) {
 }
 /** Événements nommés déjà émis pendant cette partie : un événement ne part qu'une fois. */
 const firedEv = new Set();
+/** Fenêtres des épreuves d'entrée du Bagne, indexées par héros. L'état n'est jamais une collision ni un verrou physique. */
+const trialStates = new Map();
+/** L'épreuve est propre à la mission intégrée, pas aux autres cartes. */
+const currentBagneTrials = () => LV.name === 'Bagne de la Vase' ? BAGNE_TRIALS : [];
+/** Le héros est-il dans la zone, au niveau autorisé, libre et non détecté ? */
+function trialEligible(trial, h) {
+  if (!h || Math.hypot(h.pos.x - trial.x, h.pos.y - trial.z) > trial.r) return false;
+  return canEnterTrial(
+    { active: h.active, dead: h.dead, locked: h.locked, state: h.state, level: h.lvl, alt: h.alt },
+    trial,
+    { seenT: h.seenT, alSeen: h.alSeen },
+  );
+}
+/** Enregistre la bonne compétence si son héros l'emploie dans la zone pendant la fenêtre active. */
+function registerTrialPower(heroId, skillId) {
+  const trial = currentBagneTrials().find((t) => t.hero === heroId);
+  if (!trial || firedEv.has(trial.event)) return false;
+  const h = HEROES.find((x) => x.id === heroId);
+  const state = trialStates.get(heroId) || null;
+  if (!trialAccepts(state, trial, heroId, skillId, trialEligible(trial, h))) return false;
+  trialStates.delete(heroId);
+  if (!emitEvent(trial.event)) return false;
+  ui.log('Épreuve réussie : ' + trial.label, 'ok');
+  dialog.push([{ who: heroId, text: 'Épreuve réussie. La voie narrative est ouverte.' }]);
+  toast('Épreuve réussie : ' + trial.label, true);
+  if (currentBagneTrials().every((t) => firedEv.has(t.event))) emitEvent('epreuves_bagne');
+  return true;
+}
+/** Démarre, décompte ou réarme les épreuves. Une sortie ou une détection annule l'essai sans pénalité. */
+function updateTrials(dt) {
+  currentBagneTrials().forEach((trial) => {
+    if (firedEv.has(trial.event)) { trialStates.delete(trial.hero); return; }
+    const h = HEROES.find((x) => x.id === trial.hero), eligible = trialEligible(trial, h);
+    const previous = trialStates.get(trial.hero) || null;
+    const next = trialStep(previous, eligible, dt);
+    if (next.state) trialStates.set(trial.hero, next.state); else trialStates.delete(trial.hero);
+    if (next.started) {
+      ui.log('Épreuve d’entrée : ' + trial.label + '. Utilisez ce pouvoir dans la zone sous ' + TRIAL_WINDOW + ' s.', 'info');
+      toast('Épreuve : ' + trial.label + ' (' + TRIAL_WINDOW + ' s)', true);
+    } else if (next.failed) {
+      ui.log('Épreuve manquée : ' + trial.label + '. Sortez de la zone pour réessayer.', 'info');
+      toast('Épreuve manquée. Aucun malus : sortez de la zone et réessayez.', true);
+    } else if (next.interrupted && previous && !previous.awaitExit) {
+      ui.log('Épreuve interrompue : ' + trial.label + '. Vous pourrez réessayer.', 'info');
+    }
+  });
+}
 /**
  * Joue une scène du niveau : ses répliques entrent dans la file des dialogues.
  * @param {string} id identifiant de la scène (table `scenes` du niveau)
@@ -2713,7 +2762,7 @@ function castSkill(i, to, queued = false) {
     DECOYS.push({ x: qx, y, z: qz, alt: h.alt, until: T + SKILL_RULES.decoyT, t0: T, m, by: new Set() });
     ui.log('Mirage : un leurre apparaît pour ' + SKILL_RULES.decoyT + ' s', 'info');
   }
-  h.cd = s.cd; emitEvent('pouvoir_' + s.id);
+  h.cd = s.cd; emitEvent('pouvoir_' + s.id); registerTrialPower(h.id, s.id);
   aim = null; document.body.classList.remove('aiming'); audio.play(s.id); return true;
 }
 /**
@@ -3673,7 +3722,7 @@ let trigState = [], alarmT = 0;
 /**
  * Réarme toutes les zones de déclenchement du niveau et coupe l'alarme.
  */
-function resetTriggers() { trigState = LV.triggers.map(() => false); alarmT = 0; alarmed = false; }
+function resetTriggers() { trigState = LV.triggers.map(() => false); alarmT = 0; alarmed = false; trialStates.clear(); }
 /**
  * Zone à quatre (victoire, ou message avec `all`) : la mission ne finit, ou le message ne part, que si tous les héros de l'équipe sont libres dans la zone (un blessé, un capturé ou un enfermé ne comptent pas). Un héros seul qui entre reçoit un message de refus, au plus un toutes les 6 s.
  * @param {any} t zone de victoire (`all`)
@@ -3720,6 +3769,7 @@ function updateTriggers(dt) {
   if (alarmT > 0) { alarmT -= dt; ENEMIES.forEach((e) => { if (e.kind !== 'meduse' && !e.harmless) { e.alert = Math.max(e.alert, 0.5); e.gauge = 1; e.inv = null; } }); }
   LV.triggers.forEach((t, i) => {
     if (trigState[i]) return;
+    if (t.need && !firedEv.has(t.need)) return;
     if (t.all && (t.t === 'win' || t.t === 'msg')) { stepWinAll(t, i); return; }
     const h = HEROES.find((x) => isFree(x) && Math.hypot(x.pos.x - t.x, x.pos.y - t.z) < t.r && (!t.hero || x.id === t.hero)); if (!h) return;
     if (t.t === 'hurt') { if (hurtTrap(t, h)) trigState[i] = true; if (trigState[i] && t.ev) emitEvent(t.ev); return; }
@@ -3888,6 +3938,7 @@ function stepWorld(rdt, raw) {
 
   if (prof.on) prof.last = performance.now();
   stepFow(); guarded('stepDialog', () => stepDialog(rdt), healCinema); pf('brouillard et dialogue');
+  if (live) guarded('entryTrials', () => updateTrials(dt));
   HEROES.forEach((h, i) => {
     if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } h.rescueS.visible = false; return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
@@ -3935,7 +3986,7 @@ function stepWorld(rdt, raw) {
     h.camo = !gone && h.id === 'seiche' && h.spd < DET.stillSpeed;
     if (h.id === 'seiche') {
       h.camoT = camoHoldStep(h.camoT || 0, h.camo, dt);
-      if (h.camoT >= CAMO_HELD && !h.camoSent) { h.camoSent = true; emitEvent('pouvoir_camo'); }
+      if (h.camoT >= CAMO_HELD && !h.camoSent) { h.camoSent = true; emitEvent('pouvoir_camo'); registerTrialPower(h.id, 'camo'); }
       if (!h.camo) h.camoSent = false;
     }
     h.alSeen = Math.max(0, h.alSeen - dt);

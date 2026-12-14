@@ -3,6 +3,12 @@ name: Tests de bout en bout
 # Exécution manuelle ou à chaque mise à jour de la branche V3.
 on:
   workflow_dispatch:
+  push:
+    branches: [v3]
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   e2e:
