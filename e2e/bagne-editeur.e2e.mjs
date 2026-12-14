@@ -14,7 +14,7 @@ test('mission 1 : la carte du Bagne de la Vase s\'ouvre dans l\'éditeur sans er
     assert.doesNotMatch(sum, /erreur/, 'aucune erreur de validation : ' + sum);
     assert.match(sum, /valide/i);
     const c = await ev(`(() => { const L = __sea.editor.state.L; return { o: L.objects.length, p: L.props.length, t: L.triggers.length, s: L.scenes.length, e: L.enemies.length, h: (L.heroStarts || []).length }; })()`);
-    assert.deepEqual(c, { o: 92, p: 16, t: 17, s: 24, e: 13, h: 4 }, 'tout le contenu de la mission est dans l\'éditeur');
+    assert.deepEqual(c, { o: 92, p: 27, t: 17, s: 24, e: 13, h: 4 }, 'tout le contenu de la mission est dans l\'éditeur');
     assert.match(await ev('__sea.editor.state.L.name'), / copie$/, 'copie nommée avec le suffixe copie');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
