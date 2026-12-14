@@ -32,6 +32,9 @@ export const HERO_LV_MAX = { murene: 4, crabe: 1, calamar: 3, seiche: 2 };
  * `ceiling` hauteur d'une herse à drapeau plafond, au dessus de tous les niveaux ; `stand` distance où le héros s'arrête devant l'objet.
  */
 export const PROP_RULES = { reach: 2, moveT: 3, closeT: 3, reopenT: 8, retryT: 1, nearR: 2, msgMax: 60, ceiling: 99, stand: 1.2 };
+/** Paramètres de ciblage accessibles pour les objets interactifs (ACT19). */
+export const ACT = Object.freeze({ hoverPx: 28, heroPx: 24, autoHero: true });
+
 /** Plafonds du format : nombre d'objets, de liaisons `opens` par objet. */
 export const PROP_LIMITS = { props: 30, opens: 6, hMax: 32, wMin: 0.5, wMax: 12, tMin: 0.5, tMax: 30 };
 

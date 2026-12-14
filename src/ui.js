@@ -290,6 +290,9 @@ export function createUI(api) {
       ag.appendChild(b);
     });
     ra.appendChild(ag); optBody.appendChild(ra);
+    optBody.appendChild(el('h3', '', 'Interactions'));
+    optBody.appendChild(tgl('Choix automatique du héros pour les objets', () => opts.autoHero !== false, (v) => { opts.autoHero = v; }));
+    optBody.appendChild(tgl('Mémoriser les contours des PNJ (H)', () => opts.hl, (v) => { opts.hl = v; api.setHighlightPref(v); }));
     optBody.appendChild(el('h3', '', 'Affichage'));
     optBody.appendChild(tgl('Afficher les images par seconde', () => opts.fps, (v) => { opts.fps = v; document.body.classList.toggle('nofps', !v); }));
     optBody.appendChild(tgl('Afficher l\'aide de départ', () => opts.hint, (v) => { opts.hint = v; }));

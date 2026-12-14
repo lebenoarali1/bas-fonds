@@ -4,7 +4,7 @@
  * Rôle : tenir la file d'ordres de chaque héros pendant la pause (touche 0) et la vider au lancement, tous les héros au même instant.
  * Utilisé par : main.js (mise en file au clic et à la compétence, lancement à la reprise, marqueurs numérotés), tests/orders.test.js.
  * Comment : fonctions pures sur un tableau de files (une file par héros) ; la file ne contient que des ordres simples, de deux genres :
- * `move` (aller en un point, en marchant ou en courant) et `skill` (la compétence du héros, visée sur un point, ou sans point pour l'Encre).
+ * `move` (aller en un point), `skill` (compétence) et `use` (utiliser un objet par son identifiant).
  * Chaque file garde ORDERS.max ordres au plus, dont ORDERS.skillMax compétence : la recharge n'avance pas en pause, une deuxième compétence
  * ne pourrait jamais partir. `launch` retire le premier ordre de chaque file et les date tous du même instant : c'est le départ synchronisé.
  * Les ordres suivants partent un par un, dès que le héros a fini le précédent (le moteur appelle `takeNext`). Aucun décalage entre héros
@@ -21,7 +21,8 @@ const COORD_MAX = 1000;
 /**
  * @typedef {{ k: 'move', x: number, z: number, run: boolean }} MoveOrder aller en (x, z), en courant si `run`
  * @typedef {{ k: 'skill', x: number | null, z: number | null }} SkillOrder compétence du héros, visée en (x, z), ou sans visée (null)
- * @typedef {MoveOrder | SkillOrder} Order
+ * @typedef {{ k: 'use', id: string, x: number, z: number }} UseOrder utilisation d'un objet
+ * @typedef {MoveOrder | SkillOrder | UseOrder} Order
  * @typedef {{ i: number, o: Order, t: number }} Start un départ : héros, ordre, instant (temps de jeu)
  */
 
@@ -44,6 +45,10 @@ export function cleanOrder(o) {
   if (o.k === 'skill') {
     if (o.x == null && o.z == null) return { k: 'skill', x: null, z: null };
     return ok(o.x) && ok(o.z) ? { k: 'skill', x: o.x, z: o.z } : null;
+  }
+  if (o.k === 'use') {
+    const id = typeof o.id === 'string' ? o.id.trim().slice(0, 24) : '';
+    return id && ok(o.x) && ok(o.z) ? { k: 'use', id, x: o.x, z: o.z } : null;
   }
   return null;
 }
@@ -128,5 +133,6 @@ export function markers(q) { return q.flatMap((l, i) => l.map((o, k) => ({ i, n:
  */
 export function describe(o) {
   if (o.k === 'skill') return o.x == null ? 'compétence' : 'compétence en (' + Math.round(o.x) + ', ' + Math.round(/** @type {number} */ (o.z)) + ')';
+  if (o.k === 'use') return 'utiliser ' + o.id;
   return (o.run ? 'courir' : 'aller') + ' en (' + Math.round(o.x) + ', ' + Math.round(o.z) + ')';
 }

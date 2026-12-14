@@ -34,7 +34,7 @@ import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
 import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, ROOF, obstaclesOf, roofsOf, levelCeiling, roofFloor, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, wallCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
-import { PROP_RULES, PROP_NAMES, CASERNE, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
+import { PROP_RULES, PROP_NAMES, CASERNE, ACT, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
 import { PARCHEMIN, canCollectScroll, scrollEvent } from './tutorials.js';
 import { makePropMesh, paintProp } from './propmesh.js';
 import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed, CAMO_HELD, camoHoldStep } from './skills.js';
@@ -77,7 +77,7 @@ const WORLD = 110;
 let HALF = 110;
 const opts = loadOpts();
 let keymap = mergeMap(store.get('keys', null));
-const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: false, fow: opts.fow, attack: attackMode(opts.attack), captures: 0, freeze: false };
+const game = { state: 'menu', screen: 'menu', diff: 'normal', vision: 1, sel: loadSel(), time: 0, alerts: 0, maxLvl: 0, ended: false, god: false, tp: false, fromEditor: false, hl: opts.hl, fow: opts.fow, attack: attackMode(opts.attack), captures: 0, freeze: false };
 const audio = createAudio({ volume: opts.volume, muted: opts.muted, vAmb: opts.vAmb, vFx: opts.vFx, vMusic: opts.vMusic });
 /** Tension sonore de 0 à 1 : monte vite quand un garde alerte, retombe lentement. */
 let tens = 0, audPaused = false;
@@ -1300,7 +1300,7 @@ const bench = { on: false };
 
 /* ------------------------------------------------------------ post-traitement */
 /** Contours des PNJ (touche H) : créé à la première demande. */
-let hl = null;
+let hl = opts.hl ? createHighlight({ renderer, scene, cam }) : null;
 let composer = null, outPass = null, bloomPass = null, bokehPass = null, gtaoPass = null, grainPass = null, noDepth = null;
 /**
  * Dresse la liste des objets sans profondeur (sprites, points, matériaux transparents ou additifs) à masquer pendant les passes d'occlusion ambiante et de flou.
@@ -1483,13 +1483,20 @@ function onTap(cx, cy) {
     if (g) castSkill(aim.i, { x: g.x, z: g.z });
     return;
   }
-  let best = -1, bd = 52, eb = null, ebd = 46;
+  let best = -1, bd = ACT.heroPx, eb = null, ebd = 46;
   HEROES.forEach((h, i) => { if (!isFree(h)) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
   ENEMIES.forEach((e) => { if (!e.g.visible) return; v3.set(e.g.position.x, e.g.position.y + 0.9, e.g.position.z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < ebd) { ebd = d; eb = e; } });
   if (best >= 0 && (!eb || bd <= ebd)) { select(best); lastTap = null; return; }
   if (eb) { toggleZone(eb); lastTap = null; return; }
   const pi = game.tp ? -1 : propAt(px, py);
-  if (pi >= 0) { if (speedIdx === 0) { toast('Jeu en pause : touches 1, 2 ou 3 pour reprendre', true); return; } useProp(selected, PROPS[pi]); lastTap = null; return; }
+  if (pi >= 0) {
+    const p = PROPS[pi], actor = propActor(selected, p);
+    if (speedIdx === 0 && actor >= 0 && canUse(p.d, HEROES[actor].id, HEROES[actor].alt, firedEv, p.st).ok) {
+      if (actor !== selected) select(actor);
+      queueOrder(actor, { k: 'use', id: p.d.id, x: p.d.x, z: p.d.z });
+    } else useProp(selected, p);
+    lastTap = null; return;
+  }
   v2.set((px / W) * 2 - 1, -(py / Hh) * 2 + 1); rc.setFromCamera(v2, cam);
   const hit = pickGround(rc.ray);
   if (hit) {
@@ -1529,7 +1536,7 @@ function setAllZones(on) { ENEMIES.forEach((x) => { x.zoneOn = on; }); NPCS.forE
  * @param {boolean} [on] état voulu ; sans argument, bascule
  */
 function toggleHighlight(on = !game.hl) {
-  game.hl = on;
+  game.hl = on; opts.hl = on; store.set('opts', opts);
   if (on && !hl) hl = createHighlight({ renderer, scene, cam });
   audio.play('zone'); toast('Contours des PNJ : ' + (on ? 'affichés' : 'masqués'), true);
 }
@@ -1610,7 +1617,7 @@ function refreshOrderMarkers() {
   ordMk.forEach((l) => l.forEach((s) => { s.visible = false; }));
   if (!show) return;
   markers(ORD).forEach(({ i, n, o }) => {
-    const h = HEROES[i], skill = o.k === 'skill', key = n + (skill ? 's' : 'm');
+    const h = HEROES[i], skill = o.k === 'skill', use = o.k === 'use', key = n + (skill ? 's' : use ? 'u' : 'm');
     let s = ordMk[i][n - 1];
     if (!s || s.userData.key !== key) {
       if (s) { s.material.map.dispose(); s.material.dispose(); scene.remove(s); }
@@ -1655,7 +1662,10 @@ function startOrder(i, o) {
   const h = HEROES[i]; if (!isFree(h)) return;
   h.ordT = T;
   if (o.k === 'move') orderMove(i, o.x, o.z, o.run);
-  else if (!castSkill(i, o.x == null ? null : { x: o.x, z: /** @type {number} */ (o.z) }, true)) ui.log(h.name + ' : compétence impossible, ordre abandonné', 'info');
+  else if (o.k === 'use') {
+    const p = PROPS.find((item) => item.d.id === o.id);
+    if (!p || !useProp(i,p)) ui.log(h.name+' : objet indisponible, ordre abandonné','info');
+  } else if (!castSkill(i, o.x == null ? null : { x: o.x, z: /** @type {number} */ (o.z) }, true)) ui.log(h.name + ' : compétence impossible, ordre abandonné', 'info');
 }
 /**
  * Lancement synchronisé : le premier ordre de chaque héros part dans la même image, au même instant du temps de jeu ; les suivants partent un par un (`stepOrders`).
@@ -1948,6 +1958,7 @@ const ui = createUI({
   game, HEROES, QUAL, opts, audio, atelier,
   keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
   setAttackMode: (v) => { const mode = attackMode(v); opts.attack = mode; game.attack = mode; },
+  setHighlightPref: (v) => { opts.hl = !!v; game.hl = opts.hl; if (game.hl && !hl) hl = createHighlight({ renderer, scene, cam }); },
   nq: () => NQ, setCones, setPalette, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
   saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k), useSkill: (k) => useSkill(k),
@@ -2482,20 +2493,81 @@ function stepScrollPickups() {
 }
 
 /**
- * Index (dans PROPS) de l'objet interactif le plus proche d'un point de l'écran, à moins de 46 pixels, ou -1.
+ * Index de l'objet dont la boîte englobante projetée est la plus proche du pointeur.
+ * La marge de 28 pixels facilite le ciblage des objets étroits sans créer de grandes zones concurrentes.
  * @param {number} px abscisse dans la zone d'affichage
  * @param {number} py ordonnée dans la zone d'affichage
  * @returns {number}
  */
+const propPickBox = new THREE.Box3();
 function propAt(px, py) {
-  let best = -1, bd = 46;
+  let best = -1, bestDistance = ACT.hoverPx + 1, bestCenter = Infinity;
   PROPS.forEach((p, i) => {
-    if (p.g.userData.inert) return;
-    const d = p.d, pts = p.d.k === 'herse' ? [[d.x, d.z], [d.x2, d.z2], [(d.x + d.x2) / 2, (d.z + d.z2) / 2]] : [[d.x, d.z]], y = (p.d.k === 'herse' ? H(d.x, d.z) : propY(d)) + (p.g.userData.pick || 1.4);
-    pts.forEach(([x, z]) => { v3.set(x, y, z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, dd = Math.hypot(sx - px, sy - py); if (dd < bd) { bd = dd; best = i; } });
+    if (p.g.userData.inert || !p.g.visible) return;
+    p.g.updateWorldMatrix(true, true);
+    propPickBox.setFromObject(p.g);
+    if (propPickBox.isEmpty()) return;
+    const min = propPickBox.min, max = propPickBox.max;
+    const corners = [
+      [min.x,min.y,min.z],[min.x,min.y,max.z],[min.x,max.y,min.z],[min.x,max.y,max.z],
+      [max.x,min.y,min.z],[max.x,min.y,max.z],[max.x,max.y,min.z],[max.x,max.y,max.z],
+    ];
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, visible = 0;
+    for (const [x,y,z] of corners) {
+      v3.set(x,y,z).project(cam);
+      if (v3.z < -1 || v3.z > 1) continue;
+      const sx=(v3.x*0.5+0.5)*W, sy=(-v3.y*0.5+0.5)*Hh;
+      left=Math.min(left,sx); right=Math.max(right,sx); top=Math.min(top,sy); bottom=Math.max(bottom,sy); visible++;
+    }
+    if (!visible) return;
+    const dx=Math.max(left-px,0,px-right), dy=Math.max(top-py,0,py-bottom), distance=Math.hypot(dx,dy);
+    if (distance > ACT.hoverPx) return;
+    const center=Math.hypot((left+right)/2-px,(top+bottom)/2-py);
+    if (distance < bestDistance || (distance === bestDistance && center < bestCenter)) { best=i; bestDistance=distance; bestCenter=center; }
   });
   return best;
 }
+
+/** Résout le héros autorisé, libre et de niveau suffisant le plus proche de l'objet. */
+function propActor(index, p) {
+  const valid = (h) => !!h && isFree(h) && canUse(p.d,h.id,h.alt,firedEv,p.st).ok;
+  if (valid(HEROES[index])) return index;
+  if (opts.autoHero !== false) {
+    let best=-1, distance=Infinity;
+    HEROES.forEach((h,i) => {
+      if (!valid(h)) return;
+      const d = p.d.k === 'herse' ? segDist(h.pos.x,h.pos.y,p.d.x,p.d.z,p.d.x2,p.d.z2) : Math.hypot(h.pos.x-p.d.x,h.pos.y-p.d.z);
+      if (d < distance) { best=i; distance=d; }
+    });
+    if (best >= 0) return best;
+  }
+  return HEROES[index] && isFree(HEROES[index]) ? index : -1;
+}
+
+/** Infobulle de ciblage affichant l'action possible, son refus, et le héros retenu. */
+const propTooltip = document.createElement('div');
+propTooltip.id = 'propTooltip';
+propTooltip.style.cssText = 'position:fixed;display:none;z-index:30;max-width:290px;padding:7px 10px;border:1px solid rgba(160,220,235,.55);border-radius:8px;background:rgba(4,20,29,.94);color:#eaf5f7;font:600 12px/1.35 system-ui,sans-serif;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.35)';
+document.body.appendChild(propTooltip);
+function hidePropTooltip() { propTooltip.style.display='none'; }
+canvas.addEventListener('pointermove', (event) => {
+  if (game.state !== 'play' || aim || ptrs.size || rotDrag || event.pointerType === 'touch') { hidePropTooltip(); return; }
+  const rect=canvas.getBoundingClientRect(), i=propAt(event.clientX-rect.left,event.clientY-rect.top);
+  if (i<0) { hidePropTooltip(); return; }
+  const p=PROPS[i], actor=propActor(selected,p), h=actor>=0?HEROES[actor]:null;
+  let label=PROP_NAMES[p.d.k]||'Objet';
+  if (!h) label+=' · aucun héros libre';
+  else {
+    const r=canUse(p.d,h.id,h.alt,firedEv,p.st);
+    label+=' · '+(r.ok?actionLabel(p.d):r.msg);
+    if (actor!==selected) label+=' · '+h.name;
+  }
+  propTooltip.textContent=label;
+  propTooltip.style.left=Math.max(8,Math.min(window.innerWidth-300,event.clientX+14))+'px';
+  propTooltip.style.top=Math.max(8,Math.min(window.innerHeight-52,event.clientY+16))+'px';
+  propTooltip.style.display='block';
+});
+canvas.addEventListener('pointerleave', hidePropTooltip);
 /** Barre de progression d'une action, un élément par héros (créé à la demande). */
 function actBar(h) {
   if (!h.actEl) { const e = document.createElement('div'); e.className = 'actbar'; e.appendChild(document.createElement('i')); $('#toast').parentElement.appendChild(e); h.actEl = e; }
@@ -2514,7 +2586,11 @@ function cancelUse(h) { h.useP = null; h.act = null; if (h.actEl) h.actEl.classL
  * @returns {boolean} faux si refusé
  */
 function useProp(i, p) {
-  const h = HEROES[i]; if (!h || !isFree(h) || cinemaDeny()) return false;
+  if (!p || !p.d || cinemaDeny()) return false;
+  const actor = propActor(i,p);
+  if (actor < 0) { toast('Aucun héros libre pour cet objet',true); audio.play('denied'); return false; }
+  if (actor !== i) { select(actor); ui.log(HEROES[actor].name+' prend le relais pour cet objet','info'); }
+  const h = HEROES[actor]; if (!h || !isFree(h)) return false;
   const r = canUse(p.d, h.id, h.alt, firedEv, p.st);
   if (!r.ok) { toast(r.msg, true); ui.log(h.name + ' : ' + r.msg, 'info'); audio.play('denied'); return false; }
   const d = p.d; let nx = d.x, nz = d.z;
@@ -4267,7 +4343,7 @@ requestAnimationFrame(frame);
   probes,
   advance(seconds, step = 1 / 30) { const h = Math.min(Math.max(step, 0.001), 0.05), sc = timeScale(game.state, speedIdx, bench.on), n = Math.max(0, Math.round(seconds / (h * (sc > 0 ? sc : 1)))); if (game.state === 'atelier') return 0; for (let i = 0; i < n; i++) { stepWorld(h, h); if (probes.length) probes.forEach((f) => f()); } renderWorld(h, h); return n; },
   injectFault, get faults() { return [...FAULTS]; }, healAttack,
-  startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, get selected() { return selected; }, get props() { return PROPS; }, reinforcementSites, get npcs() { return NPCS; }, useSkill, castSkill, cancelAim, get aim() { return aim; }, get cinema() { return CIN; }, cinemaSkip, cinemaOn, get endAfter() { return endAfter; }, get ink() { return INK; }, get skillFxCount() { return skillFx.length; }, get decoys() { return DECOYS; }, get obstacles() { return obstacles; }, get reinf() { return REINF; }, get visionFx() { return visionFx; }, detected, get calmT() { return calmT; }, useProp, unlockHero, get dialog() { return dialog; }, emitEvent, get firedEv() { return firedEv; }, playScene, get trigState() { return trigState; }, get alarmT() { return alarmT; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
+  startEat, get eat() { return eat; }, get attacks() { return ATTACKS; }, get selected() { return selected; }, get props() { return PROPS; }, propAt, propActor, ACT, reinforcementSites, get npcs() { return NPCS; }, useSkill, castSkill, cancelAim, get aim() { return aim; }, get cinema() { return CIN; }, cinemaSkip, cinemaOn, get endAfter() { return endAfter; }, get ink() { return INK; }, get skillFxCount() { return skillFx.length; }, get decoys() { return DECOYS; }, get obstacles() { return obstacles; }, get reinf() { return REINF; }, get visionFx() { return visionFx; }, detected, get calmT() { return calmT; }, useProp, unlockHero, get dialog() { return dialog; }, emitEvent, get firedEv() { return firedEv; }, playScene, get trigState() { return trigState; }, get alarmT() { return alarmT; }, startAttack, setOpt: setDebugOpt, get fowOn() { return fowOn; },
   runTests: () => dbg.runTests(), debug: dbg, get keymap() { return keymap; },
   get editor() { return editor; }, screenAt(x, z) { v3.set(x, H(x, z), z).project(cam); const r = canvas.getBoundingClientRect(); return [(v3.x * 0.5 + 0.5) * W + r.left, (-v3.y * 0.5 + 0.5) * Hh + r.top]; },
   get ambushes() { return AMBUSHES; },

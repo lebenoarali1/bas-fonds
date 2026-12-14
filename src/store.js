@@ -44,7 +44,7 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'devore', caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
+export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'devore', autoHero: true, hl: false, caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {
@@ -56,6 +56,8 @@ export function loadOpts() {
   if (typeof s.fps === 'boolean') o.fps = s.fps;
   if (typeof s.hint === 'boolean') o.hint = s.hint;
   if (typeof s.fow === 'boolean') o.fow = s.fow;
+  if (typeof s.autoHero === 'boolean') o.autoHero = s.autoHero;
+  if (typeof s.hl === 'boolean') o.hl = s.hl;
   if (typeof s.pauseDialog === 'boolean') o.pauseDialog = s.pauseDialog;
   if (typeof s.cones === 'string' && Object.hasOwn(CONE_SCALE, s.cones)) o.cones = s.cones;
   if (typeof s.palette === 'string' && Object.hasOwn(CONE_PALETTES, s.palette)) o.palette = s.palette;

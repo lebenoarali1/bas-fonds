@@ -17,6 +17,11 @@ const base = (extra = {}) => L.normalizeLevel({ half: 90, start: { x: -70, z: 0 
 const codes = (v) => v.issues.map((i) => i.code);
 const none = { has: () => false };
 
+test('ACT19 : zones de ciblage des héros et objets, choix automatique actif par défaut', () => {
+  assert.deepEqual(ACT, { hoverPx: 28, heroPx: 24, autoHero: true });
+});
+
+
 test('qui peut se servir d\'un objet : autorisation, événement préalable, altitude réelle, refus de 60 caractères au plus', () => {
   const rat = { k: 'ratelier', who: ['seiche'] };
   assert.equal(P.canUse(rat, 'seiche', 0, none, 'closed').ok, true);

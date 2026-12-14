@@ -19,6 +19,8 @@ test('cleanOrder : genres connus, nombres finis et bornés, run booléen, visée
   assert.deepEqual(cleanOrder({ k: 'skill', x: null, z: null }), { k: 'skill', x: null, z: null });
   assert.deepEqual(cleanOrder({ k: 'skill' }), { k: 'skill', x: null, z: null });
   assert.deepEqual(cleanOrder({ k: 'skill', x: 5, z: 6 }), { k: 'skill', x: 5, z: 6 });
+  assert.deepEqual(cleanOrder({ k: 'use', id: 'levierB', x: 4, z: -6 }), { k: 'use', id: 'levierB', x: 4, z: -6 });
+  assert.equal(cleanOrder({ k: 'use', id: '', x: 4, z: 2 }), null);
   for (const bad of [null, undefined, 4, 'move', {}, { k: 'dance' }, { k: 'move', x: NaN, z: 0 }, { k: 'move', x: 0 }, { k: 'move', x: 1e9, z: 0 }, { k: 'skill', x: 3 }, { k: 'skill', x: Infinity, z: 1 }]) {
     assert.equal(cleanOrder(bad), null, JSON.stringify(bad));
   }
@@ -87,7 +89,8 @@ test('startGap : écart entre le premier et le dernier départ, zéro pour un se
 test('markers : numérotés à partir de 1 pour chaque héros, dans l\'ordre de la file', () => {
   const q = createOrders();
   enqueue(q, 1, mv(1, 1)); enqueue(q, 1, mv(2, 2)); enqueue(q, 3, { k: 'skill', x: 7, z: 7 });
-  assert.deepEqual(markers(q).map((m) => [m.i, m.n, m.o.k]), [[1, 1, 'move'], [1, 2, 'move'], [3, 1, 'skill']]);
+  enqueue(q, 0, { k: 'use', id: 'levierB', x: 4, z: 5 });
+  assert.deepEqual(markers(q).map((m) => [m.i, m.n, m.o.k]), [[0, 1, 'use'], [1, 1, 'move'], [1, 2, 'move'], [3, 1, 'skill']]);
   launch(q, 0);
   assert.deepEqual(markers(q).map((m) => [m.i, m.n]), [[1, 1]], 'après le lancement la numérotation repart de 1');
 });
@@ -97,5 +100,6 @@ test('describe : texte court sans tiret cadratin ni points de suspension', () =>
   assert.equal(describe(mv(0, 0, true)), 'courir en (0, 0)');
   assert.equal(describe({ k: 'skill', x: null, z: null }), 'compétence');
   assert.equal(describe({ k: 'skill', x: 5, z: 6 }), 'compétence en (5, 6)');
+  assert.equal(describe({ k: 'use', id: 'herseB', x: 5, z: 6 }), 'utiliser herseB');
   for (const s of [describe(mv(1, 1)), describe({ k: 'skill', x: null, z: null })]) assert.doesNotMatch(s, /[\u2014\u2026]/);
 });
