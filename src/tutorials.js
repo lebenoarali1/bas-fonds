@@ -24,7 +24,7 @@ export const scrollEvent = (id) => PARCHEMIN.eventPrefix + String(id || '').slic
 
 /**
  * Un héros peut ramasser un parchemin au contact s'il est libre, vivant, déverrouillé et à portée.
- * @param {{active?:boolean,dead?:boolean,locked?:boolean,lock?:boolean,state?:string}|null} hero héros candidat
+ * @param {any} hero héros candidat
  * @param {number} distance distance au sol en mètres
  * @param {boolean} collected vrai si déjà ramassé
  */

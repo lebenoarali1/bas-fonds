@@ -39,7 +39,7 @@ const QUAL_SHORT = ['Le plus léger', 'Textures de base', 'Relief, décor comple
 /**
  * Construit toute l'interface HTML : écrans (titre, sélection de niveau, options, commandes, crédits, atelier, pause, fin), barre des héros, journal d'évènements et menu de qualité. Ne touche que le DOM : les actions du jeu passent par api.
  * @param {any} api services de main.js : game, HEROES, QUAL, opts, audio, atelier, start, pause, setQ, openEditor, levelInfo, saved, etc.
- * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,setSteps:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,refreshSaves:Function,atelierTick:Function,capturing:boolean}} commandes de l'interface
+ * @returns {{show:Function,go:Function,escape:Function,menuNote:Function,setSteps:Function,log:Function,clearLog:Function,buildHeroBar:Function,refreshHeroBar:Function,setSelected:Function,refreshHint:Function,hintHtml:Function,toggleQuality:Function,closeQuality:Function,updateQualityLabel:Function,renderEnd:Function,renderSelect:Function,fillQuality:Function,notice:Function,renderAtelier:Function,refreshSaves:Function,atelierTick:Function,openParchemin:Function,capturing:boolean}} commandes de l'interface
  */
 export function createUI(api) {
   const { game, HEROES, QUAL, opts, audio } = api;

@@ -2469,8 +2469,8 @@ function stepScrollPickups() {
     if (p.d.k !== 'parchemin' || p.st !== 'open') continue;
     const event = scrollEvent(p.d.id);
     if (firedEv.has(event)) { p.st = 'closed'; syncProp(p); continue; }
-    const hero = HEROES.find((h) => canCollectScroll(h, Math.hypot(h.pos.x - p.d.x, h.pos.y - p.d.z), false));
-    if (!hero) continue;
+    const touched = HEROES.some((h) => canCollectScroll({ active: h.active, dead: h.dead, locked: h.locked, lock: h.lock, state: h.state }, Math.hypot(h.pos.x - p.d.x, h.pos.y - p.d.z), false));
+    if (!touched) continue;
     p.st = 'closed'; syncProp(p);
     emitEvent(event);
     ui.log('Parchemin ramassé : ' + (p.d.title || 'Sans titre'), 'info');
@@ -2482,7 +2482,6 @@ function stepScrollPickups() {
 }
 
 /**
- * Index (dans PROPS) de l'objet interactif le plus proche d'un point de l'écran, à moins de 46 pixels, ou -1./**
  * Index (dans PROPS) de l'objet interactif le plus proche d'un point de l'écran, à moins de 46 pixels, ou -1.
  * @param {number} px abscisse dans la zone d'affichage
  * @param {number} py ordonnée dans la zone d'affichage
