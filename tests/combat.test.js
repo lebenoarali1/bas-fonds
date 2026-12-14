@@ -68,7 +68,7 @@ test('la poursuite va, cherche 8 s, revient à la ronde puis termine', () => {
 
 test('une poursuite est interrompue au bord de la laisse', () => {
   const patrol = [[0, 0], [20, 0]];
-  const state = { phase: 'go', x: 10, z: 0, t: 0, anchor: 0 };
+  const state = { phase: 'go', x: 35, z: 0, t: 0, anchor: 0 };
   const r = chaseStep(state, { x: 29.5, z: 0 }, patrol, 0.2);
   assert.equal(r.state.phase, 'look');
 });
