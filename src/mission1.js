@@ -231,17 +231,17 @@ function enemies() {
  */
 function props() {
   return [
-    { id: 'ratelier', k: 'ratelier', x: -40, z: 46, who: ['seiche'], ev: 'cle_prise' },
+    { id: 'ratelier', k: 'ratelier', x: -40, z: 46, who: ['seiche'], need: 'trial_seiche', ev: 'cle_prise' },
     { id: 'celMurene', k: 'cage', x: -70, z: 60, who: ['seiche'], t: 2, need: 'cle_prise', ev: 'murene_libre' },
     { id: 'herseB', k: 'herse', x: -63, z: 60, x2: -55, z2: 60, w: 2, h: 28, st: 'closed' },
     { id: 'levierB', k: 'levier', x: -30, z: 70, lv: 2, t: 2, ev: 'levier_B', opens: ['herseB'] },
     { id: 'caserneNord', k: 'caserne', x: -36, z: 46, st: 'open' },
     { id: 'caserneSud', k: 'caserne', x: 60, z: 38, st: 'open' },
     { id: 'levierCaser', k: 'levier', x: 50, z: 53, who: ['crabe'], lv: 1, t: 2, closes: ['caserneNord', 'caserneSud'] },
-    { id: 'cageCalamar', k: 'cage', x: 0, z: 0, lv: 3, who: ['murene'], t: 3, ev: 'calamar_libre' },
+    { id: 'cageCalamar', k: 'cage', x: 0, z: 0, lv: 3, who: ['murene'], t: 3, need: 'trial_murene', ev: 'calamar_libre' },
     { id: 'lampe', k: 'lampe', x: 0, z: 0, lv: 4, who: ['murene'], t: 3, ev: 'lampe' },
-    { id: 'registre', k: 'registre', x: 10, z: -42, who: ['calamar'], t: 4, ev: 'registre_lu' },
-    { id: 'cageGrande', k: 'cage', x: -47, z: -30, who: ['crabe'], t: 4, ev: 'cages_ouvertes' },
+    { id: 'registre', k: 'registre', x: 10, z: -42, who: ['calamar'], t: 4, need: 'trial_calamar', ev: 'registre_lu' },
+    { id: 'cageGrande', k: 'cage', x: -47, z: -30, who: ['crabe'], t: 4, need: 'trial_crabe', ev: 'cages_ouvertes' },
     { id: 'lanterne1', k: 'lanterne', x: 36, z: -12, grp: 'cour' }, { id: 'lanterne2', k: 'lanterne', x: 42, z: 6, grp: 'cour' }, { id: 'lanterne3', k: 'lanterne', x: 36, z: 24, grp: 'cour' },
     { id: 'treuil', k: 'treuil', x: 42, z: 22, lv: 4, who: ['murene'], t: 3, ev: 'treuil' },
     { id: 'grandeHerse', k: 'herse', x: 58, z: 35, x2: 58, z2: 45, w: 2, h: 28, st: 'open', alert: true, full: true },

@@ -126,8 +126,8 @@ test('props : herse du bloc B fermée de 28 m, grande herse ouverte, plafond, ma
   const p = Object.fromEntries(L.props.map((q) => [q.id, q]));
   assert.equal(propStart(p.herseB), 'closed'); assert.equal(propStart(p.grandeHerse), 'open'); assert.equal(p.herseB.h, 28); assert.deepEqual(p.levierB.opens, ['herseB']); assert.equal(p.levierB.lv, 2);
   assert.equal(p.grandeHerse.full, true); assert.equal(p.grandeHerse.alert, true); assert.equal(p.grandeHerse.h, 28);
-  assert.deepEqual(p.ratelier.who, ['seiche']); assert.deepEqual(p.cageCalamar.who, ['murene']); assert.equal(p.cageCalamar.lv, 3);
-  assert.deepEqual(p.registre.who, ['calamar']); assert.deepEqual(p.cageGrande.who, ['crabe']); assert.equal(p.celMurene.need, 'cle_prise');
+  assert.deepEqual(p.ratelier.who, ['seiche']); assert.equal(p.ratelier.need, 'trial_seiche'); assert.deepEqual(p.cageCalamar.who, ['murene']); assert.equal(p.cageCalamar.lv, 3); assert.equal(p.cageCalamar.need, 'trial_murene');
+  assert.deepEqual(p.registre.who, ['calamar']); assert.equal(p.registre.need, 'trial_calamar'); assert.deepEqual(p.cageGrande.who, ['crabe']); assert.equal(p.cageGrande.need, 'trial_crabe'); assert.equal(p.celMurene.need, 'cle_prise');
   assert.equal(p.treuil.lv, 4); assert.equal(p.lampe.lv, 4); assert.equal(L.props.filter((q) => q.k === 'lanterne').length, 3);
   assert.equal(L.spawns.length, 2);
   assert.deepEqual(L.props.filter((q) => q.k === 'caserne').map((q) => q.id).sort(), ['caserneNord', 'caserneSud']);

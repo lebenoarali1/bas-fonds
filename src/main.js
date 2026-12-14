@@ -2888,7 +2888,7 @@ function resetMission(keepCam) {
   const f = HEROES.findIndex((h) => isFree(h)); select(f < 0 ? 0 : f);
   if (!keepCam) { camS.tx = SPAWN.x + 4; camS.tz = SPAWN.z - 4; camS.yaw = camS.yawT = Math.PI / 4; camS.pitch = 0.95; camS.dist = coarse ? 50 : 42; camGoto = null; }
   ui.clearLog(); ui.refreshHeroBar();
-  firedEv.clear(); stepsDone.length = 0; sysLines.length = 0; refreshSteps(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema(); resetOrders();
+  firedEv.clear(); trialStates.clear(); stepsDone.length = 0; sysLines.length = 0; refreshSteps(); dialog.clear(); resetReinforce(); resetSkills(); resetCinema(); resetOrders();
 }
 /**
  * Lance une partie sur le niveau choisi et passe à l'état play.
