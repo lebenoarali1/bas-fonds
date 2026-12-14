@@ -47,13 +47,12 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 
 | Lot | État | Remarque |
 |---|---|---|
-| A - Altitudes de 6 m | En cours | LV_H à 6 m, sphères recalées, portée au sol conservée et durée de descente maintenue |
-| B - Géométrie et verticalité | En cours | Murs du Bagne, piliers, toit et levier recalés ; compatibilité de sauvegarde en cours |
-| C - Combat des gardes | À faire | Tir, poursuite, appel, dévoration et casernes |
-| D - Pouvoirs et récit | À faire | Événements de compétence, épreuves, dialogue |
-| E - Confort et graphismes | À faire | Interactions, visuel, éditeur et parchemins |
-| F - Finalisation | À faire | Tests, documentation et rapport |
-
+| A - Altitudes de 6 m | Intégré, CI verte | Hauteurs de niveau, sphères 3D, descente, migration des sauvegardes |
+| B - Géométrie et verticalité | Intégré, CI verte | Bagne, murs, toit, leviers, plafonds, outils et scénarios Debug |
+| C - Combat des gardes | Intégré, validation E2E en attente | Poursuite, tir de filet, appel, morsure, dévoration, casernes |
+| D - Pouvoirs et récit | Intégré, validation E2E en attente | Événements de premier usage, quatre épreuves, relecture J, dialogues |
+| E - Confort et graphismes | Intégré, validation E2E en attente | ACT19, caméra éditeur, H, herses corail, teinte Empire, parchemins |
+| F - Finalisation | En cours | CI verte ; exécution complète E2E et mise à jour finale du journal à achever |
 
 ## Décisions et changements déjà intégrés
 
@@ -63,22 +62,19 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Les sauvegardes historiques sur un palier exact de 8 m sont recalées au niveau correspondant en 6 m. Une altitude non alignée sur l'ancien palier est conservée afin de ne pas interrompre une montée ou descente en cours. Le format de sauvegarde et le format des niveaux restent en version 1.
 - E2E en cours de recalage pour les nouvelles hauteurs. Le résultat réel des workflows sera inscrit après exécution.
 
-## Résultats de validation intermédiaires
+## Lot C - combat des gardes
 
-- La première CI du recalage a détecté trois erreurs dans les tests : un mauvais alias d'import, un cas générique de mouvement déplacé à tort et un scénario Debug qui supposait que la Murène survole les murs de 28 m. Les corrections ont été ajoutées ; le prochain passage CI fait foi.
+- ATE11 : poursuite des gardes mobiles vers la dernière position vue, recherche pendant 8 s, retour à la ronde, laisse de 30 m et contournement de la roche/obstacles à leur altitude.
+- ATE10 : tir de filet, visée visible, projectile 3D à 9 m/s, blocage par relief/murs, état entravé, secours en 3 s et libération automatique après 10 s. Les paramètres sont centralisés dans `src/combat.js` et couverts par des tests purs.
 
-## Lot C en cours
+## ATE12, ATE13 et SCN08 intégrés
 
-- ATE11 : première intégration de la poursuite des gardes mobiles après détection. Les gardes vont au dernier point vu, cherchent pendant la durée configurée et reviennent à leur ronde. Les déplacements utilisent le chemin de contournement du projet, en bloquant les obstacles qui dépassent leur niveau.
-- ATE10 : première intégration du tir de filet, de la visée visible, du projectile 3D, du blocage par roche/murs, de l'état entravé, du secours et de la libération automatique. Les paramètres sont centralisés dans `src/combat.js` et leurs règles pures sont testées. Validation navigateur encore à faire.
-
-## ATE13 et SCN08 intégrés
-
+- ATE12 : lors de la mise en joue, le garde émet un appel avec rayon de 25 m et recharge de 6 s. Les gardes qui entendent cet appel sont empêchés de relancer une chaîne d'appels.
 - Le mode `devore` devient le mode par défaut pour les nouvelles parties. Les Options permettent de choisir Dévoration, Capture, Mort ou Aucun.
 - La dévoration est appliquée après l'animation de morsure. Le héros passe alors à l'état mort définitif, la simulation est figée et le dialogue SCN08 nomme l'espèce du garde et le héros ; le genre grammatical est adapté.
 - L'alarme scriptée de l'acte III conserve son exception : le mode Dévoration y suit la voie capture/blessure, pas la mort définitive.
 - Sur les niveaux à sortie collective, une mort déclenche la défaite après le dialogue, puisque l'objectif exige que tous les héros soient libres.
-- Le comportement du dialogue de mort et le nouveau mode doivent encore être validés en navigateur.
+- Le test unitaire couvre les règles de combat ; la validation navigateur du tir, de la morsure, des exceptions de l'acte III et de SCN08 est en attente de la suite E2E.
 
 ## Filet et morsure à courte portée
 
@@ -119,3 +115,28 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Les tests visuels automatisés vérifient le contraste des cinq espèces, le changement de matériaux sans changement de gabarit et la géométrie des herses. Validation de rendu en navigateur et essai tactique humain encore nécessaires.
 
 - Un parcours E2E ACT19 est ajouté : le survol montre le héros autorisé, le clic auto-sélectionne ce héros, l’ordre est numéroté « u » dans la file et l’activation démarre à la reprise.
+
+
+## Validation automatisée au dernier commit contrôlé
+
+- Commit contrôlé : `5f223cb8f9168133de4e0518c9afc5b941764744`.
+- CI GitHub Actions : réussite du typage TypeScript, de `npm test` (322 tests réussis, 0 échec) et de `npm run build`.
+- La suite comprend 34 fichiers de tests unitaires et 33 parcours E2E, dont le nouveau parcours `act19.e2e.mjs`.
+- E2E complet : en attente d'exécution derrière un ancien job encore actif. Le plafond de durée du workflow est passé à 120 minutes afin de couvrir le parcours Mission 1, qui possède lui-même un délai de test long.
+- Aucune validation visuelle humaine n'a été effectuée dans cette session. Le contraste calculé et les structures 3D sont couverts par tests, mais le rendu final et le ressenti tactique restent à vérifier en jeu.
+
+## Point de périmètre non résolu : DET17 et IA06
+
+Le rapport V2.1 identifie DET17 (cône de détection 3D) et IA06 (rondes avec altitude) comme non commencés/non livrés. L'introduction du prompt V2.1b peut laisser penser qu'ils seraient déjà acquis, mais ces deux cartes ne figurent pas dans le backlog V2.1b transmis et le code de départ ne les contenait pas. Pour ne pas fabriquer des critères d'acceptation, cette refonte n'en revendique pas la livraison : la détection reste hybride (cônes planaires aux niveaux 0/1, sphères 3D aux niveaux 2 à 4) et les rondes restent horizontales. Ces deux fonctionnalités constituent un sujet distinct à spécifier si elles doivent entrer dans une version ultérieure.
+
+## Vérifications tactiques restant à effectuer
+
+- Jouer le Bagne avec les gardes, tirs, poursuites, casernes et quatre épreuves actifs. Le parcours E2E historique de la mission neutralise encore les gardes pour vérifier la progression narrative ; il ne remplace pas un playtest d'infiltration complet.
+- Ajuster après essais réels les hypothèses regroupées dans `src/combat.js` et dans les épreuves (durées, portées, vitesses et fenêtres), ainsi que les tailles de ciblage ACT19 et l'apparence de la teinte/ des herses.
+- UI14 (carte détaillée) et ATE14 (jet d'eau/onde de choc) restent hors périmètre conformément au backlog transmis.
+
+## État du dépôt
+
+- Toutes les modifications de cette refonte sont poussées sur `v3`.
+- `main` est restée inchangée ; aucun merge, tag ou publication n'a été effectué.
+- Ce rapport décrit la branche de travail, pas une version publiée.
