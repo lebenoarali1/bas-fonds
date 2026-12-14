@@ -646,6 +646,15 @@ export function dropCreature(c) {
 }
 
 const HSL_REF = { h: 0, s: 0, l: 0 }, HSL_TGT = { h: 0, s: 0, l: 0 }, HSL_SRC = { h: 0, s: 0, l: 0 };
+
+/** Mélange sombre de l'Empire. Mix 0,75 nécessaire pour conserver au moins 3:1 sur la pierre claire de référence, y compris le poisson-globe jaune. */
+export const EMPIRE_TINT = Object.freeze({ color: 0x081216, mix: 0.75, reference: 0xb9c6b5, minContrast: 3 });
+const EMPIRE_COLOR = new THREE.Color(EMPIRE_TINT.color);
+
+/** Mélange de la couleur d'espèce avec la teinte sombre de l'Empire. */
+export function empireTintColor(color) {
+  return new THREE.Color(color).lerp(EMPIRE_COLOR, EMPIRE_TINT.mix);
+}
 /**
  * Applique à une créature sa couleur et sa taille personnalisées (atelier des personnages). Sans réglage, elle retrouve ses valeurs d'origine.
  * La couleur choisie remplace la couleur de base du corps ; les autres matériaux suivent par le même décalage de teinte, de saturation et de clarté, sauf les presque blancs et presque noirs (dents, ventres clairs, yeux).
@@ -653,8 +662,9 @@ const HSL_REF = { h: 0, s: 0, l: 0 }, HSL_TGT = { h: 0, s: 0, l: 0 }, HSL_SRC = 
  * @param {any} c créature `{ g, ... }` (fabrique de creatures.js)
  * @param {string} base couleur d'origine du corps, hexadécimale (SPECIES[clé].base)
  * @param {{color?: string|null, size?: number|null}|null} [o] couleur '#rrggbb' et facteur de taille, ou rien pour revenir à l'origine
+ * @param {boolean} [empire] applique la teinte commune de l'Empire, après la personnalisation d'espèce
  */
-export function styleCreature(c, base, o) {
+export function styleCreature(c, base, o, empire = false) {
   if (!c || !c.g) return;
   const ud = c.g.userData; if (ud.s0 == null) ud.s0 = c.g.scale.x;
   c.g.scale.setScalar(ud.s0 * (o && o.size ? o.size : 1));
@@ -674,7 +684,12 @@ export function styleCreature(c, base, o) {
     if (!m || Array.isArray(m) || seen.has(m) || m.userData.noTint) return; seen.add(m);
     if (!(m.isMeshStandardMaterial || (m.isMeshBasicMaterial && m.userData.tint)) || m.blending === THREE.AdditiveBlending) return;
     if (!m.userData.c0) { m.userData.c0 = m.color.clone(); if (m.emissive) m.userData.e0 = m.emissive.clone(); }
-    shift(m.color, m.userData.c0); if (m.userData.e0) shift(m.emissive, m.userData.e0);
+    shift(m.color, m.userData.c0);
+    if (empire) {
+      const l = m.color.getHSL(HSL_SRC, THREE.SRGBColorSpace).l;
+      if (l > 0.08 && l < 0.92) m.color.lerp(EMPIRE_COLOR, EMPIRE_TINT.mix);
+    }
+    if (m.userData.e0) shift(m.emissive, m.userData.e0);
   });
   if (c.camoOff && c.skin) c.camoOff.copy(c.skin.color);
 }

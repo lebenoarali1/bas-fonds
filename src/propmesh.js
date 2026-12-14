@@ -9,6 +9,9 @@
 import * as THREE from 'three';
 import { PROP_INERT, CASERNE } from './props.js';
 
+/** Style global des herses : corail noir et algues par défaut ; passer à 'fer' restaure la herse historique. */
+export const HERSE_STYLE = 'corail';
+
 /** Matériau standard à facettes. */
 const mat = (/** @type {number} */ color, /** @type {number} */ emissive = 0, rough = 0.6, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, flatShading: true });
 const box = (/** @type {number} */ w, /** @type {number} */ h, /** @type {number} */ d) => new THREE.BoxGeometry(w, h, d);
@@ -58,9 +61,42 @@ export function makePropMesh(d) {
     }
     case 'herse': {
       const L = Math.hypot((d.x2 ?? d.x) - d.x, (d.z2 ?? d.z) - d.z), h = d.h || 28, n = Math.max(2, Math.round(L / 1.5)), bars = new THREE.Group();
-      for (let i = 0; i <= n; i++) add(box(0.4, h, 0.4), iron, -L / 2 + L * i / n, h / 2, 0, bars);
-      add(box(L, 0.8, 0.9), mat(0x2c353d, 0, 0.7, 0.5), 0, h, 0, bars); add(box(L, 0.5, 0.6), iron, 0, 1, 0, bars); add(box(L, 0.5, 0.6), iron, 0, h * 0.5, 0, bars);
+      const coral = HERSE_STYLE === 'corail';
+      const stemMat = coral ? mat(0x111c20, 0x050b0d, 0.96, 0.02) : iron;
+      const algaeMat = coral ? mat(0x294a3c, 0x07130d, 0.94, 0) : iron;
+      for (let i = 0; i <= n; i++) {
+        const x = -L / 2 + L * i / n;
+        if (!coral) add(box(0.4, h, 0.4), iron, x, h / 2, 0, bars);
+        else {
+          add(new THREE.CylinderGeometry(0.2, 0.38, h, 6), stemMat, x, h / 2, 0, bars);
+          if (i % 2 === 0) {
+            for (const side of [-1, 1]) {
+              const len = 0.75 + (i % 3) * 0.16;
+              const y = h * (side < 0 ? 0.34 : 0.64);
+              const branch = add(new THREE.CylinderGeometry(0.07, 0.16, len, 5), stemMat,
+                x + side * len * 0.36, y + len * 0.12, side * 0.18, bars);
+              branch.rotation.z = side * -0.75; branch.rotation.x = side * 0.22;
+            }
+          }
+        }
+      }
+      add(box(L, 0.8, 0.9), coral ? stemMat : mat(0x2c353d, 0, 0.7, 0.5), 0, h, 0, bars);
+      add(box(L, 0.5, 0.6), coral ? stemMat : iron, 0, 1, 0, bars);
+      add(box(L, 0.5, 0.6), coral ? stemMat : iron, 0, h * 0.5, 0, bars);
+      let algaeCount = 0;
+      if (coral) for (let i = 0; i <= n; i += 3) {
+        const x = -L / 2 + L * i / n, sway = i % 2 ? 1 : -1;
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(x, 0.3, 0),
+          new THREE.Vector3(x + sway * 0.35, h * 0.18, 0.22),
+          new THREE.Vector3(x - sway * 0.28, h * 0.34, 0.38),
+          new THREE.Vector3(x + sway * 0.45, h * 0.48, 0.2),
+        ]);
+        add(new THREE.TubeGeometry(curve, 14, 0.12, 5, false), algaeMat, 0, 0, 0, bars);
+        algaeCount++;
+      }
       parts.bars = bars; g.add(bars); pick = Math.min(h, 6);
+      g.userData.herseStyle = HERSE_STYLE; g.userData.algaeCount = algaeCount;
       break;
     }
     case 'lanterne':

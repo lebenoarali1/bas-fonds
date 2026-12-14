@@ -1074,9 +1074,9 @@ const ENEMY_DEF = {
  */
 function addEnemy(kind, pts, heading = 0, o = {}) {
   const ch = CHARS[kind] || {}, vm = ch.vision ?? 1, d = vm === 1 && ch.speed == null ? ENEMY_DEF[kind] : { ...ENEMY_DEF[kind], range: ENEMY_DEF[kind].range * vm, sph: ENEMY_DEF[kind].sph * vm, speed: ch.speed ?? ENEMY_DEF[kind].speed };
-  const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, sky = isSky(kind);
-  styleCreature(c, SPECIES[kind].base, ch);
-  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, chase: null, chaseRoute: null, chaseRouteAt: 0, chaseRouteTarget: null, shot: null, shotCooldown: 0, callCooldown: 0, callMuted: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
+  const hostile = isEnemy(kind, CHARS), c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, sky = isSky(kind);
+  styleCreature(c, SPECIES[kind].base, ch, hostile);
+  const e = { harmless: !hostile, kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, chase: null, chaseRoute: null, chaseRouteAt: 0, chaseRouteTarget: null, shot: null, shotCooldown: 0, callCooldown: 0, callMuted: 0, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
   e.grp = o.grp || ''; e.vm = 1; e.hunter = !!o.hunter; e.retreat = null;
   const vs = game.vision;
   if (lv <= 1) { const sh = coneShape(d, vs, opts.cones); e.fan = makeFan(sh.range, sh.fov); if (lv === 1) e.fan2 = makeFan(sh.range, sh.fov, LV_H + 0.14); }
