@@ -76,7 +76,7 @@ test('toit, ordre des libérations, scènes parlées figées', { timeout: 900000
       await start();
       const r = await ev(`(() => { const W = __sea.level.objects.filter((o) => o.t === 'wall'), O = __sea.obstacles.filter((o) => o.t === 'wall'); return { n: W.length, m: O.length, same: W.every((w) => O.some((o) => Math.abs(o.ax - w.ax) < 1e-6 && Math.abs(o.az - w.az) < 1e-6 && Math.abs(o.bx - w.bx) < 1e-6 && Math.abs(o.bz - w.bz) < 1e-6)), hs: W.map((w) => w.h) }; })()`);
       assert.equal(r.n, 6); assert.equal(r.m, 6); assert.equal(r.same, true, 'chaque mur garde sa capsule de collision');
-      assert.deepEqual(r.hs.sort((a, b) => a - b), [12, 16, 28, 28, 28, 28], 'hauteurs 12, 16 et 28 m');
+      assert.deepEqual(r.hs.sort((a, b) => a - b), [9, 12, 28, 28, 28, 28], 'hauteurs V3 : 9, 12 et 28 m');
       const parts = await ev(`(() => { let n = 0; __sea.scene.traverse((o) => { if (o.isInstancedMesh && o.userData.cat === 'wall') n++; }); return n; })()`);
       assert.ok(parts <= 6 * 3 + 1, 'instances de murs : ' + parts);
     });
