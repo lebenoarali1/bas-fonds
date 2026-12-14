@@ -98,7 +98,7 @@ test('UI13 : huit parchemins du Bagne, chacun à 4–8 m du tracé praticable et
     assert.ok(d >= 4 && d <= 8, p.id + ' : ' + d.toFixed(2) + ' m du tracé');
   });
   assert.equal(L.props.filter((p) => p.k === 'parchemin').length, 8);
-  assert.equal(L.props.length, 26, '18 objets existants et 8 parchemins');
+  assert.equal(L.props.length, 27, '19 objets existants et 8 parchemins');
 });
 
 test('tracé de l\'annexe : 318 m, mais il coupe des bouts de murs ; tracé praticable : même départ et même sortie, 1 m de marge', () => {
