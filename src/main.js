@@ -3127,12 +3127,12 @@ function tryStartGuardShot(e, h, wy) {
   if (alarmT > 0 || game.attack === 'off' || game.state !== 'play' || game.freeze) return;
   const dist = Math.hypot(h.pos.x - e.x, h.g.position.y - wy, h.pos.y - e.z);
   const blind = INK.length > 0 && inkOn(INK, T, e.x, e.z);
-  if (!canStartShot({ alerted: e.alert > 0, visible: true, mode: game.attack, cooldown: e.shotCooldown, dist: Math.hypot(h.pos.x - e.x, h.pos.y - e.z), ink: blind })) return;
+  if (!canStartShot({ alerted: e.alert > 0, visible: true, mode: game.attack, cooldown: e.shotCooldown, dist, ink: blind })) return;
   const trace = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x9befff, transparent: true, opacity: 0.9 }));
   trace.renderOrder = 8; scene.add(trace);
   e.shot = { phase: 'aim', hero: h, t: 0, duration: aimDuration(game.diff), trace, mesh: null, projectile: null };
   e.shotCooldown = SHOT.cool;
-  if (e.callCooldown <= 0 && e.callMuted <= 0) {
+  if (canIssueCall(e.callCooldown, e.callMuted)) {
     emitNoise({ x: e.x, z: e.z, radius: CALL.radius, source: 'guard_call' });
     e.callCooldown = CALL.cool;
   }

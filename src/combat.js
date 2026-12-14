@@ -13,6 +13,8 @@ export const NET_T = 10;
 export const CHASE = Object.freeze({ speedK: 1, search: 8, leash: 30, arrive: 0.5 });
 /** Rayon d'écoute d'un cri lors de la mise en joue. */
 export const CALL = Object.freeze({ radius: 25, cool: 6 });
+/** Un garde peut-il lancer un cri s'il n'est pas en recharge ni sous le verrou anti-écho ? */
+export const canIssueCall = (cooldown, muted) => cooldown <= 0 && muted <= 0;
 
 /**
  * Indique si un garde est un tireur hostile.

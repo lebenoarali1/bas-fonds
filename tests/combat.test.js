@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHOT, NET_T, CHASE, CALL, canShoot, aimDuration, canStartShot, startChase, chaseStep, nearestPatrol, projectileStep, netStep, devourDialog } from '../src/combat.js';
+import { SHOT, NET_T, CHASE, CALL, canShoot, canIssueCall, aimDuration, canStartShot, startChase, chaseStep, nearestPatrol, projectileStep, netStep, devourDialog } from '../src/combat.js';
 
 const near = (a, b, e = 1e-8) => assert.ok(Math.abs(a - b) <= e, a + ' vs ' + b);
 
@@ -71,6 +71,14 @@ test('une poursuite est interrompue au bord de la laisse', () => {
   const state = { phase: 'go', x: 35, z: 0, t: 0, anchor: 0 };
   const r = chaseStep(state, { x: 29.5, z: 0 }, patrol, 0.2);
   assert.equal(r.state.phase, 'look');
+});
+
+test('un cri de garde est soumis à une recharge et à un verrou anti-écho', () => {
+  assert.equal(canIssueCall(0, 0), true);
+  assert.equal(canIssueCall(0.1, 0), false);
+  assert.equal(canIssueCall(0, 0.1), false);
+  assert.equal(CALL.radius, 25);
+  assert.equal(CALL.cool, 6);
 });
 
 test('un projectile avance de 9 m/s et s arrête à sa cible', () => {
