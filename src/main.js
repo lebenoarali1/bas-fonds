@@ -2070,7 +2070,7 @@ let dlgCur = null;
 let lastDialogScene = null;
 /** Met à jour l'état du bouton de relecture du dernier dialogue. */
 function refreshReplayButton() {
-  const b = $('#dialogBtn');
+  const b = /** @type {HTMLButtonElement|null} */ ($('#dialogBtn'));
   if (b) b.disabled = !lastDialogScene || !lastDialogScene.length;
 }
 /** Drapeau de fin associé à la scène de mort qui suit une dévoration. */

@@ -71,8 +71,9 @@ test('la touche H bascule les contours des PNJ et ne touche aucune autre action'
   assert.equal(matchAction(m, { code: 'KeyH', key: 'h' }), 'highlight');
   const a = ACTIONS.find((x) => x.id === 'highlight');
   assert.ok(a); assert.equal(a.group, 'Aide au jeu'); assert.deepEqual(a.def, ['code:KeyH']);
-  const r = rebind(m, 'highlight', 'code:KeyJ');
-  assert.equal(matchAction(r.map, { code: 'KeyJ', key: 'j' }), 'highlight');
+  const r = rebind(m, 'highlight', 'code:KeyK');
+  assert.equal(matchAction(r.map, { code: 'KeyK', key: 'k' }), 'highlight');
   assert.equal(matchAction(r.map, { code: 'KeyH', key: 'h' }), null);
+  assert.equal(matchAction(r.map, { code: 'KeyJ', key: 'j' }), 'lastDialog');
   assert.deepEqual(r.displaced, []);
 });

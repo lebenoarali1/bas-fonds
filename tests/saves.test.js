@@ -32,6 +32,7 @@ test('le dernier dialogue de mission est nettoyé et persistant dans l\'instanta
   assert.deepEqual(clean.ld, [
     { who: 'murene', text: 'On avance.' },
     { who: 'garde', text: 'Halte !' },
+    { who: null, text: 'Ignoré' },
   ]);
   assert.deepEqual(S.cleanSnapshot(clean).ld, clean.ld, 'le nettoyage est idempotent');
   assert.deepEqual(S.cleanSnapshot(sample()).ld, [], 'les anciennes sauvegardes restent compatibles');
