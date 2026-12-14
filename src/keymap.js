@@ -19,6 +19,7 @@ export const ACTIONS = [
   { id: 'zoomIn', label: 'Zoomer', group: 'Caméra', def: ['key:+', 'key:='], byKey: true },
   { id: 'zones', label: 'Zones de détection, toutes', group: 'Aide au jeu', def: ['code:KeyV'] },
   { id: 'highlight', label: 'Contours des PNJ', group: 'Aide au jeu', def: ['code:KeyH'] },
+  { id: 'lastDialog', label: 'Relire le dernier dialogue', group: 'Aide au jeu', def: ['code:KeyJ'] },
   { id: 'nextHero', label: 'Héros suivant', group: 'Héros', def: ['code:Tab'] },
   { id: 'skill', label: 'Compétence du héros choisi', group: 'Héros', def: ['code:KeyE'] },
   { id: 'skip', label: 'Passer la carte-titre ou la scène', group: 'Temps', def: ['code:Enter'] },

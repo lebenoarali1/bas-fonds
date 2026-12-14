@@ -51,6 +51,14 @@ test('libellés', () => {
   assert.equal(describe(defaultMap(), 'pause'), '0 ou Pavé 0');
 });
 
+test('la touche J relit le dernier dialogue sans conflit avec H', () => {
+  const m = defaultMap();
+  assert.equal(matchAction(m, { code: 'KeyJ', key: 'j' }), 'lastDialog');
+  assert.equal(matchAction(m, { code: 'KeyH', key: 'h' }), 'highlight');
+  const r = rebind(m, 'lastDialog', 'code:KeyK');
+  assert.equal(matchAction(r.map, { code: 'KeyK', key: 'k' }), 'lastDialog');
+  assert.equal(matchAction(r.map, { code: 'KeyJ', key: 'j' }), null);
+});
 test('capture : le zoom se lie à la touche tapée, le reste à la position', () => {
   assert.equal(byKeyAction('zoomIn'), true);
   assert.equal(byKeyAction('climb'), false);

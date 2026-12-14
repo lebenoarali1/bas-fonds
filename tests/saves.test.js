@@ -25,6 +25,20 @@ test('altitude sauvegardée : les paliers historiques sont recalés, le transit 
   assert.equal(S.rebaseSavedAltitude(13, 2), 13, 'altitude en transition conservée');
 });
 
+test('le dernier dialogue de mission est nettoyé et persistant dans l\'instantané', async () => {
+  const S = await import('../src/saves.js');
+  const source = [{ who: 'murene', text: 'On avance.' }, { who: 'garde', text: 'Halte !' }, { who: 'inconnu', text: 'Ignoré' }, null];
+  const clean = S.cleanSnapshot(sample({ ld: source }));
+  assert.deepEqual(clean.ld, [
+    { who: 'murene', text: 'On avance.' },
+    { who: 'garde', text: 'Halte !' },
+  ]);
+  assert.deepEqual(S.cleanSnapshot(clean).ld, clean.ld, 'le nettoyage est idempotent');
+  assert.deepEqual(S.cleanSnapshot(sample()).ld, [], 'les anciennes sauvegardes restent compatibles');
+  const big = S.cleanSnapshot(sample({ ld: Array.from({ length: 20 }, (_, i) => ({ who: 'avis', text: 'Réplique ' + i })) }));
+  assert.equal(big.ld.length, 8, 'une scène mémorisée ne dépasse pas huit lignes');
+});
+
 test('un instantané valide traverse le nettoyage sans changer (à l\'arrondi près)', async () => {
   const S = await import('../src/saves.js'), a = S.cleanSnapshot(sample());
   assert.ok(a); assert.equal(a.heroes[0].x, 10.123, 'arrondi à trois décimales');

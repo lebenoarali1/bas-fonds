@@ -125,13 +125,15 @@ export function cleanSnapshot(raw) {
     return { g: typeof o.g === 'string' ? o.g.slice(0, 12) : '', f: r3(num(o.f, 1, 0, 3)), l: r3(num(o.l, 0, 0, 120)) };
   }).filter((e) => e.l > 0);
   const dl = (Array.isArray(raw.dl) ? raw.dl : []).slice(0, LIMITS.lines).map(cleanLine).filter(Boolean);
+  // Dialogue de mission le plus récent, à distinguer des messages de zone et des cartes-titres.
+  const ld = (Array.isArray(raw.ld) ? raw.ld : []).slice(0, 8).map(cleanLine).filter(Boolean);
   const cam = raw.cam && typeof raw.cam === 'object' ? raw.cam : {};
   const thumb = typeof raw.thumb === 'string' && raw.thumb.startsWith('data:image/jpeg;base64,') && raw.thumb.length <= THUMB_MAX ? raw.thumb : '';
   return {
     v: SAVE_VERSION, t: num(raw.t, 0, 0, 1e14), thumb, level,
     diff: ['facile', 'normal', 'difficile'].includes(raw.diff) ? raw.diff : 'normal', speed: Math.round(num(raw.speed, 1, 0, 3)),
     time: r3(num(raw.time, 0, 0, 1e7)), alerts: Math.round(num(raw.alerts, 0, 0, 1e6)), maxLvl: Math.round(num(raw.maxLvl, 0, 0, 4)), sel: Math.round(num(raw.sel, 0, 0, 3)), cap: Math.round(num(raw.cap, 0, 0, 1e6)),
-    heroes, enemies, npcs, rf, hn, vf, dl,
+    heroes, enemies, npcs, rf, hn, vf, dl, ld,
     trig: (Array.isArray(raw.trig) ? raw.trig : []).slice(0, LIMITS.triggers).map((b) => !!b), ev: (Array.isArray(raw.ev) ? raw.ev : []).filter((n) => typeof n === 'string').slice(0, 80).map(evName).filter(Boolean), alarm: r3(num(raw.alarm, 0, 0, 60)), pr: (Array.isArray(raw.pr) ? raw.pr : []).slice(0, LIMITS.props).map((b) => (b ? 1 : 0)),
     cam: { tx: r3(num(cam.tx, 0, -COORD, COORD)), tz: r3(num(cam.tz, 0, -COORD, COORD)), yawT: r3(num(cam.yawT, 0, -100, 100)), pitch: r3(num(cam.pitch, 0.95, 0.2, 1.5)), dist: r3(num(cam.dist, 42, 10, 400)) },
   };
