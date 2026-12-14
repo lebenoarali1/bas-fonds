@@ -17,6 +17,14 @@ const sample = (over = {}) => ({
   cam: { tx: 8, tz: -3, yawT: 0.78, pitch: 0.95, dist: 42 }, ...over,
 });
 
+test('altitude sauvegardée : les paliers historiques sont recalés, le transit est conservé', async () => {
+  const S = await import('../src/saves.js'), R = await import('../src/rules.js');
+  assert.equal(S.LEGACY_LV_H, 8);
+  assert.equal(S.rebaseSavedAltitude(16, 2), 2 * R.LV_H, 'ancien niveau 2 à 16 m devient 12 m');
+  assert.equal(S.rebaseSavedAltitude(32, 4), 4 * R.LV_H, 'ancien niveau 4 à 32 m devient 24 m');
+  assert.equal(S.rebaseSavedAltitude(13, 2), 13, 'altitude en transition conservée');
+});
+
 test('un instantané valide traverse le nettoyage sans changer (à l\'arrondi près)', async () => {
   const S = await import('../src/saves.js'), a = S.cleanSnapshot(sample());
   assert.ok(a); assert.equal(a.heroes[0].x, 10.123, 'arrondi à trois décimales');

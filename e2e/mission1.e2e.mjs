@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, settle, until } from './helpers.mjs';
 import { BAGNE_ROUTE } from '../src/mission1.js';
+import { LV_H } from '../src/rules.js';
 
 test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout: 3000000 }, async (t) => {
   const { browser, page, errors } = await launch({ width: 1366, height: 768 });
@@ -12,7 +13,7 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
   const step = (name, fn) => t.test(name, fn);
   const K = { murene: 0, crabe: 1, calamar: 2, seiche: 3 };
   /** Pose un héros à (x, z) au niveau lvl, sans ordre ni action. */
-  const put = (k, x, z, lvl = 0) => ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.useP = null; h.act = null; h.lvl = ${lvl}; h.alt = ${lvl * 8}; h.lvT = 8; h.pos.set(${x}, ${z}); })()`);
+  const put = (k, x, z, lvl = 0) => ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.useP = null; h.act = null; h.lvl = ${lvl}; h.alt = ${lvl * LV_H}; h.lvT = 8; h.pos.set(${x}, ${z}); })()`);
   const pos = (k) => ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
   const pi = (id) => ev(`__sea.props.findIndex((p) => p.d.id === '${id}')`);
   /** Passe toutes les scènes figées en cours et à venir (touche Entrée), une touche par scène. */

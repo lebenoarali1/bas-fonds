@@ -14,6 +14,20 @@
 import { store } from './store.js';
 import { genParams, normalizeLevel, evName, BUILTIN_LEVELS } from './level.js';
 import { cleanLine } from './dialog.js';
+import { LV_H } from './rules.js';
+
+/** Hauteur d'étage historique des sauvegardes créées avant le passage à 6 m. */
+export const LEGACY_LV_H = 8;
+/**
+ * Recale l'altitude sauvegardée si le héros était posé sur un palier historique.
+ * Une altitude différente du palier historique est conservée pour ne pas interrompre un transit.
+ * @param {number} alt altitude sauvegardée
+ * @param {number} level niveau entier sauvegardé
+ * @returns {number} altitude recalée ou altitude en transit conservée
+ */
+export function rebaseSavedAltitude(alt, level) {
+  return Math.abs(alt - level * LEGACY_LV_H) <= 0.05 ? level * LV_H : alt;
+}
 
 /** Version du format d'instantané : une version inconnue est ignorée. */
 export const SAVE_VERSION = 1;

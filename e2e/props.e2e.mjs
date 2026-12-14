@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, settle, until } from './helpers.mjs';
+import { LV_H } from '../src/rules.js';
 
 test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à quatre, filet', { timeout: 600000 }, async (t) => {
   const { browser, page, errors } = await launch();
@@ -18,7 +19,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
     await ev('__sea.trigState.fill(false)');
   };
   /** Pose un héros à (x, z) au niveau lvl, sans ordre ni action. */
-  const put = (k, x, z, lvl = 0) => ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.useP = null; h.act = null; h.lvl = ${lvl}; h.alt = ${lvl * 8}; h.lvT = 8; h.pos.set(${x}, ${z}); })()`);
+  const put = (k, x, z, lvl = 0) => ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.useP = null; h.act = null; h.lvl = ${lvl}; h.alt = ${lvl * LV_H}; h.lvT = 8; h.pos.set(${x}, ${z}); })()`);
   /** Ordre direct (sans contournement) : teste le blocage lui-même, pas le choix du chemin. */
   const go = (k, x, z) => ev(`(() => { const h = __sea.HEROES[${k}]; h.queue = []; h.target = new h.pos.constructor(${x}, ${z}); })()`);
   const pos = (k) => ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
@@ -88,7 +89,7 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
     await step('un ordre de déplacement pendant l\'action la supprime sans effet', async () => {
       const lv = await pi('lev1');
       await put(K.seiche, s.x + 7, s.z + 6, 2);
-      assert.equal(await ev(`__sea.useProp(${K.seiche}, __sea.props[${lv}])`), true, 'Seiche à 16 m est acceptée');
+      assert.equal(await ev(`__sea.useProp(${K.seiche}, __sea.props[${lv}])`), true, 'Seiche à 12 m est acceptée');
       await settle(page, 0.8);
       assert.ok(await ev(`!!__sea.HEROES[${K.seiche}].act`), 'action en cours');
       await ev(`__sea.orderMove(${K.seiche}, ${s.x + 7}, ${s.z + 12}, false)`);
@@ -118,11 +119,11 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       assert.ok((await pos(K.crabe)).x > s.x + 15, 'Crabe passe maintenant');
     });
 
-    await step('Murène au niveau 4 survole la herse de 28 m mais pas celle à plafond', async () => {
+    await step('Murène au niveau 4 ne survole pas une herse de 28 m', async () => {
       await put(K.murene, s.x + 17, s.z, 4);
       await go(K.murene, s.x + 33, s.z); await settle(page, 5);
       const p = await pos(K.murene);
-      assert.ok(p.x > s.x + 20.5 && p.x < s.x + 26, 'passée au-dessus de la herse 28 m, arrêtée par la herse à plafond : x = ' + (p.x - s.x));
+      assert.ok(p.x < s.x + 20.5 && p.x > s.x + 18, 'bloquée avant la herse de 28 m : x = ' + (p.x - s.x));
     });
 
     await step('alerte : la herse la plus proche se ferme en 3 s, pas tant qu\'un héros est à moins de 2 m', async () => {

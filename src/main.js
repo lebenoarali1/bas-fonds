@@ -36,7 +36,7 @@ import { PROP_RULES, PROP_NAMES, canUse, propStart, propDuration, actionLabel, u
 import { makePropMesh, paintProp } from './propmesh.js';
 import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed } from './skills.js';
 import { ALERT_COST, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
-import { SAVE_VERSION, QUICK, listSaves, getSave, putSave, deleteSave, latestSave } from './saves.js';
+import { SAVE_VERSION, QUICK, listSaves, getSave, putSave, deleteSave, latestSave, rebaseSavedAltitude } from './saves.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
 import { createEditor } from './editor.js';
 import { TAU, lerp, smooth, clamp, mulberry32, hash2 } from './math.js';
@@ -2870,7 +2870,7 @@ function loadGame(id) {
   let skipped = 0;
   HEROES.forEach((h, i) => {
     const o = s.heroes[i]; if (!o || !h.active) return;
-    h.pos.set(o.x, o.z); h.yaw = o.yaw; h.alt = o.alt; h.lvl = o.lvl; h.lvT = o.lvT; h.autoDown = o.ad; h.run = o.run; h.seenT = o.seen;
+    h.pos.set(o.x, o.z); h.yaw = o.yaw; h.lvl = o.lvl; h.alt = rebaseSavedAltitude(o.alt, o.lvl); h.lvT = o.lvT; h.autoDown = o.ad; h.run = o.run; h.seenT = o.seen;
     h.target = o.tg ? new THREE.Vector2(o.tg[0], o.tg[1]) : null; h.queue = o.q.map((p) => [p[0], p[1]]); h.dead = o.d; h.state = o.w === 'wounded' ? 'wounded' : 'free'; h.rescueT = o.rt || 0;
     if (o.d || h.state === 'wounded') { h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.lvT = 0; h.autoDown = true; }
     h.locked = !!o.lk && !!heroLock(LV, i); h.net = !!o.nt; if (h.locked) { h.lvl = h.lockLv; h.alt = h.lockLv * LV_H; }

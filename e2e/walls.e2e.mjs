@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, settle, until } from './helpers.mjs';
+import { LV_H } from '../src/rules.js';
 
 test('éditeur : outil Mur, poignées, annuler et rétablir, Affichage', { timeout: 600000 }, async (t) => {
   const { browser, page, errors } = await launch({ width: 1366, height: 768 });
@@ -16,13 +17,13 @@ test('éditeur : outil Mur, poignées, annuler et rétablir, Affichage', { timeo
     await page.click('.scr.on button[data-tab="maps"]'); await wait(1200);
     await page.click('.scr.on button:has-text("Nouvelle carte vierge")'); await wait(2500);
     const { x: sx, z: sz } = await ev(`${ED}.L.start`);
-    await step('deux clics posent un mur de 8 m d\'épaisseur et 12 m de haut', async () => {
+    await step('deux clics posent un mur de 8 m d\'épaisseur et 9 m de haut', async () => {
       await tool('Falaise');
       await clickAt(sx + 12, sz - 14); assert.equal(await ev(`${ED}.L.objects.length`), 0, 'un seul clic ne pose rien');
       await clickAt(sx + 12, sz + 14);
       assert.equal(await ev(`${ED}.L.objects.length`), 1);
       const w = await ev(`${ED}.L.objects[0]`);
-      assert.equal(w.t, 'wall'); assert.equal(w.w, 8); assert.equal(w.h, 12);
+      assert.equal(w.t, 'wall'); assert.equal(w.w, 8); assert.equal(w.h, 9);
       assert.ok(Math.abs(Math.hypot(w.bx - w.ax, w.bz - w.az) - 28) < 3, 'longueur d\'environ 28 m : ' + JSON.stringify(w));
       assert.equal(await ev(`${ED}.sel.kind`), 'object');
       assert.match(await ev("document.querySelector('#ed-hist').innerText"), /Falaise|Mur/);
@@ -97,17 +98,17 @@ test('en jeu : altitude, descente suspendue, contournement et vue coupée', { ti
 
     await step('niveau 2 : un héros passe au dessus d\'un mur de 12 m', async () => {
       const k = await hero('seiche');
-      await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${X - 9}, ${S.z + 30}); h.lvl = 2; h.alt = 16; h.lvT = 30; h.autoDown = false; h.target = new h.pos.constructor(${X + 12}, ${S.z + 30}); h.queue = []; })()`);
+      await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${X - 9}, ${S.z + 30}); h.lvl = 2; h.alt = ${2 * LV_H}; h.lvT = 30; h.autoDown = false; h.target = new h.pos.constructor(${X + 12}, ${S.z + 30}); h.queue = []; })()`);
       await until(page, `__sea.HEROES[${k}].pos.x > ${X + 8}`, 60);
       assert.equal(await ev(`__sea.HEROES[${k}].lvl`), 2);
     });
 
     await step('descente automatique suspendue au dessus du mur, reprise dès qu\'il en sort', async () => {
       const k = await hero('seiche');
-      await ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.pos.set(${X}, ${S.z + 30}); h.lvl = 2; h.alt = 16; h.lvT = 0.05; h.autoDown = false; })()`);
+      await ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.pos.set(${X}, ${S.z + 30}); h.lvl = 2; h.alt = ${2 * LV_H}; h.lvT = 0.05; h.autoDown = false; })()`);
       await settle(page, 3);
       assert.equal(await ev(`__sea.HEROES[${k}].lvl`), 2, 'toujours au niveau 2 au dessus du mur');
-      assert.ok(await ev(`__sea.HEROES[${k}].alt`) > 15, 'altitude gardée');
+      assert.ok(await ev(`__sea.HEROES[${k}].alt`) > 2 * LV_H - 0.1, 'altitude gardée');
       await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${X + 20}, ${S.z + 30}); })()`);
       await until(page, `__sea.HEROES[${k}].lvl < 2`, 60);
     });

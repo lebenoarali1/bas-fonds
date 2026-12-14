@@ -47,10 +47,18 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 
 | Lot | État | Remarque |
 |---|---|---|
-| A - Altitudes de 6 m | À faire | Socle géométrique et tests |
-| B - Géométrie et verticalité | À faire | Recalage des cartes et comportements |
+| A - Altitudes de 6 m | En cours | LV_H à 6 m, sphères recalées, portée au sol conservée et durée de descente maintenue |
+| B - Géométrie et verticalité | En cours | Murs du Bagne, piliers, toit et levier recalés ; compatibilité de sauvegarde en cours |
 | C - Combat des gardes | À faire | Tir, poursuite, appel, dévoration et casernes |
 | D - Pouvoirs et récit | À faire | Événements de compétence, épreuves, dialogue |
 | E - Confort et graphismes | À faire | Interactions, visuel, éditeur et parchemins |
 | F - Finalisation | À faire | Tests, documentation et rapport |
 
+
+## Décisions et changements déjà intégrés
+
+- D13 : le palier est désormais de 6 m. La portée au sol des sphères 3D aux niveaux 2 à 4 est conservée à l'aide de rayons calculés depuis les portées historiques.
+- VER11 : la durée automatique de descente reste fixée à 2,7 s par niveau ; la vitesse verticale est calculée depuis LV_H.
+- Géométrie du Bagne : murs de 9, 12 et 28 m, piliers fins de 9 m, pilier du phare de 12 m, dessous du toit de la prison à 9 m. Les murs de 28 m bloquent désormais le niveau 4.
+- Les sauvegardes historiques sur un palier exact de 8 m sont recalées au niveau correspondant en 6 m. Une altitude non alignée sur l'ancien palier est conservée afin de ne pas interrompre une montée ou descente en cours. Le format de sauvegarde et le format des niveaux restent en version 1.
+- E2E en cours de recalage pour les nouvelles hauteurs. Le résultat réel des workflows sera inscrit après exécution.

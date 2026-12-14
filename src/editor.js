@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { el } from './dom.js';
 import { clamp } from './math.js';
 import { STEPS } from './steps.js';
-import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, WALL_HZ_MIN, ROOF, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
+import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, WALL_HZ_MIN, ROOF, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, blocksAt, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
 import { SPEAKER_IDS, SPEAKERS, DIALOG, lineChars, textRoom } from './dialog.js';
 import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, propStart } from './props.js';
 import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
@@ -96,7 +96,7 @@ export function createEditor(api) {
   const root = el('div'); root.id = 'ed'; app.appendChild(root);
   const ed = {
     on: false, paused: false, L: null, slotId: null, tool: 'select', sel: null, hist: [], hi: -1, savedStr: '', snap: true, grid: 2, drag: null, hover: null, issues: null, armed: {},
-    o: { relief: { mode: 'up', r: 8, h: 1.2, imp: 0 }, object: { kind: 'pillar', coral: 'varied' }, zone: { kind: 'kelp', r: 16, k: 1 }, enemy: { kind: 'baudroie', lv: 0 }, wall: { w: 8, h: 12 }, spawn: {}, prop: { kind: 'levier' }, hstart: { hero: 'seiche', locked: false, lv: 0 }, mark: { which: 'start' }, trigger: { type: 'msg', r: 10, text: 'Message à afficher', ev: '' } },
+    o: { relief: { mode: 'up', r: 8, h: 1.2, imp: 0 }, object: { kind: 'pillar', coral: 'varied' }, zone: { kind: 'kelp', r: 16, k: 1 }, enemy: { kind: 'baudroie', lv: 0 }, wall: { w: 8, h: 9 }, spawn: {}, prop: { kind: 'levier' }, hstart: { hero: 'seiche', locked: false, lv: 0 }, mark: { which: 'start' }, trigger: { type: 'msg', r: 10, text: 'Message à afficher', ev: '' } },
     layers: { zones: false, relief: false, triggers: true, paths: true, grid: true },
     view: { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true, wall: true, prop: true },
   };
@@ -1035,7 +1035,8 @@ export function createEditor(api) {
       box.append(el('p', 'tip', o.kind === 'vent' ? 'Source chaude : produit des bulles et un halo orange.' : o.kind === 'hazard' ? 'Corail rouge entouré d\'une zone interdite aux héros, à contourner. Réglez son rayon (2 à ' + HAZARD_MAX + ' m) dans la sélection. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.' : 'Obstacle au sol : les héros le contournent. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
     } else if (t === 'wall') {
       box.append(range('Épaisseur', o.w, WALL.wMin, WALL.wMax, 0.5, (v) => v + ' m', (v) => { o.w = v; re(); }), range('Hauteur', o.h, WALL.hMin, WALL.hMax, 0.5, (v) => v + ' m', (v) => { o.h = v; re(); }));
-      box.append(el('p', 'tip', 'Un mur bloque les héros et la vue des gardes plus bas que sa hauteur : 12 m bloque les niveaux 0 et 1, 28 m les niveaux 0 à 3, 32 m jamais le niveau 4. Gardez au moins 3 m pour une porte. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
+      const blocked = [0, 1, 2, 3, 4].filter((lv) => blocksAt({ top: o.h }, lv));
+      box.append(el('p', 'tip', 'À ' + o.h + ' m, ce mur bloque les niveaux ' + (blocked.length ? blocked.join(', ') : 'aucun') + '. Gardez au moins 3 m pour une porte. ' + ed.L.objects.length + ' objets sur ' + LIMITS.objects + '.'));
     } else if (t === 'zone') {
       box.append(seg(ZONE_KINDS.map((k) => [k, ZONE_NAMES[k]]), o.kind, (v) => { o.kind = v; re(); }));
       box.append(range('Rayon', o.r, 6, 40, 1, (v) => v + ' m', (v) => { o.r = v; re(); }), range('Densité', o.k, 0.1, 1, 0.1, (v) => Math.round(v * 100) + ' %', (v) => { o.k = v; }));
