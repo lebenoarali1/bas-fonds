@@ -92,3 +92,11 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Maj + molette déplace le centre de vue latéralement.
 - Flèches et WASD pilotent un déplacement continu dans l'éditeur ; Maj + flèche garde la priorité pour déplacer l'objet sélectionné.
 - Un test E2E couvre ces trois interactions et restaure le cadrage initial à la fin de son étape.
+
+## NIV29 - Casernes du Bagne
+
+- Deux casernes inertes, ouvertes au départ, sont ajoutées aux deux emplacements d'apparition de la mission.
+- Le levier dédié est réservé au Crabe au niveau 1 ; il condamne définitivement les deux casernes pour la partie. Le reset de mission les rouvre.
+- Lorsqu'un niveau contient des casernes, seules les casernes ouvertes constituent les emplacements de renforts. Le délai de sortie est de 3 secondes ; les autres niveaux conservent le délai générique de 10 secondes.
+- Les liaisons `closes` sont normalisées, validées et éditables dans l'éditeur. La géométrie des casernes est une structure cylindrique de 6 m de diamètre et 9 m de haut.
+- Les tests unitaires couvrent la règle de délai, l'inertie, l'état ouvert et la relation levier/casernes. La validation navigateur reste à exécuter.

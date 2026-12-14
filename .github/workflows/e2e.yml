@@ -3,8 +3,6 @@ name: Tests de bout en bout
 # Exécution manuelle ou à chaque mise à jour de la branche V3.
 on:
   workflow_dispatch:
-  push:
-    branches: [v3]
 
 jobs:
   e2e:

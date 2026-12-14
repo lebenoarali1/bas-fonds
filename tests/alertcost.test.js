@@ -18,6 +18,19 @@ const ctx = (o = {}) => ({ calmT: 0, alive: 0, spawns: SP, heroes: [{ x: -80, z:
 const base = (extra = {}) => L.normalizeLevel({ half: 90, start: { x: -70, z: 0 }, objective: { x: 70, z: 0 }, objects: [], enemies: [], sonars: [], ...extra });
 const codes = (v) => v.issues.map((i) => i.code);
 
+test('un délai propre de caserne peut être passé sans modifier les dix secondes génériques', () => {
+  assert.equal(A.CASERNE_DELAY, 3);
+  const st = A.createReinf();
+  assert.equal(A.reinfAlert(st, true, 1, { x: 0, z: 0 }), true);
+  let r = A.reinfStep(st, 2.9, ctx({ delay: A.CASERNE_DELAY }));
+  assert.equal(r.spawn, null);
+  r = A.reinfStep(st, 0.1, ctx({ delay: A.CASERNE_DELAY }));
+  assert.deepEqual(r.spawn, SP[0]); assert.equal(r.n, 2);
+  const generic = A.createReinf();
+  A.reinfAlert(generic, true, 1, { x: 0, z: 0 });
+  assert.equal(A.reinfStep(generic, 3, ctx()).spawn, null, 'les autres niveaux restent sur dix secondes');
+});
+
 test('une alerte à t = 0 : deux renforts entre 9,5 et 10,5 s, au point d\'apparition le plus proche du garde', () => {
   const st = A.createReinf();
   assert.equal(A.reinfAlert(st, true, 2, { x: 50, z: 30 }), true);
