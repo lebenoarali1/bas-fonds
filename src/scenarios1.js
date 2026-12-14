@@ -2,7 +2,7 @@
  * @file Scénarios automatiques de la mission 1 pour le panneau Debug (DBG08) : chacun répond PASS ou FAIL et écrit le résultat attendu à l'écran.
  *
  * Rôle : vérifier en un clic, avec les mêmes règles que le moteur, que la carte « Bagne de la Vase » et les règles de la v2 font ce que la spécification demande :
- * jauge et états, capture et secours jusqu'à la défaite, murs de 12 m et 28 m, herses, pouvoirs réservés, renforts puis acte3, départs et libération,
+ * jauge et états, capture et secours jusqu'à la défaite, murs de 9 m, 12 m et 28 m, herses, pouvoirs réservés, renforts puis acte3, départs et libération,
  * traversée de la cour, parcours du départ à la sortie, aller-retour de fichier, cartes-titres et caméra guidée.
  * Utilisé par : debug.js (ajoute ces scénarios à la liste du panneau), tests/scenarios1.test.js (les lance sous Node sans navigateur).
  * Comment : module pur. `mission1Scenarios(HEROES)` renvoie des triplets [nom, fonction, résultat attendu] ; la fonction renvoie `{ status, detail }`.
@@ -106,17 +106,17 @@ export function mission1Scenarios(HEROES) {
       return PASS('capture à 3 m, secours en 3 s, défaite après ' + fr(CAPTURE.defeatT) + ' s sans héros libre, jamais pendant l\'alarme de l\'acte III');
     }, 'Le garde en alerte capture à 3 m au plus ; le secoureur immobile à 1,5 m relève en 3 s ; défaite seulement quand tous les héros libres sont blessés pendant plus de 1,8 s, jamais pendant l\'alarme scriptée.'],
 
-    ['Mission 1 : murs de 12 m et 28 m et altitude', () => {
+    ['Mission 1 : murs de 9 m, 12 m et 28 m et altitude', () => {
       const hs = walls.map((/** @type {any} */ o) => o.h).join(',');
-      if (hs !== '12,16,28,28,28,28') return FAIL('hauteurs des murs ' + hs);
+      if (hs !== '9,12,28,28,28,28') return FAIL('hauteurs des murs ' + hs);
       const row = (/** @type {number} */ h) => [0, 1, 2, 3, 4].map((lv) => blocksAt({ top: h }, lv) ? 'x' : '.').join('');
-      if (row(12) !== 'xx...' || row(16) !== 'xx...' || row(28) !== 'xxxx.') return FAIL('blocage par niveau : 12 m ' + row(12) + ', 16 m ' + row(16) + ', 28 m ' + row(28));
+      if (row(9) !== 'xx...' || row(12) !== 'xx...' || row(28) !== 'xxxxx') return FAIL('blocage par niveau : 9 m ' + row(9) + ', 12 m ' + row(12) + ', 28 m ' + row(28));
       const pass28 = HEROES.filter((h) => !blocksAt({ top: 28 }, h.lvMax)).map((h) => h.id), pass12 = HEROES.filter((h) => !blocksAt({ top: 12 }, h.lvMax)).map((h) => h.id).sort().join(',');
-      if (pass28.join() !== 'murene') return FAIL('au dessus des murs de 28 m : ' + pass28.join(','));
+      if (pass28.length) return FAIL('au dessus des murs de 28 m : ' + pass28.join(','));
       if (pass12 !== 'calamar,murene,seiche') return FAIL('au dessus des murs de 12 m : ' + pass12);
       if (altNeeded(2) !== 2 * LV_H - 0.5) return FAIL('altitude du niveau 2');
-      return PASS('murs de 12 et 16 m : niveaux 0 et 1 bloqués ; murs de 28 m : niveaux 0 à 3 bloqués ; seule la Murène (niveau 4) les passe par dessus ; Crabe reste au sol');
-    }, 'Un mur de 12 ou 16 m arrête les niveaux 0 et 1, un mur de 28 m les niveaux 0 à 3 : seule la Murène (niveau 4) passe par dessus un mur de 28 m, Seiche, Calamar et Murène passent par dessus les murs de 12 m.'],
+      return PASS('murs de 9 et 12 m : niveaux 0 et 1 bloqués ; murs de 28 m : niveaux 0 à 4 bloqués ; aucun héros ne les survole');
+    }, 'Les murs de 9 et 12 m arrêtent les niveaux 0 et 1 ; les murs de 28 m arrêtent tous les niveaux, y compris le niveau 4 à 24 m. Seiche, Calamar et Murène passent par dessus les murs de 12 m.'],
 
     ['Mission 1 : herse du bloc B, grande herse et fermeture à l\'alerte', () => {
       const hb = prop('herseB'), gh = prop('grandeHerse'), lv = prop('levierB');
@@ -181,15 +181,15 @@ export function mission1Scenarios(HEROES) {
       const ground = reachability(L); if (!ground.ok) return FAIL('la sortie n\'est pas atteignable à pied');
       const low = HEROES.filter((h) => h.id !== 'murene' && blocksAt({ top: 28 }, h.lvMax)).map((h) => h.id).sort().join();
       if (low !== 'calamar,crabe,seiche') return FAIL('héros de la voie basse : ' + low);
-      const hi = by('murene'); if (blocksAt({ top: 28 }, hi.lvMax)) return FAIL('la Murène ne passe pas au dessus du mur de 28 m');
-      if (herseTop(prop('grandeHerse'), 1) < 32) return FAIL('la grande herse laisse passer le niveau 4 quand elle est fermée');
+      const hi = by('murene'); if (!blocksAt({ top: 28 }, hi.lvMax)) return FAIL('la Murène peut survoler le mur de 28 m');
+      if (herseTop(prop('grandeHerse'), 1) < 4 * LV_H + 0.5) return FAIL('la grande herse laisse passer le niveau 4 quand elle est fermée');
       const win = [['crabe', WINDOWS.crabe], ['seiche', WINDOWS.seiche]].map(([k, t]) => by(/** @type {string} */ (k)).speed * /** @type {number} */ (t));
       if (Math.abs(win[0] - win[1]) > 3) return FAIL('fenêtres incohérentes : ' + fr(win[0]) + ' m et ' + fr(win[1]) + ' m');
       const t = prop('treuil'); if (!t || t.who.join() !== 'murene' || t.lv !== 4) return FAIL('le treuil n\'est pas réservé à la Murène au niveau 4');
       const wins = L.events.filter((/** @type {any} */ b) => b.do === 'vision').map((/** @type {any} */ b) => b.ev + ':' + b.grp + ':' + b.f + ':' + b.t).join(' ');
       if (!/treuil:cour:0.5:20/.test(wins) || !/lampe::0.75:20/.test(wins)) return FAIL('effets de vision : ' + wins);
-      return PASS('voie basse : ' + low + ' par les portes ; voie haute : Murène au niveau 4 par dessus le mur, puis treuil ; fenêtres ' + WINDOWS.crabe + ' s (Crabe, ' + fr(win[0]) + ' m) et ' + WINDOWS.seiche + ' s (Seiche, ' + fr(win[1]) + ' m)');
-    }, 'Crabe, Seiche et Calamar traversent la cour par les portes (le mur de 28 m les arrête) ; Murène passe au niveau 4 et peut éteindre les lanternes au treuil ; les fenêtres de 14 s (Crabe) et 11 s (Seiche) couvrent la même distance, à trois mètres près.'],
+      return PASS('voie commune par les portes : ' + low + ' ; Murène doit aussi éviter le mur de 28 m avant le treuil ; fenêtres ' + WINDOWS.crabe + ' s (Crabe, ' + fr(win[0]) + ' m) et ' + WINDOWS.seiche + ' s (Seiche, ' + fr(win[1]) + ' m)');
+    }, 'Les quatre héros doivent traverser la cour par les portes, les murs de 28 m bloquent le niveau 4 ; la Murène conserve son accès au treuil par le chemin praticable ; les fenêtres de 14 s (Crabe) et 11 s (Seiche) couvrent la même distance, à trois mètres près.'],
 
     ['Mission 1 : du départ à la sortie sans garde', () => {
       const m = routeClearance(L, BAGNE_ROUTE); if (m < 0.9) return FAIL('le tracé frôle un obstacle : marge ' + fr(m, 2) + ' m');

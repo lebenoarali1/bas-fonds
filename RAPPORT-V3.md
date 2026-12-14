@@ -62,3 +62,7 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Géométrie du Bagne : murs de 9, 12 et 28 m, piliers fins de 9 m, pilier du phare de 12 m, dessous du toit de la prison à 9 m. Les murs de 28 m bloquent désormais le niveau 4.
 - Les sauvegardes historiques sur un palier exact de 8 m sont recalées au niveau correspondant en 6 m. Une altitude non alignée sur l'ancien palier est conservée afin de ne pas interrompre une montée ou descente en cours. Le format de sauvegarde et le format des niveaux restent en version 1.
 - E2E en cours de recalage pour les nouvelles hauteurs. Le résultat réel des workflows sera inscrit après exécution.
+
+## Résultats de validation intermédiaires
+
+- La première CI du recalage a détecté trois erreurs dans les tests : un mauvais alias d'import, un cas générique de mouvement déplacé à tort et un scénario Debug qui supposait que la Murène survole les murs de 28 m. Les corrections ont été ajoutées ; le prochain passage CI fait foi.

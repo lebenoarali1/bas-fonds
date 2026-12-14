@@ -143,7 +143,7 @@ test('redescente automatique : vitesse constante, plus lente que la descente man
   near(LV_H / DESCENT_SPEED, DESCENT_LEVEL_T);
   // la montée n'est jamais ralentie par le drapeau
   assert.equal(stepAlt(0, LV_H, 0.5, true), stepAlt(0, LV_H, 0.5, false));
-  assert.equal(stepAlt(4 * LV_H - 0.005, LV_H, 0.1, false), LV_H, 'se pose exactement sur la cible');
+  assert.equal(stepAlt(7.995, 8, 0.1, false), 8, 'se pose exactement sur la cible');
 });
 
 test('baleine : au dessus des falaises, sphère de son rayon, aucun contact avec le sol', () => {

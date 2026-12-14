@@ -14,6 +14,7 @@ import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PI
 import { obstaclesOf, obsDist, HERO_R } from '../src/level.js';
 import { DIALOG, SPEAKER_IDS } from '../src/dialog.js';
 import { propStart } from '../src/props.js';
+import { blocksAt } from '../src/level.js';
 
 const L = bagne();
 
@@ -43,7 +44,7 @@ test('murs : hauteurs 9, 12 et 28 m, épaisseur 8 m, portes de 14 m entre extré
 
 test('topologie verticale du Bagne : seuls les murs de 28 m bloquent le niveau 4', () => {
   const w = L.objects.filter((o) => o.t === 'wall');
-  const blocked = (top) => [0, 1, 2, 3, 4].filter((n) => L.blocksAt({ top }, n));
+  const blocked = (top) => [0, 1, 2, 3, 4].filter((n) => blocksAt({ top }, n));
   assert.deepEqual(w.map((o) => blocked(o.h)), [[0, 1], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4]]);
   assert.ok(4 * 6 < WALL_BIG_H - 0.5, 'Murène au niveau 4 reste sous les murs de 28 m');
 });
