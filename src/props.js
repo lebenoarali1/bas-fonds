@@ -19,6 +19,8 @@ export const PROP_T = { cle: 2, levier: 2, cage: 3, registre: 4, ratelier: 3, fi
 export const PROP_INERT = ['lanterne', 'filet', 'caserne'];
 /** Types qui démarrent à l'état « open » (allumés) quand `st` est absent ; tous les autres démarrent « closed ». */
 export const PROP_LIT = ['lanterne', 'caserne'];
+/** Géométrie des casernes du Bagne : rayon 3 m par défaut, réglable de 2 à 6 m, hauteur fixe de 9 m. */
+export const CASERNE = Object.freeze({ radius: 3, minRadius: 2, maxRadius: 6, height: 9 });
 /** Noms affichés des héros. */
 export const HERO_NAMES = { murene: 'Murène', crabe: 'Crabe', calamar: 'Calamar', seiche: 'Seiche' };
 /** Niveau d'altitude maximal de chaque héros (plafonds de la v2 : Crabe 1, Seiche 2, Calamar 3, Murène 4). */

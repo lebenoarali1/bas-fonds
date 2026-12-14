@@ -16,7 +16,7 @@ import { fixedLevelOf, isSky } from './species.js';
 import { TAU, clamp, smooth, mulberry32 } from './math.js';
 import { LV_H } from './rules.js';
 import { cleanLine } from './dialog.js';
-import { PROP_KINDS, PROP_LIT, PROP_T, PROP_LIMITS, HERO_LV_MAX, propStart } from './props.js';
+import { PROP_KINDS, PROP_LIT, PROP_T, PROP_LIMITS, CASERNE, HERO_LV_MAX, propStart } from './props.js';
 import { bagneData } from './mission1.js';
 import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
 
@@ -305,6 +305,7 @@ function cleanProp(p, half) {
   const id = idName(p.id); if (!id) return null;
   const lim = (/** @type {any} */ v) => r2(clamp(num(v), -half, half));
   /** @type {any} */ const o = { id, k: p.k, x: lim(p.x), z: lim(p.z) };
+  if (p.k === 'caserne') o.r = r2(clamp(num(p.r, CASERNE.radius), CASERNE.minRadius, CASERNE.maxRadius));
   if (p.k === 'herse') {
     o.x2 = lim(p.x2 === undefined ? num(p.x) + 10 : p.x2); o.z2 = lim(p.z2 === undefined ? p.z : p.z2);
     if (Math.hypot(o.x2 - o.x, o.z2 - o.z) < 0.5) return null;

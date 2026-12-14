@@ -32,7 +32,7 @@ import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
 import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, ROOF, obstaclesOf, roofsOf, levelCeiling, roofFloor, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, wallCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
-import { PROP_RULES, PROP_NAMES, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
+import { PROP_RULES, PROP_NAMES, CASERNE, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
 import { makePropMesh, paintProp } from './propmesh.js';
 import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed, CAMO_HELD, camoHoldStep } from './skills.js';
 import { ALERT_COST, CASERNE_DELAY, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
@@ -2318,7 +2318,11 @@ function buildProps(L) {
   PROPS.length = 0;
   (L.props || []).forEach((d) => {
     const g = makePropMesh(d), p = { d, st: propStart(d), anim: 0, g, ob: null, closeReq: false, retry: 0, byAlert: false, dimUntil: 0 };
-    if (d.k === 'herse') {
+    if (d.k === 'caserne') {
+      g.position.set(d.x, propY(d), d.z);
+      p.ob = { x: d.x, z: d.z, r: d.r || CASERNE.radius, o: -1, t: 'caserne', top: CASERNE.height };
+      obstacles.push(p.ob);
+    } else if (d.k === 'herse') {
       const dx = d.x2 - d.x, dz = d.z2 - d.z, y = H((d.x + d.x2) / 2, (d.z + d.z2) / 2);
       g.position.set((d.x + d.x2) / 2, y, (d.z + d.z2) / 2); g.rotation.y = -Math.atan2(dz, dx);
       p.ob = { x: (d.x + d.x2) / 2, z: (d.z + d.z2) / 2, r: d.w / 2, o: -1, t: 'herse', top: 0, ax: d.x, az: d.z, bx: d.x2, bz: d.z2 };
@@ -2342,7 +2346,7 @@ function resetProps() {
 function syncProp(p) {
   const ed = game.state === 'edit';
   paintProp(p.g, p.d, ed ? 'closed' : p.st, ed ? 1 : p.anim);
-  if (p.ob) p.ob.top = herseTop(p.d, p.anim);
+  if (p.ob) p.ob.top = p.d.k === 'herse' ? herseTop(p.d, p.anim) : CASERNE.height;
 }
 /**
  * Passe un objet à l'état ouvert (ou fait descendre sa herse), puis émet son événement. Sans effet s'il est déjà ouvert.
@@ -2516,7 +2520,7 @@ const LAMPION = { hover: LV_H, yaw: -Math.PI / 2 };
 function reinforcementSites() {
   const hasBarracks = PROPS.some((p) => p.d.k === 'caserne');
   return hasBarracks
-    ? PROPS.filter((p) => p.d.k === 'caserne' && p.st === 'open').map((p) => ({ x: p.d.x, z: p.d.z }))
+    ? PROPS.filter((p) => p.d.k === 'caserne' && p.st === 'open').map((p) => ({ x: p.d.x, z: p.d.z, r: p.d.r || CASERNE.radius }))
     : (LV.spawns || []);
 }
 /**
@@ -2577,7 +2581,7 @@ function stepRetreat(e, dt) {
 }
 /**
  * Fait apparaître des renforts au point donné : baudroies de niveau 0, marquées `spawned` et `hunter`, qui vont à la dernière position vue d'un héros puis cherchent 8 s.
- * @param {{x:number,z:number}} p point d'apparition
+ * @param {{x:number,z:number,r?:number}} p point d'apparition
  * @param {number} n nombre de renforts
  */
 function spawnReinforcements(p, n) {

@@ -7,7 +7,7 @@
  * Manipule : des objets `prop` du format de niveau, des maillages three.js.
  */
 import * as THREE from 'three';
-import { PROP_INERT } from './props.js';
+import { PROP_INERT, CASERNE } from './props.js';
 
 /** Matériau standard à facettes. */
 const mat = (/** @type {number} */ color, /** @type {number} */ emissive = 0, rough = 0.6, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, flatShading: true });
@@ -74,18 +74,19 @@ export function makePropMesh(d) {
       break;
     case 'caserne': {
       const stone = mat(0x59666b, 0x10191b, 0.9, 0.15), trim = mat(0x26373a, 0, 0.8, 0.35);
-      // Bâtiment cylindrique de 6 m de diamètre et 9 m de haut, avec une entrée côté +Z.
-      add(cyl(2.85, 3, 0.5, 12), trim, 0, 0.25, 0);
+      // Bâtiment cylindrique de diamètre 2r et de 9 m de haut, avec une entrée côté +Z.
+      const r = d.r || CASERNE.radius;
+      add(cyl(r * 0.95, r, 0.5, 12), trim, 0, 0.25, 0);
       for (let i = 0; i < 12; i++) {
         const a = i / 12 * Math.PI * 2;
         if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.35) continue;
-        add(box(0.55, 9, 0.55), stone, Math.sin(a) * 2.65, 4.5, Math.cos(a) * 2.65);
+        add(box(0.55, 9, 0.55), stone, Math.sin(a) * r * 0.88, 4.5, Math.cos(a) * r * 0.88);
       }
       add(cyl(0.22, 0.22, 0.45, 10), trim, 0, 8.95, 0);
-      add(cyl(3.05, 2.85, 0.35, 12), trim, 0, 9.0, 0);
+      add(cyl(r * 1.02, r * 0.95, 0.35, 12), trim, 0, 9.0, 0);
       parts.seal = new THREE.Group(); g.add(parts.seal);
-      add(box(2.1, 7.6, 0.35), iron, 0, 4.25, 2.55, parts.seal);
-      add(box(2.3, 0.35, 0.55), trim, 0, 8.1, 2.55, parts.seal);
+      add(box(r * 0.7, 7.6, 0.35), iron, 0, 4.25, r * 0.85, parts.seal);
+      add(box(r * 0.76, 0.35, 0.55), trim, 0, 8.1, r * 0.85, parts.seal);
       pick = 5;
       break;
     }

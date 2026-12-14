@@ -87,7 +87,7 @@ export const spawnUsable = (pt, heroes, clear) => !heroes.some((h) => Math.hypot
  * @param {{x:number,z:number}} from position du garde alerté
  * @param {{x:number,z:number}[]} heroes héros
  * @param {(ax:number,az:number,bx:number,bz:number)=>boolean} clear ligne dégagée
- * @returns {{x:number,z:number}|null} null si aucun n'est utilisable
+ * @returns {{x:number,z:number,r?:number}|null} null si aucun n'est utilisable
  */
 export function pickSpawn(spawns, from, heroes, clear) {
   let best = null, bd = Infinity;
@@ -162,14 +162,15 @@ export function reinfStep(st, dt, ctx) {
 
 /**
  * Positions des renforts qui apparaissent au même point : alignés perpendiculairement à la direction de la chasse, écartés de `sep`.
- * @param {{x:number,z:number}} p point d'apparition
+ * @param {{x:number,z:number,r?:number}} p point d'apparition (rayon optionnel d'une caserne)
  * @param {number} n nombre de renforts
  * @param {number} heading cap de la chasse en radians
  * @returns {{x:number,z:number}[]}
  */
 export function spawnSlots(p, n, heading) {
   const out = [], px = Math.cos(heading), pz = -Math.sin(heading);
-  for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * ALERT_COST.sep; out.push({ x: p.x + px * o, z: p.z + pz * o }); }
+  const origin = p.r ? { x: p.x + Math.sin(heading) * (p.r + 1.5), z: p.z + Math.cos(heading) * (p.r + 1.5) } : p;
+  for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * ALERT_COST.sep; out.push({ x: origin.x + px * o, z: origin.z + pz * o }); }
   return out;
 }
 
