@@ -1,7 +1,7 @@
 // Compétences des héros (v2, lot 7) : chiffres de la spécification, refus, visée, élan, nuage, recharge, touche.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed } from '../src/skills.js';
+import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed, CAMO_HELD, camoHoldStep } from '../src/skills.js';
 import { ACTIONS, defaultMap } from '../src/keymap.js';
 import { NOISE } from '../src/rules.js';
 
@@ -69,6 +69,16 @@ test('nuage d\'encre : 6 m de rayon, 8 s, test horizontal', () => {
   assert.equal(inkOn(c, 100, 16.2, 10), false, 'hors du nuage');
   assert.equal(inkOn(c, 108, 10, 10), false, 'après 8 s');
   assert.equal(inkOn([], 0, 0, 0), false);
+});
+
+test('camouflage passif : trois secondes immobile, remise à zéro dès le mouvement', () => {
+  assert.equal(CAMO_HELD, 3);
+  assert.equal(camoHoldStep(0, true, 1), 1);
+  assert.equal(camoHoldStep(1, true, 1.5), 2.5);
+  assert.equal(camoHoldStep(2.5, true, 1), 3);
+  assert.equal(camoHoldStep(3, true, 1), 3, 'plafonné après validation');
+  assert.equal(camoHoldStep(2.5, false, 0.1), 0, 'le mouvement réinitialise le temps');
+  assert.equal(camoHoldStep(2, true, -1), 2, 'un pas négatif ne retire pas du temps');
 });
 
 test('les effets terminés sont retirés', () => {

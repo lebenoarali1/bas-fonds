@@ -35,6 +35,17 @@ export const SKILL_RULES = {
   dashDist: 10, dashT: 0.8, noiseDist: 6, noiseR: NOISE.loud, inkR: 6, inkT: 8, decoyMax: 10, decoyT: 6, step: 0.25, stopPad: 0.05, minAim: 0.5,
 };
 
+/** Temps d'immobilité requis pour que la Seiche valide son camouflage (SCN05). */
+export const CAMO_HELD = 3;
+/**
+ * Temps cumulé de camouflage : repart de zéro dès que la Seiche bouge ou n'est plus camouflée.
+ * @param {number} held durée précédente en secondes
+ * @param {boolean} active vrai si le camouflage passif est actif
+ * @param {number} dt pas de simulation
+ * @returns {number} durée cumulée, plafonnée à CAMO_HELD
+ */
+export const camoHoldStep = (held, active, dt) => active ? Math.min(CAMO_HELD, Math.max(0, held) + Math.max(0, dt)) : 0;
+
 /** Nom de l'action de touche dans keymap.js. */
 export const SKILL_ACTION = 'skill';
 
