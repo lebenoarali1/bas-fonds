@@ -55,7 +55,7 @@ export function canStartShot(v) {
 export function startChase(last, patrol, pos) {
   const anchor = nearestPatrol(patrol, pos.x, pos.z);
   const a = patrol[anchor] || pos;
-  if (Math.hypot(last.x - a.x, last.z - a.z) > CHASE.leash) {
+  if (Math.hypot(last.x - a[0], last.z - a[1]) > CHASE.leash) {
     return { phase: 'look', x: pos.x, z: pos.z, t: 0, anchor };
   }
   return { phase: 'go', x: last.x, z: last.z, t: 0, anchor };

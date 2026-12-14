@@ -3134,6 +3134,7 @@ function tryStartGuardShot(e, h, wy) {
  * @param {number} wy altitude du garde
  */
 function stepGuardShot(e, dt, wy) {
+  if (game.state !== 'play' || game.freeze) { if (e.shot) clearGuardShot(e); return; }
   e.shotCooldown = Math.max(0, (e.shotCooldown || 0) - dt);
   e.callCooldown = Math.max(0, (e.callCooldown || 0) - dt);
   e.callMuted = Math.max(0, (e.callMuted || 0) - dt);
@@ -3180,7 +3181,6 @@ function stepNettedHeroes(dt) {
 }
 
 /**
- * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle)./**
  * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle).
  * @param {any} e garde à retirer
  */
