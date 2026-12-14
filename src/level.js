@@ -62,7 +62,7 @@ export const TRIGGER_TYPES = ['msg', 'alarm', 'win', 'hurt'];
 export const EVENT_DO = ['scene', 'unlock', 'open', 'cutcost', 'spawn', 'vision'];
 /** Événements émis par le jeu lui même, sans zone ni objet (ils ne sont donc jamais « orphelins » faute d'émetteur) : un héros relevé, capturé ou blessé, la sortie à quatre. */
 /** Événements émis par le moteur : `m_apres_crabe` et `c_apres_murene` quand le second des deux est libéré alors que l'autre l'est déjà (NIV26). */
-export const SYSTEM_EVENTS = ['secours', 'capture', 'blesse', 'sortie_quatre', 'm_apres_crabe', 'c_apres_murene'];
+export const SYSTEM_EVENTS = ['secours', 'capture', 'blesse', 'sortie_quatre', 'm_apres_crabe', 'c_apres_murene', 'pouvoir_mirage', 'pouvoir_camo', 'pouvoir_eclair', 'pouvoir_fracas', 'pouvoir_encre'];
 /** Identifiants des quatre héros dans les liaisons d'événements. */
 export const HERO_IDS = ['murene', 'crabe', 'calamar', 'seiche'];
 /**
