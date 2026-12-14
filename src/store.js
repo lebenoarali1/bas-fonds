@@ -44,7 +44,7 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'capture', caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
+export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'devore', caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {

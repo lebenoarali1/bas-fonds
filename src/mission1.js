@@ -10,22 +10,24 @@
  * Manipule : des objets de niveau bruts (murs, piliers, corail, gardes, PNJ, props, zones, scènes, liaisons), jamais d'état de partie.
  */
 
-import { LV_H } from './rules.js';
+// Palier de référence de la mission (synchronisé avec LV_H dans rules.js).
+// Cette carte reste un module de données autonome : ne pas importer le moteur ici.
+const BAGNE_LEVEL_H = 6;
 
 /** Rayon des piliers des murs fins, en mètres. */
 export const PILLAR_R = 2;
 /** Espacement des piliers d'un mur fin, en mètres (moins que le diamètre : le mur est continu). */
 export const PILLAR_STEP = 3.4;
 /** Hauteur des piliers des murs fins : un niveau et demi. */
-export const PILLAR_H = 1.5 * LV_H;
+export const PILLAR_H = 1.5 * BAGNE_LEVEL_H;
 /** Hauteurs des murs de l'enceinte, en mètres. */
-export const WALL_NORTH_H = 1.5 * LV_H;
-export const WALL_SOUTH_H = 2 * LV_H;
+export const WALL_NORTH_H = 1.5 * BAGNE_LEVEL_H;
+export const WALL_SOUTH_H = 2 * BAGNE_LEVEL_H;
 export const WALL_BIG_H = 28;
 /** Hauteur du pilier du phare, en mètres. */
-export const LIGHTHOUSE_PILLAR_H = 2 * LV_H;
+export const LIGHTHOUSE_PILLAR_H = 2 * BAGNE_LEVEL_H;
 /** Dessous du toit de la prison : un niveau et demi. */
-export const PRISON_ROOF_Y = 1.5 * LV_H;
+export const PRISON_ROOF_Y = 1.5 * BAGNE_LEVEL_H;
 /** Épaisseur des grands murs, en mètres. */
 export const BIG_WALL_W = 8;
 /**

@@ -54,10 +54,10 @@ test('sélection de niveau : identifiants et paramètres de carte générée con
   assert.equal((await import(/** @type {string} */ ('../src/store.js?e'))).loadSel().level, 'recif');
 });
 
-test('options de jeu : brouillard de vision actif et mode attaque capture par défaut, reflets atténués, valeurs invalides refusées', async () => {
+test('options de jeu : brouillard de vision actif et mode dévoration par défaut, reflets atténués, valeurs invalides refusées', async () => {
   /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ fow: 'oui', attack: 1, caus: 7 }) });
   const { loadOpts, DEFAULT_OPTS } = await import(/** @type {string} */ ('../src/store.js?opts'));
-  assert.equal(DEFAULT_OPTS.fow, true); assert.equal(DEFAULT_OPTS.attack, 'capture'); assert.ok(DEFAULT_OPTS.caus > 0 && DEFAULT_OPTS.caus < 0.6);
+  assert.equal(DEFAULT_OPTS.fow, true); assert.equal(DEFAULT_OPTS.attack, 'devore'); assert.ok(DEFAULT_OPTS.caus > 0 && DEFAULT_OPTS.caus < 0.6);
   const o = loadOpts();
   assert.equal(o.fow, true); assert.equal(o.attack, DEFAULT_OPTS.attack, 'un nombre est refusé'); assert.equal(o.caus, DEFAULT_OPTS.caus);
   /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ fow: false, attack: false, caus: 0.2 }) });
@@ -66,7 +66,10 @@ test('options de jeu : brouillard de vision actif et mode attaque capture par d�
   /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ attack: 'mort' }) });
   const { loadOpts: third } = await import(/** @type {string} */ ('../src/store.js?opts3'));
   assert.equal(third().attack, 'mort');
-  /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ attack: true }) });
+  /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ attack: 1 }) });
   const { loadOpts: fourth } = await import(/** @type {string} */ ('../src/store.js?opts4'));
-  assert.equal(fourth().attack, 'capture', 'true ancien : capture');
+  assert.equal(fourth().attack, 'devore', 'valeur invalide : défaut dévoration');
+  /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ attack: true }) });
+  const { loadOpts: fifth } = await import(/** @type {string} */ ('../src/store.js?opts5'));
+  assert.equal(fifth().attack, 'capture', 'true historique : capture');
 });

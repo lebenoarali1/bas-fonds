@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diveRule, DESCENT_STEP_T, DESCENT_LEVEL_T, panStep, PAN_RATE, LV_H, SPHERE_REACH, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
+import { diveRule, DESCENT_STEP_T, DESCENT_LEVEL_T, panStep, PAN_RATE, LV_H, SPHERE_REACH, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY, attackMode, canCapture } from '../src/rules.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, a + ' vs ' + b);
 
@@ -11,6 +11,24 @@ test('niveau d\'une altitude', () => {
   assert.equal(levelOfAlt(3 * LV_H), 3);
   assert.equal(levelOfAlt(99 * LV_H), 4);
   assert.equal(levelOfAlt(-5), 0);
+});
+
+test('mode de combat : dévoration par défaut, capture historique et désactivation', () => {
+  assert.equal(attackMode(undefined), 'devore');
+  assert.equal(attackMode('devore'), 'devore');
+  assert.equal(attackMode('capture'), 'capture');
+  assert.equal(attackMode('mort'), 'mort');
+  assert.equal(attackMode('off'), 'off');
+  assert.equal(attackMode(true), 'capture', 'valeur booléenne historique');
+  assert.equal(attackMode(false), 'off');
+  assert.equal(attackMode('inconnu'), 'devore');
+});
+test('la dévoration conserve les conditions de proximité de la capture', () => {
+  const h = { active: true, dead: false, locked: false, state: 'free' };
+  assert.equal(canCapture('devore', true, true, h, 2.9), true);
+  assert.equal(canCapture('devore', true, true, h, 3.1), false);
+  assert.equal(canCapture('capture', true, true, h, 2.9), true);
+  assert.equal(canCapture('off', true, true, h, 1), false);
 });
 
 test('les niveaux sont espacés de 6 m : le niveau 4 est à 24 m', () => {

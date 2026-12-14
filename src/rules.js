@@ -499,11 +499,13 @@ export function nearestPoint(pts, x, z) {
  */
 export const CAPTURE = { reach: 3, rescueR: 1.5, rescueT: 3, defeatT: 1.8 };
 /**
- * Ramène une valeur lue du stockage au mode attaque : une valeur connue est gardée, `true` donne capture, `false` désactivé, le reste capture.
+ * Ramène une valeur lue du stockage au mode attaque : dévoration par défaut,
+ * capture historique pour true, et désactivation pour false.
  * @param {any} v valeur brute
- * @returns {'off'|'capture'|'mort'}
+ * @returns {'off'|'capture'|'mort'|'devore'}
  */
-export const attackMode = (v) => (v === 'off' || v === 'capture' || v === 'mort' ? v : v === false ? 'off' : 'capture');
+export const attackMode = (v) => (v === 'off' || v === 'capture' || v === 'mort' || v === 'devore'
+  ? v : v === false ? 'off' : v === true ? 'capture' : 'devore');
 /**
  * Un héros est libre s'il est actif, déverrouillé, vivant et ni capturé ni blessé : lui seul se sélectionne, se commande, est vu, secourt et compte pour ne pas perdre.
  * @param {{active?:boolean,dead?:boolean,locked?:boolean,state?:string,[k:string]:any}} h héros (état absent : libre)
