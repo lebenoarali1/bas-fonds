@@ -35,6 +35,7 @@ import { createUI } from './ui.js';
 import { createDebug } from './debug.js';
 import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, ROOF, obstaclesOf, roofsOf, levelCeiling, roofFloor, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, wallCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
 import { PROP_RULES, PROP_NAMES, CASERNE, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
+import { PARCHEMIN, canCollectScroll, scrollEvent } from './tutorials.js';
 import { makePropMesh, paintProp } from './propmesh.js';
 import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed, CAMO_HELD, camoHoldStep } from './skills.js';
 import { ALERT_COST, CASERNE_DELAY, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
@@ -1954,6 +1955,10 @@ const ui = createUI({
   saved: { list: () => listLevels(), remove: (id) => deleteLevel(id), importText: (t) => importLevelText(t), exportOne: (id) => exportSaved(id), exportCurrent: () => download('niveau-' + slug(LV.name) + '.json', JSON.stringify(LV, null, 1)), exportAll: () => exportSavedAll() },
   openEditor: (m) => openEditor(m), backToEditor: () => backToEditor(),
   saves: { list: () => listSaves(), latest: () => latestSave(), save: (id) => saveGame(id), load: (id) => loadGame(id), remove: (id) => deleteSave(id), canSave: () => !takeSnapshot().error, why: () => takeSnapshot().error || '' },
+  scrolls: {
+    list: () => PROPS.filter((p) => p.d.k === 'parchemin' && firedEv.has(scrollEvent(p.d.id))).map((p) => ({ id: p.d.id, title: p.d.title || 'Sans titre' })),
+    get: (id) => { const p = PROPS.find((q) => q.d.k === 'parchemin' && q.d.id === id); return p && firedEv.has(scrollEvent(id)) ? p.d : null; },
+  },
 });
 ui.buildHeroBar();
 /**
@@ -2394,7 +2399,7 @@ function resetProps() {
  */
 function syncProp(p) {
   const ed = game.state === 'edit';
-  paintProp(p.g, p.d, ed ? 'closed' : p.st, ed ? 1 : p.anim);
+  paintProp(p.g, p.d, ed && p.d.k !== 'parchemin' ? 'closed' : p.st, ed ? 1 : p.anim);
   if (p.ob) p.ob.top = p.d.k === 'herse' ? herseTop(p.d, p.anim) : CASERNE.height;
 }
 /**
@@ -2455,6 +2460,29 @@ function stepProps(dt) {
   });
 }
 /**
+ * Ramasse automatiquement un parchemin au contact d'un héros libre, puis ouvre sa lecture en mettant la partie en pause.
+ * L'événement de collecte est dans firedEv : il est donc restauré par les sauvegardes comme les autres événements.
+ */
+function stepScrollPickups() {
+  if (game.state !== 'play' || game.freeze) return;
+  for (const p of PROPS) {
+    if (p.d.k !== 'parchemin' || p.st !== 'open') continue;
+    const event = scrollEvent(p.d.id);
+    if (firedEv.has(event)) { p.st = 'closed'; syncProp(p); continue; }
+    const hero = HEROES.find((h) => canCollectScroll(h, Math.hypot(h.pos.x - p.d.x, h.pos.y - p.d.z), false));
+    if (!hero) continue;
+    p.st = 'closed'; syncProp(p);
+    emitEvent(event);
+    ui.log('Parchemin ramassé : ' + (p.d.title || 'Sans titre'), 'info');
+    audio.play('select');
+    pause();
+    ui.openParchemin(p.d, () => resume());
+    break;
+  }
+}
+
+/**
+ * Index (dans PROPS) de l'objet interactif le plus proche d'un point de l'écran, à moins de 46 pixels, ou -1./**
  * Index (dans PROPS) de l'objet interactif le plus proche d'un point de l'écran, à moins de 46 pixels, ou -1.
  * @param {number} px abscisse dans la zone d'affichage
  * @param {number} py ordonnée dans la zone d'affichage
@@ -4010,7 +4038,7 @@ function stepWorld(rdt, raw) {
     if (h.lvl > 0) h.chipBar.style.transform = 'scaleX(' + clamp(h.lvT / HOVER_T, 0, 1).toFixed(3) + ')';
   });
   pf('héros');
-  if (live) { guarded('updateTriggers', () => updateTriggers(dt)); guarded('stepProps', () => stepProps(dt)); guarded('stepReinforce', () => stepReinforce(dt)); guarded('stepSkills', () => stepSkills(dt)); guarded('stepOrders', () => stepOrders()); }
+  if (live) { guarded('updateTriggers', () => updateTriggers(dt)); guarded('stepProps', () => stepProps(dt)); guarded('stepReinforce', () => stepReinforce(dt)); guarded('stepSkills', () => stepSkills(dt)); guarded('stepOrders', () => stepOrders()); guarded('stepScrollPickups', stepScrollPickups); }
   if (orderCount(ORD)) refreshOrderMarkers();
   if (live && !game.ended && !LV.triggers.some((t) => t.t === 'win' && t.all)) { const w = HEROES.find((h) => isFree(h) && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
   const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && isFree(sh); selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);

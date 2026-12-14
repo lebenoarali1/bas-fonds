@@ -16,6 +16,7 @@ import { skillOf } from './skills.js';
 import { TRAITS } from './chars.js';
 import { store } from './store.js';
 import { describeSave, fmtTime as saveTime } from './saves.js';
+import { resolveScrollKeys } from './tutorials.js';
 import { genParams, SIZES, SIZE_NAMES, GEN_RANGES } from './level.js';
 import { SPECIES, SPECIES_KEYS, colorOf, castsGroundShadow, speciesByRole } from './species.js';
 
@@ -456,8 +457,53 @@ export function createUI(api) {
   const pBox = panel('Pause'); pBox.style.width = 'min(380px,100%)'; sPause.appendChild(pBox);
   const pl = el('div', 'mlist');
   const pEd = btn('Retour à l\'éditeur', '', () => api.backToEditor());
-  pl.append(btn('Reprendre', 'big', () => api.resume()), pEd, btn('Sauvegarder et charger', '', () => go('saves'), 'F6 sauvegarde rapide, F7 chargement rapide'), btn('Options', '', () => go('options')), btn('Commandes', '', () => go('keys')), btn('Recommencer la mission', '', () => api.restart()), btn('Menu principal', '', () => api.toMenu()));
+  const scrollLibraryBtn = btn('Parchemins', '', () => go('scrolls'), 'Relire les textes ramassés');
+  pl.append(btn('Reprendre', 'big', () => api.resume()), pEd, btn('Sauvegarder et charger', '', () => go('saves'), 'F6 sauvegarde rapide, F7 chargement rapide'), scrollLibraryBtn, btn('Options', '', () => go('options')), btn('Commandes', '', () => go('keys')), btn('Recommencer la mission', '', () => api.restart()), btn('Menu principal', '', () => api.toMenu()));
   pBox.appendChild(pl);
+
+  /* ---------- parchemins tutoriels (UI13) */
+  const sScrolls = screen('scrolls', 'dim');
+  const scrollBox = panel('Parchemins', true), scrollList = el('div', 'mlist');
+  scrollBox.append(scrollList, btn('Retour à la pause', '', () => go('pause')));
+  sScrolls.appendChild(scrollBox);
+  const sScrollRead = screen('scrollRead', 'dim center');
+  const scrollReadBox = panel('Parchemin', true), scrollTitle = el('h3', ''), scrollBody = el('div', 'note');
+  scrollTitle.style.margin = '4px 0 12px'; scrollBody.style.whiteSpace = 'pre-wrap'; scrollBody.style.textAlign = 'left'; scrollBody.style.maxHeight = '58vh'; scrollBody.style.overflowY = 'auto'; scrollBody.style.lineHeight = '1.55';
+  const scrollCloseBtn = btn('Fermer', 'big');
+  scrollReadBox.append(scrollTitle, scrollBody, scrollCloseBtn); sScrollRead.appendChild(scrollReadBox);
+  let scrollOnClose = null;
+  function closeParchemin() {
+    if (game.screen !== 'scrollRead') return;
+    const close = scrollOnClose || (() => go('pause'));
+    scrollOnClose = null; close();
+  }
+  function openParchemin(data, onClose = () => go('pause')) {
+    if (!data || !data.text) return false;
+    scrollTitle.textContent = data.title || 'Sans titre';
+    scrollBody.textContent = resolveScrollKeys(data.text, api.keymap(), describe);
+    scrollOnClose = onClose;
+    go('scrollRead');
+    return true;
+  }
+  function renderScrolls() {
+    scrollList.innerHTML = '';
+    const items = api.scrolls ? api.scrolls.list() : [];
+    scrollLibraryBtn.disabled = !items.length;
+    if (!items.length) { scrollList.appendChild(el('div', 'note', 'Aucun parchemin ramassé pour le moment.')); return; }
+    items.forEach((item, index) => {
+      const b = btn((index + 1) + '. ' + item.title, '', () => {
+        const data = api.scrolls.get(item.id);
+        if (data) openParchemin(data, () => go('scrolls'));
+      });
+      scrollList.appendChild(b);
+    });
+  }
+  scrollCloseBtn.addEventListener('click', closeParchemin);
+  sScrollRead.addEventListener('click', (event) => { if (event.target === sScrollRead) closeParchemin(); });
+  window.addEventListener('keydown', (event) => {
+    if (game.screen !== 'scrollRead' || (event.code !== 'Escape' && event.code !== 'Enter' && event.code !== 'NumpadEnter')) return;
+    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation(); closeParchemin();
+  }, true);
 
   /* ---------- sauvegardes */
   const sSaves = screen('saves', 'dim');
@@ -547,12 +593,13 @@ export function createUI(api) {
   function show(name) {
     Object.values(scr).forEach((s) => s.classList.remove('on'));
     document.body.dataset.screen = name || '';
-    if (name === 'pause') pEd.style.display = game.fromEditor ? '' : 'none';
+    if (name === 'pause') { pEd.style.display = game.fromEditor ? '' : 'none'; renderScrolls(); }
     if (name === 'select') { api.levelChanged(); selTab = game.sel.level === 'gen' ? 'gen' : 'maps'; renderSelect(); }
     if (name === 'missions') renderMissions();
     if (name === 'options') renderOptions();
     if (name === 'keys') renderKeys();
     if (name === 'saves') renderSaves();
+    if (name === 'scrolls') renderScrolls();
     if (name === 'menu') refreshContinue();
     if (name === 'atelier') renderAtelier();
     if (name && scr[name]) scr[name].classList.add('on');
@@ -574,6 +621,8 @@ export function createUI(api) {
     if (!s) { if (game.state === 'play') api.pause(); return; }
     if (s === 'pause') api.resume();
     else if (s === 'select') go('menu');
+    else if (s === 'scrollRead') closeParchemin();
+    else if (s === 'scrolls') go('pause');
     else if (s === 'options' || s === 'keys' || s === 'saves') go(backTarget());
     else if (s === 'atelier') api.atelier.close();
   }
@@ -693,7 +742,7 @@ export function createUI(api) {
   function menuNote(msg) { if (!foot) return; foot.textContent = msg; clearTimeout(footT); footT = setTimeout(() => { foot.textContent = footTxt; }, 4000); }
 
   return {
-    show, go, escape, menuNote, setSteps, log, clearLog, buildHeroBar, refreshHeroBar, setSelected, refreshHint, hintHtml, toggleQuality, closeQuality, updateQualityLabel,
+    show, go, escape, menuNote, setSteps, log, clearLog, buildHeroBar, refreshHeroBar, setSelected, refreshHint, hintHtml, toggleQuality, closeQuality, updateQualityLabel, openParchemin,
     renderEnd, renderSelect, fillQuality, notice, renderAtelier, atelierTick, refreshSaves,
     get capturing() { return !!capture; },
   };
