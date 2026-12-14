@@ -18,7 +18,7 @@ const codes = (v) => v.issues.map((i) => i.code);
 const none = { has: () => false };
 
 test('ACT19 : zones de ciblage des héros et objets, choix automatique actif par défaut', () => {
-  assert.deepEqual(ACT, { hoverPx: 28, heroPx: 24, autoHero: true });
+  assert.deepEqual(P.ACT, { hoverPx: 28, heroPx: 24, autoHero: true });
 });
 
 

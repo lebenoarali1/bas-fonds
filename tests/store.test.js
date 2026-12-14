@@ -78,12 +78,12 @@ test('options de jeu : brouillard de vision actif et mode dévoration par défau
 
 test('options : choix automatique et préférence des contours sont restaurés avec leur type', async () => {
   /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ autoHero: false, hl: true }) });
-  const { loadOpts } = await import('../src/store.js?targetPrefs');
+  const { loadOpts } = await import(/** @type {string} */ ('../src/store.js?targetPrefs'));
   const o = loadOpts();
   assert.equal(o.autoHero, false);
   assert.equal(o.hl, true);
   /** @type {any} */ (globalThis).localStorage = fakeStorage({ 'sls.opts': JSON.stringify({ autoHero: 'oui', hl: 1 }) });
-  const { loadOpts: invalid } = await import('../src/store.js?targetPrefsInvalid');
+  const { loadOpts: invalid } = await import(/** @type {string} */ ('../src/store.js?targetPrefsInvalid'));
   assert.equal(invalid().autoHero, true);
   assert.equal(invalid().hl, false);
 });
