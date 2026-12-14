@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { EMPIRE_TINT, empireTintColor, MAKERS, buildCreature, dropCreature, styleCreature } from '../src/creatures.js';
+import { EMPIRE_TINT, empireTintColor, applyEmpireTint } from '../src/empire.js';
 import { SPECIES } from '../src/species.js';
 import { HERSE_STYLE, makePropMesh } from '../src/propmesh.js';
 
@@ -24,23 +24,19 @@ test('la teinte de l’Empire assombrit les cinq espèces hostiles et garde un c
   }
 });
 
-test('la teinte Empire s’applique aux matériaux hostiles sans changer leur gabarit', () => {
-  const creature = buildCreature(MAKERS.baudroie);
-  try {
-    const materials = [];
-    creature.g.traverse((node) => {
-      const material = node.material;
-      if (material && !Array.isArray(material) && material.color && !materials.includes(material)) materials.push(material);
-    });
-    const before = materials.map((material) => material.color.getHex());
-    const scale = creature.g.scale.x;
-    styleCreature(creature, SPECIES.baudroie.base, null, true);
-    const after = materials.map((material) => material.color.getHex());
-    assert.ok(after.some((value, i) => value !== before[i]), 'au moins un matériau est teinté');
-    assert.equal(creature.g.scale.x, scale, 'la taille de créature ne change pas');
-  } finally {
-    dropCreature(creature);
-  }
+test('le helper Empire assombrit les matériaux colorés et préserve les presque-blancs/noirs', () => {
+  const material = new THREE.MeshStandardMaterial({ color: SPECIES.baudroie.base });
+  const before = material.color.clone();
+  assert.equal(applyEmpireTint(material), true);
+  assert.ok(luminance(material.color) < luminance(before));
+  const white = new THREE.MeshStandardMaterial({ color: 0xffffff });
+  const black = new THREE.MeshStandardMaterial({ color: 0x050505 });
+  const whiteBefore = white.color.getHex(), blackBefore = black.color.getHex();
+  assert.equal(applyEmpireTint(white), false);
+  assert.equal(applyEmpireTint(black), false);
+  assert.equal(white.color.getHex(), whiteBefore);
+  assert.equal(black.color.getHex(), blackBefore);
+  material.dispose(); white.dispose(); black.dispose();
 });
 
 test('les herses sont en corail noir et algues, avec un unique groupe mobile', () => {
