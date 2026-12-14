@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../src/level.js';
+import { LV_H } from '../src/rules.js';
 import { recif, grotte, validatedOf } from './fixtures.js';
 
 test('le grand récif est valide, sans erreur ni avertissement', () => {
@@ -143,10 +144,10 @@ test('falaise de bord : rien à l\'intérieur, un mur de plus de 40 m juste apr�
   const wide = L.cloneLevel(d); wide.terrain.faults = []; const Hn = L.makeHeight(wide);
   // même relief dedans avec ou sans failles : la falaise n'ajoute rien à l'intérieur du carré
   for (let x = -108; x <= 108; x += 12) for (let z = -108; z <= 108; z += 12) assert.ok(Math.abs(H(x, z) - Hn(x, z)) < 1e-9, 'relief intérieur inchangé en ' + x + ',' + z);
-  // les côtés sans faille : mur haut, plus haut que le niveau 4 (32 m) et que tout le relief du fond
+  // les côtés sans faille : falaise plus haute que le niveau 4 (24 m) et que tout le relief du fond
   const base = H(0, 0);
   for (const [x, z] of [[125, -30], [-125, 30], [30, 125 - 0.0], [-30, -125]]) assert.ok(H(x, z) - base > 36, 'mur de plus de 36 m en ' + x + ',' + z + ' : ' + (H(x, z) - base).toFixed(1));
-  assert.ok(L.CLIFF_H > 32, 'la falaise dépasse le niveau 4');
+  assert.ok(L.CLIFF_H > 4 * LV_H, 'la falaise dépasse le niveau 4');
   // la paroi est raide : quelques mètres suffisent pour monter de 30 m
   let steep = 0; for (let x = 108; x < 125; x += 0.5) steep = Math.max(steep, Math.abs(H(x + 0.5, -60) - H(x, -60)) / 0.5); assert.ok(steep > 3, 'pente max ' + steep.toFixed(1));
 });

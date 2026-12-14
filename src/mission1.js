@@ -10,12 +10,22 @@
  * Manipule : des objets de niveau bruts (murs, piliers, corail, gardes, PNJ, props, zones, scènes, liaisons), jamais d'état de partie.
  */
 
+import { LV_H } from './rules.js';
+
 /** Rayon des piliers des murs fins, en mètres. */
 export const PILLAR_R = 2;
 /** Espacement des piliers d'un mur fin, en mètres (moins que le diamètre : le mur est continu). */
 export const PILLAR_STEP = 3.4;
-/** Hauteur des piliers des murs fins, en mètres. */
-export const PILLAR_H = 12;
+/** Hauteur des piliers des murs fins : un niveau et demi. */
+export const PILLAR_H = 1.5 * LV_H;
+/** Hauteurs des murs de l'enceinte, en mètres. */
+export const WALL_NORTH_H = 1.5 * LV_H;
+export const WALL_SOUTH_H = 2 * LV_H;
+export const WALL_BIG_H = 28;
+/** Hauteur du pilier du phare, en mètres. */
+export const LIGHTHOUSE_PILLAR_H = 2 * LV_H;
+/** Dessous du toit de la prison : un niveau et demi. */
+export const PRISON_ROOF_Y = 1.5 * LV_H;
 /** Épaisseur des grands murs, en mètres. */
 export const BIG_WALL_W = 8;
 /**
@@ -159,12 +169,12 @@ function bindings() {
 function objects() {
   /** @type {any[]} */ const o = [];
   const wall = (/** @type {number} */ ax, /** @type {number} */ az, /** @type {number} */ bx, /** @type {number} */ bz, /** @type {number} */ h) => o.push({ t: 'wall', ax, az, bx, bz, w: BIG_WALL_W, h });
-  wall(-30, -90, -30, 39, 12); wall(-30, 53, -30, 90, 16);
-  wall(26, -90, 26, -37, 28); wall(26, -23, 26, 90, 28);
-  wall(58, -90, 58, 33, 28); wall(58, 47, 58, 90, 28);
+  wall(-30, -90, -30, 39, WALL_NORTH_H); wall(-30, 53, -30, 90, WALL_SOUTH_H);
+  wall(26, -90, 26, -37, WALL_BIG_H); wall(26, -23, 26, 90, WALL_BIG_H);
+  wall(58, -90, 58, 33, WALL_BIG_H); wall(58, 47, 58, 90, WALL_BIG_H);
   const pil = (/** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {any[]} */ doors = []) => pillarLine(a, b, doors).forEach((p) => { if (!o.some((q) => q.t === 'pillar' && Math.hypot(q.x - p.x, q.z - p.z) < 1.5)) o.push(p); });
-  // le toit des cachots : la prison est fermée par le haut (NIV25), le dessous à 12 m
-  o.push({ t: 'toit', x: -72, z: 60, w: 36, d: 32, y: 12 });
+  // le toit des cachots : le dessous est à 9 m, sous le niveau 2.
+  o.push({ t: 'toit', x: -72, z: 60, w: 36, d: 32, y: PRISON_ROOF_Y });
   // cachots
   pil([-90, 44], [-54, 44]); pil([-54, 44], [-54, 76], [{ c: 52, d: 10 }]); pil([-90, 76], [-54, 76]);
   pil([-90, 60], [-54, 60], [{ c: -83, d: 8 }, { c: -70, d: 8 }, { c: -59, d: 8 }]); pil([-76, 60], [-76, 76]); pil([-64, 60], [-64, 76]);
@@ -172,7 +182,7 @@ function objects() {
   pil([2, -50], [18, -50]); pil([2, -34], [18, -34], [{ c: 10, d: 8 }]); pil([2, -50], [2, -34]); pil([18, -50], [18, -34]);
   // grandes cages
   pil([-54, -38], [-40, -38]); pil([-54, -22], [-40, -22]); pil([-54, -38], [-54, -22]); pil([-40, -38], [-40, -22], [{ c: -30, d: 8 }]);
-  o.push({ t: 'pillar', x: 0, z: 0, r: 6, h: 16 });
+  o.push({ t: 'pillar', x: 0, z: 0, r: 6, h: LIGHTHOUSE_PILLAR_H });
   [[-18, 30], [-12, -12], [14, 24], [16, -14], [-60, -4], [-48, 20], [72, -20], [76, -48]].forEach((p) => o.push({ t: 'bommie', x: p[0], z: p[1], s: 2 }));
   return o;
 }
@@ -210,7 +220,7 @@ function props() {
     { id: 'treuil', k: 'treuil', x: 42, z: 22, lv: 4, who: ['murene'], t: 3, ev: 'treuil' },
     { id: 'grandeHerse', k: 'herse', x: 58, z: 35, x2: 58, z2: 45, w: 2, h: 28, st: 'open', alert: true, full: true },
     { id: 'herseCour', k: 'herse', x: 26, z: -35, x2: 26, z2: -25, w: 2, h: 28, st: 'open', alert: true },
-    { id: 'herseEnc', k: 'herse', x: -30, z: 41, x2: -30, z2: 51, w: 2, h: 12, st: 'open', alert: true },
+    { id: 'herseEnc', k: 'herse', x: -30, z: 41, x2: -30, z2: 51, w: 2, h: WALL_NORTH_H, st: 'open', alert: true },
     { id: 'filet', k: 'filet', x: 56, z: 40, ev: 'filet_leve' },
   ];
 }

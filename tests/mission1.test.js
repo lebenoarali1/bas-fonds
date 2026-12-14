@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bagne, validateLevel, normalizeLevel, BUILTIN_LEVELS, LIMITS, teamOf, heroLock } from '../src/level.js';
-import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PILLAR_R, WINDOWS, LIGHT_FX } from '../src/mission1.js';
+import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PILLAR_R, PILLAR_H, WALL_NORTH_H, WALL_SOUTH_H, WALL_BIG_H, LIGHTHOUSE_PILLAR_H, PRISON_ROOF_Y, WINDOWS, LIGHT_FX } from '../src/mission1.js';
 import { obstaclesOf, obsDist, HERO_R } from '../src/level.js';
 import { DIALOG, SPEAKER_IDS } from '../src/dialog.js';
 import { propStart } from '../src/props.js';
@@ -33,21 +33,31 @@ test('effectifs de l\'annexe A : 6 murs, environ 90 objets, 9 baudroies, 4 globe
   assert.ok(L.props.length <= LIMITS.props); assert.equal(L.scenes.length, 24); assert.ok(L.events.length <= LIMITS.events);
 });
 
-test('murs : hauteurs 12, 16 et 28 m, épaisseur 8 m, portes de 14 m entre extrémités', () => {
+test('murs : hauteurs 9, 12 et 28 m, épaisseur 8 m, portes de 14 m entre extrémités', () => {
   const w = L.objects.filter((o) => o.t === 'wall');
-  assert.deepEqual(w.map((o) => o.h), [12, 16, 28, 28, 28, 28]); assert.ok(w.every((o) => o.w === 8));
+  assert.deepEqual(w.map((o) => o.h), [WALL_NORTH_H, WALL_SOUTH_H, WALL_BIG_H, WALL_BIG_H, WALL_BIG_H, WALL_BIG_H]);
+  assert.deepEqual(w.map((o) => o.h), [9, 12, 28, 28, 28, 28]); assert.ok(w.every((o) => o.w === 8));
   const door = (a, b) => Math.abs(b.az - a.bz);
   assert.equal(door(w[0], w[1]) + 0, 14); assert.equal(Math.abs(w[3].az - w[2].bz), 14); assert.equal(Math.abs(w[5].az - w[4].bz), 14);
 });
 
-test('piliers : rayon 2 m, 12 m de haut, jamais deux à moins de 0,9 m, portes libres', () => {
+test('topologie verticale du Bagne : seuls les murs de 28 m bloquent le niveau 4', () => {
+  const w = L.objects.filter((o) => o.t === 'wall');
+  const blocked = (top) => [0, 1, 2, 3, 4].filter((n) => L.blocksAt({ top }, n));
+  assert.deepEqual(w.map((o) => blocked(o.h)), [[0, 1], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4]]);
+  assert.ok(4 * 6 < WALL_BIG_H - 0.5, 'Murène au niveau 4 reste sous les murs de 28 m');
+});
+
+test('piliers : rayon 2 m, hauteur de 9 m, phare à 12 m, jamais deux à moins de 0,9 m, portes libres', () => {
   const p = L.objects.filter((o) => o.t === 'pillar' && o.r === PILLAR_R);
-  assert.ok(p.length > 60); assert.ok(p.every((o) => o.h === 12));
+  assert.ok(p.length > 60); assert.ok(p.every((o) => o.h === PILLAR_H && o.h === 9));
   for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) assert.ok(Math.hypot(p[i].x - p[j].x, p[i].z - p[j].z) >= 0.9);
   const line = pillarLine([-90, 44], [-54, 44]); assert.equal(line[0].x, -90); assert.equal(line[line.length - 1].x, -54);
   const door = pillarLine([2, -34], [18, -34], [{ c: 10, d: 8 }]).map((o) => o.x);
   assert.ok(door.includes(4) && door.includes(16), 'piliers de porte à 6 m du centre'); assert.ok(!door.some((x) => x > 4.5 && x < 15.5), 'ouverture libre entre les piliers');
   assert.equal(L.objects.filter((o) => o.t === 'pillar' && o.r === 6).length, 1, 'le pilier du phare');
+  assert.equal(L.objects.find((o) => o.t === 'pillar' && o.r === 6).h, LIGHTHOUSE_PILLAR_H);
+  assert.equal(L.objects.find((o) => o.t === 'toit').y, PRISON_ROOF_Y);
   assert.equal(L.objects.filter((o) => o.t === 'bommie').length, 8);
 });
 

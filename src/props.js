@@ -62,7 +62,7 @@ export function actionLabel(p) {
 }
 
 /**
- * Altitude minimale pour un niveau minimal : 8 × niveau − 0,5 m (la même règle que celle des obstacles).
+ * Altitude minimale pour un niveau minimal : LV_H × niveau − 0,5 m (la même règle que celle des obstacles).
  * @param {number} lv niveau minimal de 0 à 4
  * @returns {number} mètres
  */

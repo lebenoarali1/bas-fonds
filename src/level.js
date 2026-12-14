@@ -28,13 +28,13 @@ export const SIZES = { S: 70, M: 90, L: 110 };
 export const SIZE_NAMES = { S: 'Petite', M: 'Moyenne', L: 'Grande' };
 export const ENEMY_KINDS = ['baudroie', 'requin', 'homard', 'globe', 'baleine'];
 export const OBJECT_KINDS = ['pillar', 'bommie', 'arch', 'wall', 'toit'];
-/** Limites d'un objet mur : épaisseur et hauteur en mètres, et largeur minimale d'une porte (avertissement wall-gap en dessous). Un mur de 32 m ne bloque jamais le niveau 4. */
+/** Limites d'un objet mur : épaisseur et hauteur en mètres, et largeur minimale d'une porte (avertissement wall-gap en dessous). */
 export const WALL = { wMin: 2, wMax: 12, hMin: 2, hMax: 32, gap: 3 };
 /**
- * Limites d'un objet `toit` (NIV25) : rectangle centré en (x, z) de largeur `w` (selon x) et de profondeur `d` (selon z), dont le dessous est à l'altitude `y` (de 8 à 32 m, au pas de 4), épaisseur `th`.
+ * Limites d'un objet `toit` (NIV25) : rectangle centré en (x, z), dessous de LV_H à 4 niveaux, au pas d'un demi-niveau.
  * Un toit ne bloque pas la marche : il ferme le passage par le haut (voir `levelCeiling`).
  */
-export const ROOF = { sMin: 4, sMax: 80, yMin: 8, yMax: 32, yStep: 4, yDef: 12, th: 2 };
+export const ROOF = { sMin: 4, sMax: 80, yMin: LV_H, yMax: 4 * LV_H, yStep: LV_H / 2, yDef: 1.5 * LV_H, th: 2 };
 /**
  * Formes de corail que l'on peut poser (champ facultatif `k` d'un objet `bommie`, absent pour la tête ronde d'origine) :
  * `r` multiplie la taille `s` pour donner le rayon d'encombrement, `top` la hauteur au dessus du sol.

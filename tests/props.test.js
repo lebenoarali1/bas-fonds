@@ -10,6 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as P from '../src/props.js';
+import { LV_H } from '../src/rules.js';
 import * as L from '../src/level.js';
 
 const base = (extra = {}) => L.normalizeLevel({ half: 90, start: { x: -70, z: 0 }, objective: { x: 70, z: 0 }, objects: [], enemies: [], sonars: [], ...extra });
@@ -26,10 +27,10 @@ test('qui peut se servir d\'un objet : autorisation, événement préalable, alt
   assert.equal(P.canUse(cage, 'seiche', 0, new Set(['cle_prise']), 'closed').ok, true, 'avec la clé');
   const lev = { k: 'levier', lv: 2 };
   assert.equal(P.canUse(lev, 'crabe', 8, none, 'closed').ok, false, 'Crabe à 8 m');
-  assert.equal(P.canUse(lev, 'seiche', 15.4, none, 'closed').ok, false, 'sous 15,5 m');
-  assert.equal(P.canUse(lev, 'seiche', 16, none, 'closed').ok, true, 'Seiche à 16 m : accepté');
-  assert.equal(P.altNeeded(2), 15.5); assert.equal(P.altNeeded(0), -0.5);
-  assert.equal(P.canUse(lev, 'seiche', 16, none, 'open').ok, false, 'déjà fait');
+  assert.equal(P.canUse(lev, 'seiche', 2 * LV_H - 0.6, none, 'closed').ok, false, 'sous 11,5 m');
+  assert.equal(P.canUse(lev, 'seiche', 2 * LV_H, none, 'closed').ok, true, 'Seiche au niveau 2 : accepté');
+  assert.equal(P.altNeeded(2), 11.5); assert.equal(P.altNeeded(0), -0.5);
+  assert.equal(P.canUse(lev, 'seiche', 2 * LV_H, none, 'open').ok, false, 'déjà fait');
   assert.equal(P.canUse({ k: 'lanterne' }, 'seiche', 0, none, 'open').ok, false, 'une lanterne est inerte');
 });
 
@@ -60,8 +61,8 @@ test('herse : 3 s pour s\'ouvrir ou se fermer, bloque jusqu\'à sa hauteur, plaf
   assert.equal(P.herseTop(B, 0), 0, 'ouverte : rien ne bloque');
   assert.equal(P.herseTop(B, 1), 28); assert.equal(P.herseTop(G, 1), P.PROP_RULES.ceiling);
   const top = (p, lv) => L.blocksAt({ top: P.herseTop(p, 1) }, lv);
-  assert.equal(top(B, 0), true); assert.equal(top(B, 3), true, 'niveau 3 (24 m) bloqué par 28 m');
-  assert.equal(top(B, 4), false, 'Murène au niveau 4 survole la herse du bloc B');
+  assert.equal(top(B, 0), true); assert.equal(top(B, 3), true, 'niveau 3 (18 m) bloqué par 28 m');
+  assert.equal(top(B, 4), true, 'Murène au niveau 4 (24 m) reste bloquée par 28 m');
   assert.equal(top(G, 4), true, 'la grande herse (plafond) bloque Murène au niveau 4');
 });
 
