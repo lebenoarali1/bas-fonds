@@ -1,0 +1,56 @@
+# Rapport de développement V3
+
+## État initial
+
+- Branche de travail : `v3`
+- Base : `95ed48384fe277b56efadb015def3bb076a064ed` (tête de `main` et de `v2.1/retours) au démarrage.
+- La branche `v3` est indépendante. Aucun commit n'est prévu sur `main`.
+- Le dépôt est une application navigateur JavaScript / Three.js.
+- Le contrôle CI du commit de base (13 décembre 2026) a réussi : TypeScript, tests unitaires et build.
+- Aucun test E2E automatisé n'a été exécuté sur la base de départ dans la fenêtre de travail initiale.
+
+## Écarts confirmés avant développement
+
+Le rapport V2.1 classe explicitement DET17 (cône 3D) et IA06 (rondes en hauteur) comme non commencés et non livrés. Le code confirme ces absences :
+- `src/rules.js` conserve un cône 2D pour les gardes des niveaux 0/1 et une sphère 3D à partir du niveau 2.
+- Les gardes utilisent leur `Patrol` dans le plan horizontal. Aucune trajectoire verticale de ronde n'est présente.
+- `LV_H` vaut encore 8 m.
+
+Les lignes DET17 et IA06 ne doivent donc pas être considérées comme acquises. La refonte doit les spécifier et les développer en tant que fonctionnalités nouvelles, si les critères V3 le permettent.
+
+## Contrôle continu
+
+- La CI est déclenchée sur les pushes `main` et `v3`, ainsi que sur les pull requests.
+- La suite E2E est déclenchée manuellement et sur les pushes `v3`.
+- Les tests E2E utilisent le rendu logiciel de Chrome dans GitHub Actions.
+
+## Cible de réalisation
+
+Conserver le backlog V2.1b et ses décisions D13 à D26, en particulier :
+- niveaux espacés de 6 m ;
+- portée au sol des sphères de détection conservée ;
+- murs de 28 m infranchissables, y compris au niveau 4 ;
+- filets, poursuite, renforts et mort définitive cohérents et testés ;
+- épreuves d'entrée narrative, rappel du dernier dialogue et tutoriels ;
+- confort d'activation, contours, identité visuelle de l'Empire, herses marines et caméra éditeur.
+
+La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, conformément au backlog.
+
+## Règles de livraison
+
+- Un commit par incrément cohérent, en français.
+- Aucun push sur `main`, aucun tag, aucune fusion et aucune publication manuelle.
+- La CI doit rester verte. Les E2E doivent être exécutés avant de marquer une fonctionnalité livrée.
+- Les critères qui dépendent d'une observation visuelle ou d'un essai humain seront signalés comme non vérifiés si aucun résultat probant n'est disponible.
+
+## Journal des lots
+
+| Lot | État | Remarque |
+|---|---|---|
+| A - Altitudes de 6 m | À faire | Socle géométrique et tests |
+| B - Géométrie et verticalité | À faire | Recalage des cartes et comportements |
+| C - Combat des gardes | À faire | Tir, poursuite, appel, dévoration et casernes |
+| D - Pouvoirs et récit | À faire | Événements de compétence, épreuves, dialogue |
+| E - Confort et graphismes | À faire | Interactions, visuel, éditeur et parchemins |
+| F - Finalisation | À faire | Tests, documentation et rapport |
+
