@@ -23,10 +23,10 @@ test('états : seul un héros actif, vivant, déverrouillé et libre est libre',
   assert.equal(isFree({ active: false, state: 'free' }), false);
 });
 
-test('mode attaque : trois valeurs, les anciens booléens sont traduits', () => {
+test('mode attaque : dévoration par défaut, modes nommés et booléens historiques', () => {
   assert.equal(attackMode('off'), 'off'); assert.equal(attackMode('capture'), 'capture'); assert.equal(attackMode('mort'), 'mort');
   assert.equal(attackMode(true), 'capture'); assert.equal(attackMode(false), 'off');
-  assert.equal(attackMode(undefined), 'capture'); assert.equal(attackMode('autre'), 'capture');
+  assert.equal(attackMode('devore'), 'devore'); assert.equal(attackMode(undefined), 'devore'); assert.equal(attackMode('autre'), 'devore');
 });
 
 test('capture : garde en alerte à 2,9 m oui, à 3,1 m non, en suspicion à 2 m non', () => {
