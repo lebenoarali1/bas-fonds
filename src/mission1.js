@@ -2,7 +2,7 @@
  * @file Mission 1 : le Bagne de la Vase. Données de la carte (annexe A de la spécification v2), dialogues (annexe B) et constantes de mesure.
  *
  * Rôle : construit le niveau intégré `bagne` : trois grands murs en six segments, murs fins en piliers, huit têtes de corail, neuf baudroies, quatre poissons-globes,
- * une méduse sonar, quatre PNJ neutres et Lampion caché, seize objets interactifs, dix-sept zones de déclenchement, vingt-deux scènes, les liaisons d'événements,
+ * une méduse sonar, quatre PNJ neutres et Lampion caché, vingt-six objets interactifs dont huit parchemins, dix-sept zones de déclenchement, vingt-deux scènes, les liaisons d'événements,
  * le départ séparé des quatre héros et les deux points d'apparition des renforts.
  * Utilisé par : level.js (BUILTIN_LEVELS.bagne), tests/mission1.test.js, e2e/mission1.e2e.mjs, debug.js (scénarios).
  * Comment : module pur, sans DOM ni Three.js, qui ne dépend d'aucun autre module (level.js l'importe, pas l'inverse). `bagneData()` renvoie un objet brut que
@@ -63,6 +63,21 @@ export const BAGNE_ROUTE_SPEC = [[-82.5, 67.5], [-79.5, 58.5], [-78, 57], [-28.5
 export const BAGNE_ROUTE = [[-82.5, 67.5], [-81, 58.5], [-78, 55], [-58, 52], [-50, 52], [-36, 46], [-24, 46], [-14, 36], [6, 6], [20, -8], [20, -22], [18, -30], [32, -30], [50, 40], [66, 40], [66, -61.5]];
 /** Longueur du tracé de référence de l'annexe A, en mètres (le tracé praticable est plus long : voir `pathLength(BAGNE_ROUTE)`). */
 export const BAGNE_LENGTH = 318;
+
+/** 
+ * Huit parchemins tutoriels de la mission (UI13). Chaque point reste à 4–8 m du tracé praticable de référence.
+ * Les identifiants sont limités à six caractères pour tenir dans l'événement `parchemin_<id>`.
+ */
+export const BAGNE_SCROLLS = [
+  { id: 'ordres', title: 'Donner un ordre', text: 'Clique sur le sol pour déplacer le héros sélectionné. Un double clic le fait courir. Sélectionne un autre héros avec sa vignette. Tu peux modifier ou annuler un ordre avant son exécution.', x: -87, z: 64 },
+  { id: 'file', title: 'File d’ordres', text: 'En pause, donne un ordre à plusieurs héros : ils attendent dans une file. Lance-les avec {touche:launch} ou efface la file avec {touche:clearOrders}. Les touches {touche:speed1}, {touche:speed2} et {touche:speed3} règlent la vitesse.', x: -74, z: 48 },
+  { id: 'camera', title: 'Caméra', text: 'Dans l’éditeur, la molette fait pivoter la caméra. Maj + molette déplace le centre de vue. Les flèches ou WASD déplacent la caméra en continu. En jeu, la molette règle le zoom.', x: -42, z: 42 },
+  { id: 'alt', title: 'Altitudes', text: 'Monte avec {touche:climb} et redescends d’un niveau avec {touche:dive}. Chaque palier est séparé de 6 m. Les murs et les plafonds peuvent bloquer une altitude : observe leur hauteur avant de contourner un obstacle.', x: -18, z: 30 },
+  { id: 'zones', title: 'Voir les gardes', text: 'Les cônes indiquent la vision des gardes. Une jauge qui se remplit signale qu’un héros est repéré. Affiche toutes les zones avec {touche:zones} et les contours des PNJ avec {touche:highlight}.', x: 13, z: 8 },
+  { id: 'objets', title: 'Objets', text: 'Les objets s’activent à portée. Le nom du héros autorisé, l’altitude minimale et les prérequis sont indiqués. Approche avec le bon personnage ; une action commencée peut être interrompue si une condition n’est plus remplie.', x: 39, z: -23 },
+  { id: 'skill', title: 'Pouvoirs', text: 'Utilise le pouvoir du héros choisi avec {touche:skill}. Chaque compétence a un effet et un délai de récupération. Certaines épreuves demandent un pouvoir précis dans une zone donnée : entre dans la zone puis déclenche-le.', x: -88, z: 56 },
+  { id: 'combat', title: 'Combat et secours', text: 'Un garde alerté peut viser et lancer un filet. Un héros pris au piège peut se libérer seul ou être secouru par un allié proche. Le mode de combat et les sauvegardes se règlent depuis le menu Pause.', x: 50, z: 47 },
+];
 
 /**
  * Longueur d'une ligne brisée.
@@ -282,7 +297,7 @@ export function bagneData() {
       { k: 'raie', pts: [[-10, 30], [14, 30], [14, -20], [-10, -20]] }, { k: 'raie', pts: [[-20, 70], [-8, 50], [10, 50]] },
       { k: 'tortue', pts: [[-48, -28]] }, { k: 'tortue', pts: [[-46, -32]] }, { k: 'lampion', pts: [[58, 50]], hidden: 'acte3' },
     ],
-    triggers: triggers(), props: props(), events: bindings(), scenes: scenes(), steps: steps(),
+    triggers: triggers(), props: [...props(), ...BAGNE_SCROLLS.map((p) => ({ ...p, k: 'parchemin' }))], events: bindings(), scenes: scenes(), steps: steps(),
     heroStarts: [
       { k: 'seiche', x: -83, z: 68 }, { k: 'murene', x: -70, z: 68, locked: true }, { k: 'crabe', x: -59, z: 68, locked: true }, { k: 'calamar', x: 0, z: 0, locked: true, lv: 3 },
     ],

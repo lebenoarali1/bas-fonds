@@ -100,3 +100,12 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Lorsqu'un niveau contient des casernes, seules les casernes ouvertes constituent les emplacements de renforts. Le délai de sortie est de 3 secondes ; les autres niveaux conservent le délai générique de 10 secondes.
 - Les liaisons `closes` sont normalisées, validées et éditables dans l'éditeur. La géométrie des casernes est une structure cylindrique de 6 m de diamètre et 9 m de haut.
 - Les tests unitaires couvrent la règle de délai, l'inertie, l'état ouvert et la relation levier/casernes. La validation navigateur reste à exécuter.
+
+## UI13 - Parchemins tutoriels intégrés
+
+- Les huit sujets demandés sont placés le long du tracé praticable du Bagne : donner un ordre, file d’ordres, caméra, altitudes, vision des gardes, objets, pouvoirs, combat et secours.
+- Chaque point est mesuré entre 4 et 8 m du tracé. Identifiants de six caractères au plus, titre de 30 caractères au plus, texte plafonné à 280 caractères.
+- Le ramassage se fait au contact d’un héros libre ; le parchemin est retiré du monde et son événement `parchemin_<id>` est enregistré dans les événements de sauvegarde.
+- Le lecteur ouvre la pause automatiquement ; Enter, Échap, le bouton Fermer ou le fond du lecteur ferment la lecture. La bibliothèque Parchemins du menu Pause permet de relire les textes ramassés. Les marqueurs de touches suivent le mapping courant.
+- Le format de niveau reste en v1 ; les anciennes cartes sans parchemins ne changent pas. UI14 (carte détaillée) reste à cadrer, ATE14 (jet d’eau) reste hors périmètre.
+- Validation navigateur de la collecte, de la lecture, de la restauration de vitesse et de la persistance encore à exécuter.

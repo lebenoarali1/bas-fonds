@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bagne, validateLevel, normalizeLevel, BUILTIN_LEVELS, LIMITS, teamOf, heroLock } from '../src/level.js';
-import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PILLAR_R, PILLAR_H, WALL_NORTH_H, WALL_SOUTH_H, WALL_BIG_H, LIGHTHOUSE_PILLAR_H, PRISON_ROOF_Y, WINDOWS, LIGHT_FX, BAGNE_TRIALS } from '../src/mission1.js';
+import { BAGNE_ROUTE, BAGNE_ROUTE_SPEC, BAGNE_LENGTH, pathLength, pillarLine, PILLAR_R, PILLAR_H, WALL_NORTH_H, WALL_SOUTH_H, WALL_BIG_H, LIGHTHOUSE_PILLAR_H, PRISON_ROOF_Y, WINDOWS, LIGHT_FX, BAGNE_TRIALS, BAGNE_SCROLLS } from '../src/mission1.js';
 import { obstaclesOf, obsDist, HERO_R } from '../src/level.js';
 import { DIALOG, SPEAKER_IDS } from '../src/dialog.js';
 import { propStart } from '../src/props.js';
@@ -78,6 +78,28 @@ function clearance(route) {
   }
   return m;
 }
+
+test('UI13 : huit parchemins du Bagne, chacun à 4–8 m du tracé praticable et avec un texte limité', () => {
+  assert.equal(BAGNE_SCROLLS.length, 8);
+  const pointDistance = (p) => {
+    let best = Infinity;
+    for (let i = 1; i < BAGNE_ROUTE.length; i++) {
+      const [ax, az] = BAGNE_ROUTE[i - 1], [bx, bz] = BAGNE_ROUTE[i];
+      const dx = bx - ax, dz = bz - az, wx = p.x - ax, wz = p.z - az;
+      const t = Math.max(0, Math.min(1, (wx * dx + wz * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(p.x - (ax + t * dx), p.z - (az + t * dz)));
+    }
+    return best;
+  };
+  assert.deepEqual(BAGNE_SCROLLS.map((p) => p.id), ['ordres', 'file', 'camera', 'alt', 'zones', 'objets', 'skill', 'combat']);
+  assert.ok(BAGNE_SCROLLS.every((p) => p.id.length <= 6 && p.title.length <= 30 && p.text.length <= 280 && p.text.length > 0));
+  BAGNE_SCROLLS.forEach((p) => {
+    const d = pointDistance(p);
+    assert.ok(d >= 4 && d <= 8, p.id + ' : ' + d.toFixed(2) + ' m du tracé');
+  });
+  assert.equal(L.props.filter((p) => p.k === 'parchemin').length, 8);
+  assert.equal(L.props.length, 26, '18 objets existants et 8 parchemins');
+});
 
 test('tracé de l\'annexe : 318 m, mais il coupe des bouts de murs ; tracé praticable : même départ et même sortie, 1 m de marge', () => {
   assert.ok(Math.abs(pathLength(BAGNE_ROUTE_SPEC) - BAGNE_LENGTH) < 1, String(pathLength(BAGNE_ROUTE_SPEC)));
