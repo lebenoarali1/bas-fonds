@@ -49,6 +49,7 @@ import { GrainShader } from './postfx.js';
 import { createViewer } from './viewer.js';
 import { drawPlan, planSize } from './plan.js';
 import { ATTACK_PERIOD, APPROACH_T, DEAD_LIFT, DEAD_ROLL, DEAD_PITCH, attackPose, placePrey, placeVictim, stageDistance, biteHeight } from './attack.js';
+import { CHASE, startChase, chaseStep } from './combat.js';
 import { SPECIES, RAIE_AMBIANCE_SCALE, castsGroundShadow, fixedLevelOf, isSky, colorOf } from './species.js';
 import { geo, applyCreatureLod, buildCreature, dropCreature, makeMurene, makeCrabe, makeSeiche, makeBaudroie, makeLampion, makeMeduse, makeCalamar, makeRequin, makeHomard, makeGlobe, makeTortue, makeRaie, makeHippocampe, makeBaleine, makeLurker, MAKERS, styleCreature } from './creatures.js';
 import { AMBUSH, ambushTarget, ambushSpot, ambushPhase } from './ambush.js';
@@ -1072,7 +1073,7 @@ function addEnemy(kind, pts, heading = 0, o = {}) {
   const ch = CHARS[kind] || {}, vm = ch.vision ?? 1, d = vm === 1 && ch.speed == null ? ENEMY_DEF[kind] : { ...ENEMY_DEF[kind], range: ENEMY_DEF[kind].range * vm, sph: ENEMY_DEF[kind].sph * vm, speed: ch.speed ?? ENEMY_DEF[kind].speed };
   const c = buildCreature(d.make), lv = fixedLevelOf(kind) ?? o.level ?? 0, sky = isSky(kind);
   styleCreature(c, SPECIES[kind].base, ch);
-  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
+  const e = { harmless: !isEnemy(kind, CHARS), kind, d, c, g: c.g, fan: null, fan2: null, zone: null, lv, x: pts[0][0], z: pts[0][1], heading, h0: heading, scan: 0, mv: 0, alert: 0, gauge: 0, inv: null, last: null, chase: null, chaseRoute: null, chaseRouteAt: 0, chaseRouteTarget: null, zoneOn: false, patrol: new Patrol(pts, d.speed, { still: d.still, amp: o.amp ?? (d.still ? 2.4 : 0.7), sp: d.still ? 0.5 : 1.6, wait: d.wait }), shadow: shadowFor(kind, d.blob), yaw: heading, test: !!o.test, spawned: !!o.spawned, sky, base: o.rad ?? d.sph };
   e.grp = o.grp || ''; e.vm = 1; e.hunter = !!o.hunter; e.retreat = null;
   const vs = game.vision;
   if (lv <= 1) { const sh = coneShape(d, vs, opts.cones); e.fan = makeFan(sh.range, sh.fov); if (lv === 1) e.fan2 = makeFan(sh.range, sh.fov, LV_H + 0.14); }
@@ -3024,6 +3025,54 @@ function stepInvestigation(e, dt) {
   else { e.mv = 0; if (d > 0.5) e.heading = Math.atan2(dx, dz); e.scan = Math.sin(r.t * 1.8) * 0.8; }
 }
 /**
+ * Déplace un garde vers un point en suivant le chemin le plus court qui évite la roche et les obstacles à son altitude.
+ * La vitesse reste celle de sa ronde, multipliée par le réglage de poursuite.
+ * @param {any} e garde mobile
+ * @param {{x:number,z:number}} target destination
+ * @param {number} dt pas de simulation
+ * @returns {boolean} vrai lorsque le garde a atteint le dernier point
+ */
+function moveGuardAlongRoute(e, target, dt) {
+  const changed = !e.chaseRouteTarget || Math.hypot(target.x - e.chaseRouteTarget.x, target.z - e.chaseRouteTarget.z) > 1;
+  if (!e.chaseRoute || changed) {
+    const blocked = (x, z) => obstacles.some((o) => blocksAt(o, e.lv) && obsDist(o, x, z) < o.r + 0.35);
+    e.chaseRoute = WALK.route(e.x, e.z, target.x, target.z, 0.8, blocked);
+    e.chaseRouteAt = 0;
+    e.chaseRouteTarget = { x: target.x, z: target.z };
+  }
+  while (e.chaseRouteAt < e.chaseRoute.length) {
+    const p = e.chaseRoute[e.chaseRouteAt];
+    if (Math.hypot(p[0] - e.x, p[1] - e.z) > 0.35) break;
+    e.chaseRouteAt++;
+  }
+  if (e.chaseRouteAt >= e.chaseRoute.length) { e.mv = 0; return true; }
+  const p = e.chaseRoute[e.chaseRouteAt], dx = p[0] - e.x, dz = p[1] - e.z, d = Math.hypot(dx, dz);
+  if (d < 0.01) { e.mv = 0; return false; }
+  e.heading = Math.atan2(dx, dz);
+  const st = Math.min(d, e.patrol.speed * CHASE.speedK * dt);
+  e.x += dx / d * st; e.z += dz / d * st; e.mv = 1; e.scan = lerp(e.scan, 0, 0.1);
+  return false;
+}
+
+/**
+ * Fait avancer la poursuite d'un garde : dernière position vue, recherche, retour au point de ronde.
+ * Les gardes immobiles et les créatures aériennes sont exclus lors de la création de l'état.
+ * @param {any} e garde en poursuite
+ * @param {number} dt pas de simulation
+ */
+function stepGuardChase(e, dt) {
+  const r = chaseStep(e.chase, { x: e.x, z: e.z }, e.patrol.pts, dt);
+  e.chase = r.state;
+  if (r.done) {
+    e.chase = null; e.chaseRoute = null; e.chaseRouteTarget = null;
+    e.patrol.i = nearestPoint(e.patrol.pts, e.x, e.z); e.patrol.wait = 0; e.mv = 0; e.scan = 0;
+    return;
+  }
+  if (r.target) moveGuardAlongRoute(e, r.target, dt);
+  else { e.mv = 0; e.scan = Math.sin(T * 1.8) * 0.8; }
+}
+
+/**
  * Retire un garde de la scène et libère ses ressources (zone, anneau, étiquette, modèle).
  * @param {any} e garde à retirer
  */
@@ -3731,6 +3780,7 @@ function stepWorld(rdt, raw) {
     const d = e.d, lv = e.lv;
     if (game.state !== 'edit' && !e.demo && !e.atk && !game.freeze) {
       if (e.hunter && e.retreat) stepRetreat(e, dt);
+      else if (e.chase) stepGuardChase(e, dt);
       else if (e.alert <= 0 && e.gauge > 0 && e.last) { e.mv = 0; e.scan = 0; e.heading = Math.atan2(e.last.x - e.x, e.last.z - e.z); }
       else if (e.inv && (e.alert <= 0 || e.hunter)) stepInvestigation(e, dt);
       else { e.inv = null; e.patrol.step(e, dt); }
@@ -3762,6 +3812,11 @@ function stepWorld(rdt, raw) {
     if (first) { e.last = { x: first.pos.x, z: first.pos.y }; lastSeen = { x: first.pos.x, z: first.pos.y }; if (e.hunter && !e.retreat) e.inv = { x: first.pos.x, z: first.pos.y, phase: 'go', t: 0, stay: ALERT_COST.search }; }
     if (live && !e.demo && !e.atk && !e.harmless) {
       const r = gaugeStep({ g: e.gauge, alert: e.alert }, tFill, dt); e.gauge = r.g; e.alert = r.alert;
+      if (first && e.alert > 0 && !e.patrol.still && !e.sky && e.kind !== 'meduse' && !e.inv && !e.hunter) {
+        if (!e.chase) e.chase = startChase(e.last, e.patrol.pts, { x: e.x, z: e.z });
+        else { e.chase.phase = 'go'; e.chase.x = first.pos.x; e.chase.z = first.pos.y; e.chase.t = 0; }
+        e.chaseRoute = null; e.chaseRouteTarget = null;
+      }
       if (r.fired) { if (!e.hunter) e.inv = null; detected(d.label + ' (niveau ' + lv + ') : ' + first.name + ' repéré', e); }
       if (first && e.alert > 0) {
         first.seenT = DET.hold;
