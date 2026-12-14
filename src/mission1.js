@@ -221,7 +221,7 @@ function props() {
     { id: 'levierB', k: 'levier', x: -30, z: 70, lv: 2, t: 2, ev: 'levier_B', opens: ['herseB'] },
     { id: 'caserneNord', k: 'caserne', x: -36, z: 46, st: 'open' },
     { id: 'caserneSud', k: 'caserne', x: 60, z: 38, st: 'open' },
-    { id: 'levierCasernes', k: 'levier', x: 48, z: 56, who: ['crabe'], lv: 1, t: 2, ev: 'casernes_fermees', closes: ['caserneNord', 'caserneSud'] },
+    { id: 'levierCasernes', k: 'levier', x: 48, z: 56, who: ['crabe'], lv: 1, t: 2, closes: ['caserneNord', 'caserneSud'] },
     { id: 'cageCalamar', k: 'cage', x: 0, z: 0, lv: 3, who: ['murene'], t: 3, ev: 'calamar_libre' },
     { id: 'lampe', k: 'lampe', x: 0, z: 0, lv: 4, who: ['murene'], t: 3, ev: 'lampe' },
     { id: 'registre', k: 'registre', x: 10, z: -42, who: ['calamar'], t: 4, ev: 'registre_lu' },

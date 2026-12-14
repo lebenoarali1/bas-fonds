@@ -128,6 +128,9 @@ test('props : herse du bloc B fermée de 28 m, grande herse ouverte, plafond, ma
   const barracksLever = L.props.find((q) => q.id === 'levierCasernes');
   assert.deepEqual(barracksLever.closes, ['caserneNord', 'caserneSud']);
   assert.deepEqual(barracksLever.who, ['crabe']); assert.equal(barracksLever.lv, 1);
+  assert.ok(Math.hypot(barracksLever.x - L.props.find((q) => q.id === 'caserneSud').x, barracksLever.z - L.props.find((q) => q.id === 'caserneSud').z) >= 10);
+
+  assert.deepEqual(barracksLever.who, ['crabe']); assert.equal(barracksLever.lv, 1);
 });
 
 test('aller-retour de fichier : normaliser le JSON de la carte ne change rien', () => {
