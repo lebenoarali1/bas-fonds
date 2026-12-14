@@ -36,13 +36,21 @@ test('sélection, carte générée et éditeur', { timeout: 900000 }, async (t) 
       const c = await counts(); assert.equal(c.o, 0); assert.equal(c.en, 0);
     });
 
-    await step('éditeur : le clic molette déplace la vue, il ne la fait pas pivoter', async () => {
+    await step('éditeur : le clic molette tourne la vue, Maj + molette la déplace et les flèches déplacent en continu', async () => {
       const v0 = await ev('({ yaw: __sea.camS.yawT, x: __sea.camS.tx, z: __sea.camS.tz })');
       await page.mouse.move(600, 400); await page.mouse.down({ button: 'middle' }); await page.mouse.move(680, 380, { steps: 5 }); await page.mouse.up({ button: 'middle' }); await wait(400);
       const v1 = await ev('({ yaw: __sea.camS.yawT, x: __sea.camS.tx, z: __sea.camS.tz })');
-      assert.equal(v1.yaw, v0.yaw, 'pas de rotation dans l\'éditeur');
-      assert.ok(Math.hypot(v1.x - v0.x, v1.z - v0.z) > 1, 'la vue a bougé : ' + JSON.stringify([v0, v1]));
-      await ev(`(() => { __sea.camS.tx = ${v0.x}; __sea.camS.tz = ${v0.z}; })()`); await wait(300); // les étapes suivantes comptent sur la vue d'origine
+      assert.ok(Math.abs(v1.yaw - v0.yaw) > 0.2, 'la molette centrale fait tourner la vue');
+      assert.ok(Math.hypot(v1.x - v0.x, v1.z - v0.z) < 0.1, 'la rotation ne déplace pas le centre');
+      const p0 = await ev('({ x: __sea.camS.tx, z: __sea.camS.tz })');
+      await page.keyboard.down('Shift'); await page.mouse.wheel(0, 180); await page.keyboard.up('Shift'); await wait(250);
+      const p1 = await ev('({ x: __sea.camS.tx, z: __sea.camS.tz })');
+      assert.ok(Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1, 'Maj + molette panoramique la vue');
+      const p2 = p1;
+      await page.keyboard.down('ArrowUp'); await wait(350); await page.keyboard.up('ArrowUp'); await wait(200);
+      const p3 = await ev('({ x: __sea.camS.tx, z: __sea.camS.tz })');
+      assert.ok(Math.hypot(p3.x - p2.x, p3.z - p2.z) > 0.5, 'flèche maintenue : déplacement continu');
+      await ev(`(() => { __sea.camS.tx = ${v0.x}; __sea.camS.tz = ${v0.z}; __sea.camS.yawT = ${v0.yaw}; })()`); await wait(300); // restaurer la vue pour les étapes suivantes
     });
 
     await step('PNJ : posé, sa trajectoire apparaît à la sélection et se modifie', async () => {

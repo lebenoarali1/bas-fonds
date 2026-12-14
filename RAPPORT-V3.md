@@ -85,3 +85,10 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Un héros pris dans le filet peut maintenant être secouru par un allié en 3 s ou se libérer seul après 10 s. Sa jauge de secours et son état sont visibles dans la barre des héros.
 - Un garde en alerte qui rejoint le héros entravé à 3 m ou moins déclenche la morsure, qui suit ensuite le mode de combat choisi. En mode dévoration, la mort définitive survient après l'animation de morsure et le dialogue SCN08.
 - Les règles de seuil de morsure sont testées dans `tests/combat.test.js`. Validation navigateur à venir.
+
+## NIV30 - caméra éditeur
+
+- La molette centrale fait maintenant tourner la caméra dans l'éditeur comme en jeu.
+- Maj + molette déplace le centre de vue latéralement.
+- Flèches et WASD pilotent un déplacement continu dans l'éditeur ; Maj + flèche garde la priorité pour déplacer l'objet sélectionné.
+- Un test E2E couvre ces trois interactions et restaure le cadrage initial à la fin de son étape.

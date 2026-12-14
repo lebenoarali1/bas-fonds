@@ -1280,7 +1280,7 @@ let camAlt = 0;
  */
 function updateCam(rdtCam = 0) {
   camS.yaw = lerp(camS.yaw, camS.yawT, 0.14);
-  if (game.state === 'play' && !cinemaOn()) {
+  if ((game.state === 'play' || game.state === 'edit') && !cinemaOn()) {
     const p = panStep(panHeld, camS.yaw, camS.dist, rdtCam);
     if (p.dx || p.dz) { camS.tx = clamp(camS.tx + p.dx, -PAN, PAN); camS.tz = clamp(camS.tz + p.dz, -PAN, PAN); camGoto = null; }
   }
@@ -1375,7 +1375,7 @@ canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefaul
 canvas.addEventListener('pointerdown', (e) => {
   if (game.state === 'atelier') { canvas.setPointerCapture(e.pointerId); viewer.pointer('down', e); return; }
   if (bench.on) return;
-  if (e.button === 1 && (game.state === 'play' || game.state === 'paused') && rotDrag == null) { e.preventDefault(); rotDrag = { id: e.pointerId, x: e.clientX }; canvas.setPointerCapture(e.pointerId); hideHint(); camGoto = null; return; }
+  if (e.button === 1 && (game.state === 'play' || game.state === 'paused' || game.state === 'edit') && rotDrag == null) { e.preventDefault(); rotDrag = { id: e.pointerId, x: e.clientX }; canvas.setPointerCapture(e.pointerId); hideHint(); camGoto = null; return; }
   if (game.state === 'edit' && e.button === 0 && ptrs.size === 0 && edDrag == null) { edDrag = e.pointerId; canvas.setPointerCapture(e.pointerId); editor.pointer('down', e); return; }
   canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   hideHint(); camGoto = null;
@@ -1410,7 +1410,17 @@ function endPtr(e) {
   if (ptrs.size === 0) tapStart = null; pinch0 = 0;
 }
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', (e) => { if (rotDrag && rotDrag.id === e.pointerId) { rotDrag = null; return; } if (edDrag === e.pointerId) { edDrag = null; editor.pointer('cancel', e); return; } ptrs.delete(e.pointerId); moved = true; });
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (game.state === 'atelier') { viewer.wheel(e); return; } camS.dist = clamp(camS.dist * (1 + Math.sign(e.deltaY) * 0.08), 22, game.state === 'edit' ? 300 : 190); }, { passive: false });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (game.state === 'atelier') { viewer.wheel(e); return; }
+  if (game.state === 'edit' && e.shiftKey) {
+    const k = camS.dist * 0.004 * e.deltaY;
+    camS.tx = clamp(camS.tx + Math.cos(camS.yaw) * k, -PAN, PAN);
+    camS.tz = clamp(camS.tz - Math.sin(camS.yaw) * k, -PAN, PAN);
+    camGoto = null; return;
+  }
+  camS.dist = clamp(camS.dist * (1 + Math.sign(e.deltaY) * 0.08), 22, game.state === 'edit' ? 300 : 190);
+}, { passive: false });
 const rc = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
 /**
  * Trouve le point du fond marin visé par un rayon, par pas puis dichotomie.
@@ -1706,7 +1716,13 @@ function nextHero() { for (let k = 1; k <= HEROES.length; k++) { const j = (sele
 function toggleMute() { const m = audio.toggleMute(); opts.muted = m; store.set('opts', opts); toast(m ? 'Son coupé' : 'Son activé', true); }
 window.addEventListener('keydown', (e) => {
   if (ui.capturing) return;
-  if (game.state === 'edit' && !bench.on && !$('#rep').classList.contains('on')) { audio.unlock(); if (editor.key(e)) e.preventDefault(); return; }
+  if (game.state === 'edit' && !bench.on && !$('#rep').classList.contains('on')) {
+    audio.unlock();
+    if (PAN_CODES[e.code] && !e.shiftKey && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement)) {
+      e.preventDefault(); panHeld[PAN_CODES[e.code]] = true; hideHint(); return;
+    }
+    if (editor.key(e)) e.preventDefault(); return;
+  }
   if (e.ctrlKey || e.metaKey || e.altKey || bench.on || $('#rep').classList.contains('on')) return;
   audio.unlock();
   if (PAN_CODES[e.code] && game.state === 'play' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); panHeld[PAN_CODES[e.code]] = true; hideHint(); return; }
