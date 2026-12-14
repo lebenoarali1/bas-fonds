@@ -1483,7 +1483,7 @@ function onTap(cx, cy) {
     if (g) castSkill(aim.i, { x: g.x, z: g.z });
     return;
   }
-  let best = -1, bd: number = ACT.heroPx, eb = null, ebd = 46;
+  let best = -1, bd = ACT.heroPx + 0, eb = null, ebd = 46;
   HEROES.forEach((h, i) => { if (!isFree(h)) return; v3.set(h.pos.x, h.g.position.y + 0.9, h.pos.y).project(cam); const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < bd) { bd = d; best = i; } });
   ENEMIES.forEach((e) => { if (!e.g.visible) return; v3.set(e.g.position.x, e.g.position.y + 0.9, e.g.position.z).project(cam); if (v3.z > 1) return; const sx = (v3.x * 0.5 + 0.5) * W, sy = (-v3.y * 0.5 + 0.5) * Hh, d = Math.hypot(sx - px, sy - py); if (d < ebd) { ebd = d; eb = e; } });
   if (best >= 0 && (!eb || bd <= ebd)) { select(best); lastTap = null; return; }

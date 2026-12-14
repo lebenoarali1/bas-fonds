@@ -109,3 +109,11 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - Le lecteur ouvre la pause automatiquement ; Enter, Échap, le bouton Fermer ou le fond du lecteur ferment la lecture. La bibliothèque Parchemins du menu Pause permet de relire les textes ramassés. Les marqueurs de touches suivent le mapping courant.
 - Le format de niveau reste en v1 ; les anciennes cartes sans parchemins ne changent pas. UI14 (carte détaillée) reste à cadrer, ATE14 (jet d’eau) reste hors périmètre.
 - Validation navigateur de la collecte, de la lecture, de la restauration de vitesse et de la persistance encore à exécuter.
+
+
+## État des derniers incréments graphiques et d'interaction
+
+- ACT19 : boîtes englobantes projetées et marge de 28 px, clic héros de 24 px, infobulle, sélection automatique du héros éligible le plus proche, et ordres « utiliser » exécutables à la reprise depuis la pause. La préférence H et le choix automatique sont mémorisés dans les options.
+- GRA05 : les herses sont reconstruites en corail noir ramifié et algues tubulaires ; la constante `HERSE_STYLE` permet de restaurer le modèle fer.
+- GRA06 : les cinq familles de gardes reçoivent une teinte sombre commune. Le mélange est fixé à 0,75 pour garantir le contraste minimal 3:1 sur la pierre claire de référence, y compris le poisson-globe jaune. Les héros et PNJ neutres ne reçoivent pas cette teinte.
+- Les tests visuels automatisés vérifient le contraste des cinq espèces, le changement de matériaux sans changement de gabarit et la géométrie des herses. Validation de rendu en navigateur et essai tactique humain encore nécessaires.
