@@ -48,7 +48,7 @@ export function canStartShot(v) {
 /**
  * Crée l'état initial d'une poursuite vers la dernière position vue.
  * @param {{x:number,z:number}} last dernière position
- * @param {{x:number,z:number}[]} patrol points de ronde
+ * @param {number[][]} patrol points de ronde
  * @param {{x:number,z:number}} pos position courante du garde
  * @returns {{phase:string,x:number,z:number,t:number,anchor:number}}
  */
@@ -76,7 +76,7 @@ export function nearestPatrol(patrol, x, z) {
  * La laisse de 30 m est mesurée depuis le point de ronde le plus proche.
  * @param {{phase:string,x:number,z:number,t:number,anchor:number}|null} state état actuel
  * @param {{x:number,z:number}} pos position du garde
- * @param {{x:number,z:number}[]} patrol points de ronde
+ * @param {number[][]} patrol points de ronde
  * @param {number} dt pas de simulation
  * @returns {{state:any,target:{x:number,z:number}|null,done:boolean}}
  */

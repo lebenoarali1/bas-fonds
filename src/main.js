@@ -3007,6 +3007,7 @@ function emitNoise(n) {
   let c = 0;
   ENEMIES.forEach((e) => {
     if (e.kind === 'meduse' || e.harmless || e.sky || e.demo || e.atk || e.alert > 0 || !hearsNoise(n, e.x, e.z) || !WALK.clear(e.x, e.z, n.x, n.z)) return;
+    if (n.source === 'guard_call') e.callMuted = CALL.cool;
     e.inv = { x: n.x, z: n.z, phase: e.patrol.still ? 'look' : 'go', t: 0 }; c++;
   });
   return c;
@@ -3139,7 +3140,7 @@ function stepGuardShot(e, dt, wy) {
   const shot = e.shot; if (!shot) return;
   if (shot.phase === 'aim') {
     const h = shot.hero, blind = INK.length > 0 && inkOn(INK, T, e.x, e.z);
-    if (!isFree(h) || game.attack === 'off' || alarmT > 0 || blind || sight(e, h, wy) === null) { clearGuardShot(e); return; }
+    if (!isFree(h) || game.attack === 'off' || alarmT > 0 || blind || sightAt(e, h.pos.x, h.g.position.y, h.pos.y, h.alt, h.camo, wy) === null) { clearGuardShot(e); return; }
     const from = new THREE.Vector3(e.x, wy + 0.4, e.z);
     const to = new THREE.Vector3(h.g.position.x, h.g.position.y, h.g.position.z);
     shot.trace.geometry.setFromPoints([from, to]);
