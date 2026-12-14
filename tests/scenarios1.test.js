@@ -31,7 +31,7 @@ test('tous les scénarios de la mission 1 répondent PASS', () => {
 test('un héros de test qui monte trop haut fait échouer les murs de 28 m et la traversée', () => {
   const bad = HEROES.map((h) => (h.id === 'calamar' ? { ...h, lvMax: 5 } : h)), list = mission1Scenarios(bad);
   const names = list.filter(([, fn]) => fn().status === 'fail').map(([n]) => n);
-  assert.deepEqual(names, ['Mission 1 : murs de 12 m et 28 m et altitude', 'Mission 1 : traversée de la cour, voie basse et voie haute']);
+  assert.deepEqual(names, ['Mission 1 : murs de 9 m, 12 m et 28 m et altitude', 'Mission 1 : traversée de la cour, voie basse et voie haute']);
 });
 
 test('la marge du tracé praticable est positive, celle d\'un tracé qui coupe un mur est négative', () => {
