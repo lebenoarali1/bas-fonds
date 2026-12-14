@@ -42,19 +42,19 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
       assert.equal(await ev('__sea.camS.yawT'), y2);
     });
 
-    await step('redescente automatique : environ 3 m par seconde, bien plus lente que la plongée', async () => {
+    await step('redescente automatique : un palier en 2,7 s, bien plus lente que la plongée', async () => {
       const hi = await ev('__sea.HEROES.findIndex((h) => h.active)'); assert.ok(hi >= 0, 'un héros qui redescend tout seul');
       const H = `__sea.HEROES[${hi}]`;
-      await ev(`(() => { const h = ${H}; h.lvl = 1; h.alt = 8; h.lvT = 0.05; h.autoDown = false; })()`);
+      await ev(`(() => { const h = ${H}; h.lvl = 1; h.alt = ${LV_H}; h.lvT = 0.05; h.autoDown = false; })()`);
       await until(page, `${H}.autoDown === true`, 60);
       const a0 = await ev(`${H}.alt`), t0 = await ev('__sea.T');
       await settle(page, 1.2);
       const a1 = await ev(`${H}.alt`), t1 = await ev('__sea.T'), v = (a0 - a1) / (t1 - t0);
-      assert.ok(v > 2.4 && v < 3.6, 'vitesse de redescente ' + v.toFixed(2) + ' m/s');
+      assert.ok(Math.abs(v - LV_H / 2.7) < 0.25, 'vitesse de redescente ' + v.toFixed(2) + ' m/s');
       await until(page, `${H}.alt === 0`, 120);
       assert.equal(await ev(`${H}.autoDown`), false, 'le drapeau retombe à l\'arrivée');
       // la plongée voulue reste vive
-      await ev(`(() => { const h = ${H}; h.lvl = 1; h.alt = 8; h.lvT = 9; })()`); await ev(`__sea.dive(${hi})`);
+      await ev(`(() => { const h = ${H}; h.lvl = 1; h.alt = ${LV_H}; h.lvT = 9; })()`); await ev(`__sea.dive(${hi})`);
       const t2 = await ev('__sea.T'); await until(page, `${H}.alt < 2`, 60);
       assert.ok(await ev(`__sea.T - ${t2}`) < 1.2, 'plongée manuelle rapide');
       assert.equal(await ev(`${H}.autoDown`), false);
@@ -63,7 +63,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     await step('baleine : en plein ciel au dessus des falaises, ne détecte personne', async () => {
       const p = await ev('({ x: __sea.HEROES[1].pos.x, z: __sea.HEROES[1].pos.y })');
       const w = await ev(`(() => { const e = __sea.spawnGuard('baleine', 4, ${p.x}, ${p.z}, 0); return __sea.ENEMIES.indexOf(e); })()`);
-      await ev('(() => { const h = __sea.HEROES[1]; h.lvl = 4; h.alt = 32; h.lvT = 30; })()');
+      await ev('(() => { const h = __sea.HEROES[1]; h.lvl = 4; h.alt = 24; h.lvT = 30; })()');
       const alerts = await ev('__sea.game.alerts'); await settle(page, 1.2);
       const r = await ev(`(() => { const e = __sea.ENEMIES[${w}], h = __sea.HEROES[1]; return { sky: e.sky, y: e.g.position.y, alert: e.alert, sees: __sea.seesHero(e, h, e.g.position.y), cliff: Math.max(__sea.H(110, 0), __sea.H(0, 110), __sea.H(-115, 20)), hy: h.g.position.y }; })()`);
       assert.equal(r.sky, true);
@@ -77,11 +77,12 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     await step('brouillard de vision : décor assombri loin des héros, gardes lointains cachés', async () => {
       await ev('__sea.game.god = true'); await ev('__sea.setOpt("fow", false)'); await settle(page, 0.5);
       assert.equal(await ev('__sea.fowOn'), false);
-      const bright = await meanLuma(page);
+      
       const far = await ev('(() => { const h = __sea.HEROES[0]; const e = __sea.spawnGuard("requin", 1, h.pos.x + 90, h.pos.y, 0); return __sea.ENEMIES.indexOf(e); })()');
       const near = await ev('(() => { const h = __sea.HEROES[0]; const e = __sea.spawnGuard("requin", 1, h.pos.x, h.pos.y + 12, 0); return __sea.ENEMIES.indexOf(e); })()');
       await settle(page, 0.4);
       assert.equal(await ev(`__sea.ENEMIES[${far}].g.visible`), true, 'sans brouillard, tout est visible');
+      const bright = await meanLuma(page);
       await ev('__sea.setOpt("fow", true)'); await settle(page, 0.6);
       assert.equal(await ev('__sea.fowOn'), true);
       assert.equal(await ev(`__sea.ENEMIES[${far}].g.visible`), false, 'garde lointain caché');
@@ -99,7 +100,7 @@ test('caméra, descente, baleine, brouillard, options debug et mode attaque', { 
     await step('panneau debug : brouillard, mode attaque, son, gardes figés, reflets, réglages enregistrés', async () => {
       await page.keyboard.press('F9'); await page.waitForSelector('button:text-is("Brouillard de vision")', { state: 'visible' });
       const flag = (k) => ev(`JSON.parse(localStorage.getItem('sls.opts') || '{}').${k}`);
-      assert.equal(await ev('__sea.game.fow'), false); assert.equal(await ev('__sea.game.attack'), 'off');
+      assert.equal(await ev('__sea.game.fow'), false); assert.equal(await ev('__sea.game.attack'), 'devore');
       await page.click('button:text-is("Brouillard de vision")'); await settle(page, 0.3);
       assert.equal(await ev('__sea.game.fow'), true); assert.equal(await flag('fow'), true); assert.equal(await ev('__sea.fowOn'), true);
       await page.click('button:text-is("Brouillard de vision")'); assert.equal(await ev('__sea.game.fow'), false); assert.equal(await flag('fow'), false);
