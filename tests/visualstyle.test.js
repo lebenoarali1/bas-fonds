@@ -53,7 +53,8 @@ test('les herses sont en corail noir et algues, avec un unique groupe mobile', (
     assert.ok(bars.children.length > 10, 'tronc, ramifications et algues');
     assert.ok(bars.children.some((object) => object.geometry?.type === 'TubeGeometry'), 'algues tubulaires');
   } finally {
-    gate.traverse((object) => {
+    gate.traverse((node) => {
+      const object = /** @type {any} */ (node);
       if (object.geometry) object.geometry.dispose();
       const material = object.material;
       if (Array.isArray(material)) material.forEach((item) => item.dispose());

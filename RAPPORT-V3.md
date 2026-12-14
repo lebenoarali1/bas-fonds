@@ -117,3 +117,5 @@ La carte détaillée UI14 et le jet d'eau ATE14 restent hors périmètre, confor
 - GRA05 : les herses sont reconstruites en corail noir ramifié et algues tubulaires ; la constante `HERSE_STYLE` permet de restaurer le modèle fer.
 - GRA06 : les cinq familles de gardes reçoivent une teinte sombre commune. Le mélange est fixé à 0,75 pour garantir le contraste minimal 3:1 sur la pierre claire de référence, y compris le poisson-globe jaune. Les héros et PNJ neutres ne reçoivent pas cette teinte.
 - Les tests visuels automatisés vérifient le contraste des cinq espèces, le changement de matériaux sans changement de gabarit et la géométrie des herses. Validation de rendu en navigateur et essai tactique humain encore nécessaires.
+
+- Un parcours E2E ACT19 est ajouté : le survol montre le héros autorisé, le clic auto-sélectionne ce héros, l’ordre est numéroté « u » dans la file et l’activation démarre à la reprise.
