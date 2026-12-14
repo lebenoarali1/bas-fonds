@@ -65,7 +65,7 @@ const EV_NAMES = { scene: 'Jouer une scène', unlock: 'Déverrouiller un héros'
 const HERO_NAMES = { murene: 'Murène', crabe: 'Crabe', calamar: 'Calamar', seiche: 'Seiche' };
 const TRIG_COL = { msg: 0x6fc3ff, alarm: 0xff4a3a, win: 0xffd25a, hurt: 0xc77dff };
 /** Couleurs des objets interactifs et des héros dans l'éditeur. */
-const PROP_COL = { cle: 0xe9c46a, levier: 0xff6a4a, cage: 0x9fb4c4, registre: 0xf2e8c9, ratelier: 0xc08a50, filet: 0xcfd8dc, herse: 0xff9f43, lanterne: 0xffcf5a, treuil: 0xa0a8b0, lampe: 0xfff3b0 };
+const PROP_COL = { cle: 0xe9c46a, levier: 0xff6a4a, cage: 0x9fb4c4, registre: 0xf2e8c9, ratelier: 0xc08a50, filet: 0xcfd8dc, herse: 0xff9f43, lanterne: 0xffcf5a, treuil: 0xa0a8b0, lampe: 0xfff3b0, caserne: 0x687b82 };
 const HERO_COL = { murene: 0x6fcf7a, crabe: 0xf0693a, calamar: 0xe06fb0, seiche: 0xe9c46a };
 /** Clés des héros dans l'ordre de la barre des héros. */
 const HERO_KEYS = ['murene', 'crabe', 'calamar', 'seiche'];
@@ -363,7 +363,7 @@ export function createEditor(api) {
     const s = ed.sel; if (!s) return false; const L = ed.L;
     if (s.kind === 'start' || s.kind === 'objective') { api.toast('Le départ et l\'objectif ne se suppriment pas : déplacez-les', true); return false; }
     const label = 'Supprimer';
-    if (s.kind === 'prop') { const id = (L.props || [])[s.i] && L.props[s.i].id; L.props.splice(s.i, 1); L.props.forEach((p) => { if (p.opens) { p.opens = p.opens.filter((v) => v !== id); if (!p.opens.length) delete p.opens; } }); if (!L.props.length) delete L.props; }
+    if (s.kind === 'prop') { const id = (L.props || [])[s.i] && L.props[s.i].id; L.props.splice(s.i, 1); L.props.forEach((p) => { if (p.opens) { p.opens = p.opens.filter((v) => v !== id); if (!p.opens.length) delete p.opens; } if (p.closes) { p.closes = p.closes.filter((v) => v !== id); if (!p.closes.length) delete p.closes; } }); if (!L.props.length) delete L.props; }
     else if (s.kind === 'hstart') { L.heroStarts.splice(s.i, 1); if (!L.heroStarts.length) delete L.heroStarts; }
     else if (s.kind === 'spawn') { L.spawns.splice(s.i, 1); if (!L.spawns.length) delete L.spawns; if (typeof L.alertCost === 'boolean' && L.alertCost === alertCostOf({ spawns: L.spawns })) delete L.alertCost; }
     else if (s.kind === 'object') L.objects.splice(s.i, 1); else if (s.kind === 'enemy') L.enemies.splice(s.i, 1); else if (s.kind === 'npc') L.npcs.splice(s.i, 1); else if (s.kind === 'sonar') L.sonars.splice(s.i, 1); else if (s.kind === 'vent') L.vents.splice(s.i, 1);
@@ -1166,7 +1166,7 @@ export function createEditor(api) {
       title(PROP_NAMES[it.k] + ' « ' + it.id + ' »'); posF();
       field(box, 'Identifiant', () => it.id, (v) => {
         const n = idName(v); if (!n || (ed.L.props || []).some((q, j) => j !== s.i && q.id === n)) return;
-        const old = it.id; (ed.L.props || []).forEach((q) => { if (q.opens) q.opens = q.opens.map((x) => (x === old ? n : x)); }); (ed.L.events || []).forEach((b) => { if (b.do === 'open' && b.id === old) b.id = n; }); it.id = n;
+        const old = it.id; (ed.L.props || []).forEach((q) => { if (q.opens) q.opens = q.opens.map((x) => (x === old ? n : x)); if (q.closes) q.closes = q.closes.map((x) => (x === old ? n : x)); }); (ed.L.events || []).forEach((b) => { if (b.do === 'open' && b.id === old) b.id = n; }); it.id = n;
       }, { text: true, max: 12 });
       if (it.k === 'herse') {
         field(box, 'Fin x', () => it.x2, (v) => { it.x2 = r2(clamp(+v, -half(), half())); }, { min: -half(), max: half(), step: 0.5 });
@@ -1195,6 +1195,7 @@ export function createEditor(api) {
       field(box, 'Événement émis', () => it.ev || '', (v) => { const e = evName(v); if (e) it.ev = e; else delete it.ev; }, { text: true, max: EV_MAX });
       field(box, 'Exige l\'événement', () => it.need || '', (v) => { const e = evName(v); if (e) it.need = e; else delete it.need; }, { text: true, max: EV_MAX });
       field(box, 'Ouvre (identifiants)', () => (it.opens || []).join(' '), (v) => { const l = String(v).split(/[\s,]+/).map(idName).filter((x, j, a) => x && a.indexOf(x) === j).slice(0, PROP_LIMITS.opens); if (l.length) it.opens = l; else delete it.opens; }, { text: true, max: 80 });
+      if (it.k === 'levier') field(box, 'Ferme (casernes)', () => (it.closes || []).join(' '), (v) => { const l = String(v).split(/[\s,]+/).map(idName).filter((x, j, a) => x && a.indexOf(x) === j).slice(0, PROP_LIMITS.opens); if (l.length) it.closes = l; else delete it.closes; }, { text: true, max: 80 });
       const ids = (ed.L.props || []).map((q) => q.id).filter((x) => x !== it.id); box.appendChild(el('p', 'tip', ids.length ? 'Identifiants existants : ' + ids.join(', ') + '.' : 'Aucun autre objet dans le niveau.'));
     } else if (s.kind === 'hstart') {
       title('Départ de ' + HERO_NAMES[it.k]); posF();

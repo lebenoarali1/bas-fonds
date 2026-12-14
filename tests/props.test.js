@@ -32,6 +32,7 @@ test('qui peut se servir d\'un objet : autorisation, événement préalable, alt
   assert.equal(P.altNeeded(2), 11.5); assert.equal(P.altNeeded(0), -0.5);
   assert.equal(P.canUse(lev, 'seiche', 2 * LV_H, none, 'open').ok, false, 'déjà fait');
   assert.equal(P.canUse({ k: 'lanterne' }, 'seiche', 0, none, 'open').ok, false, 'une lanterne est inerte');
+  assert.equal(P.canUse({ k: 'caserne' }, 'crabe', 6, none, 'open').ok, false, 'une caserne n\'est pas actionnable');
 });
 
 test('verbes d\'action et durées par défaut', () => {
@@ -42,7 +43,7 @@ test('verbes d\'action et durées par défaut', () => {
   assert.equal(P.actionLabel({ k: 'registre', who: ['calamar'] }), 'Lire');
   assert.equal(P.actionLabel({ k: 'levier' }), 'Actionner');
   assert.equal(P.propDuration({ k: 'registre' }), 4); assert.equal(P.propDuration({ k: 'cage', t: 4.5 }), 4.5);
-  assert.equal(P.propStart({ k: 'herse' }), 'closed'); assert.equal(P.propStart({ k: 'lanterne' }), 'open'); assert.equal(P.propStart({ k: 'herse', st: 'open' }), 'open');
+  assert.equal(P.propStart({ k: 'herse' }), 'closed'); assert.equal(P.propStart({ k: 'lanterne' }), 'open'); assert.equal(P.propStart({ k: 'caserne' }), 'open'); assert.equal(P.propStart({ k: 'herse', st: 'open' }), 'open');
 });
 
 test('progression d\'une action : 4 s pour une grande cage', () => {
@@ -100,17 +101,18 @@ test('props : types, identifiants, bornes, valeurs par défaut omises, herse, 30
   const v = base({ props: [
     { id: 'rat1', k: 'ratelier', x: -40, z: 46, who: ['seiche'], t: 3, ev: 'cle_prise' },
     { id: 'lev B', k: 'levier', x: 1, z: 1 }, { id: '', k: 'levier', x: 1, z: 1 }, { id: 'x', k: 'inconnu', x: 1, z: 1 }, null,
-    { id: 'levB', k: 'levier', x: -30, z: 70, lv: 9, t: 2.5, ev: 'levier_B', opens: ['herseB', 'herseB', 'a b', 'x'] },
+    { id: 'levB', k: 'levier', x: -30, z: 70, lv: 9, t: 2.5, ev: 'levier_B', opens: ['herseB', 'herseB', 'a b', 'x'], closes: ['caserneA', 'caserneA'] },
     { id: 'herseB', k: 'herse', x: -59, z: 52, x2: -59, z2: 68, w: 99, h: 99, alert: true, full: true, need: 'abcdefghijklmnopqrstu', st: 'open' },
     { id: 'lan', k: 'lanterne', x: 5, z: 5, st: 'open', alert: true, full: true, w: 3 },
     { id: 'lan2', k: 'lanterne', x: 5, z: 6, st: 'closed' },
+    { id: 'caserneA', k: 'caserne', x: 20, z: 20 },
     { id: 'court', k: 'herse', x: 5, z: 5, x2: 5.1, z2: 5 },
     { id: 'all', k: 'cage', x: 0, z: 0, who: ['murene', 'crabe', 'calamar', 'seiche'], lv: 0, t: 3 },
   ] });
   const by = (id) => v.props.find((p) => p.id === id);
-  assert.deepEqual(v.props.map((p) => p.id), ['rat1', 'levB', 'herseB', 'lan', 'lan2', 'all']);
+  assert.deepEqual(v.props.map((p) => p.id), ['rat1', 'levB', 'herseB', 'lan', 'lan2', 'caserneA', 'all']);
   assert.deepEqual(by('rat1'), { id: 'rat1', k: 'ratelier', x: -40, z: 46, who: ['seiche'], ev: 'cle_prise' }, 'durée par défaut omise');
-  assert.equal(by('levB').lv, 4); assert.equal(by('levB').t, 2.5); assert.deepEqual(by('levB').opens, ['herseB', 'x']);
+  assert.equal(by('levB').lv, 4); assert.equal(by('levB').t, 2.5); assert.deepEqual(by('levB').opens, ['herseB', 'x']); assert.deepEqual(by('levB').closes, ['caserneA']);
   const h = by('herseB'); assert.equal(h.w, 12); assert.equal(h.h, 32); assert.equal(h.alert, true); assert.equal(h.full, true); assert.equal(h.need, 'abcdefghijklmnop'); assert.equal(h.st, 'open');
   assert.ok(!('alert' in by('lan')) && !('full' in by('lan')) && !('w' in by('lan')), 'alerte, plafond et épaisseur réservés à la herse');
   assert.ok(!('st' in by('lan')), 'lanterne allumée par défaut');
@@ -142,6 +144,21 @@ test('déclencheurs : all pour la victoire et le message, hero pour le piège, c
   assert.equal(v.triggers[0].all, true); assert.ok(!('all' in v.triggers[1])); assert.equal(v.triggers[2].all, true, 'toute l\'équipe aussi pour une zone de message (SCN02)');
   assert.deepEqual(v.triggers.slice(3).map((t) => t.hero), ['crabe', 'crabe', 'seiche']);
   assert.ok(!('hero' in v.triggers[0]));
+});
+
+test('validation : une liaison closes existe et ne vise qu'une caserne depuis un levier', () => {
+  const ok = L.validateLevel(base({ props: [
+    { id: 'lev', k: 'levier', x: 0, z: 0, closes: ['cas'] },
+    { id: 'cas', k: 'caserne', x: 20, z: 20 },
+  ] }));
+  assert.ok(!codes(ok).some((c) => c.startsWith('prop-closes')), 'liaison levier-caserne valide');
+  const missing = L.validateLevel(base({ props: [{ id: 'lev', k: 'levier', x: 0, z: 0, closes: ['absent'] }] }));
+  assert.ok(codes(missing).includes('prop-closes-unknown'));
+  const wrong = L.validateLevel(base({ props: [
+    { id: 'lev', k: 'levier', x: 0, z: 0, closes: ['reg'] },
+    { id: 'reg', k: 'registre', x: 20, z: 20 },
+  ] }));
+  assert.ok(codes(wrong).includes('prop-closes-kind'));
 });
 
 test('validation : identifiants en double, objet ouvert inconnu, herse fermée pour toujours, niveau trop haut', () => {

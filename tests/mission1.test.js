@@ -123,6 +123,11 @@ test('props : herse du bloc B fermée de 28 m, grande herse ouverte, plafond, ma
   assert.deepEqual(p.registre.who, ['calamar']); assert.deepEqual(p.cageGrande.who, ['crabe']); assert.equal(p.celMurene.need, 'cle_prise');
   assert.equal(p.treuil.lv, 4); assert.equal(p.lampe.lv, 4); assert.equal(L.props.filter((q) => q.k === 'lanterne').length, 3);
   assert.equal(L.spawns.length, 2);
+  assert.deepEqual(L.props.filter((q) => q.k === 'caserne').map((q) => q.id).sort(), ['caserneNord', 'caserneSud']);
+  assert.ok(L.props.filter((q) => q.k === 'caserne').every((q) => propStart(q) === 'open'));
+  const barracksLever = L.props.find((q) => q.id === 'levierCasernes');
+  assert.deepEqual(barracksLever.closes, ['caserneNord', 'caserneSud']);
+  assert.deepEqual(barracksLever.who, ['crabe']); assert.equal(barracksLever.lv, 1);
 });
 
 test('aller-retour de fichier : normaliser le JSON de la carte ne change rien', () => {
