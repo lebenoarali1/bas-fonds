@@ -8,13 +8,18 @@
  * Manipule : des nombres et des objets simples `{x, y, z}` ; aucun état global.
  */
 
-/** Hauteur d'un niveau d'altitude, en mètres : le niveau 4 est à 32 m du fond, assez haut pour dégager nettement les plus grosses créatures. */
-export const LV_H = 8;
+/** Hauteur d'un niveau d'altitude : 6 m, pour que le niveau 4 (24 m) reste sous les murs de 28 m. */
+export const LV_H = 6;
+/** Portée au sol conservée des sphères de vision aux niveaux 2 à 4 (ancienne géométrie à 8 m). */
+export const SPHERE_REACH = { 2: 12, 3: Math.sqrt(208), 4: Math.sqrt(272) };
 export const MAX_LEVEL = 4; // niveaux 0 à 4
 export const HOVER_T = 8; // secondes avant la redescente automatique
 /** Durée passée à chaque palier avant de redescendre d'un niveau (VER10) : la redescente automatique se fait niveau par niveau, tous les héros compris. */
 export const DESCENT_STEP_T = HOVER_T;
-export const DESCENT_SPEED = 3; // vitesse de la redescente automatique, en mètres par seconde (un niveau en 2,7 s)
+/** Durée historique d'un niveau de descente automatique : 8 m à 3 m/s, soit 2,7 s. */
+export const DESCENT_LEVEL_T = 2.7;
+/** Vitesse automatique calculée pour conserver 2,7 s par niveau, désormais haut de 6 m. */
+export const DESCENT_SPEED = LV_H / DESCENT_LEVEL_T;
 export const SKY_Y = 60; // altitude de la baleine, en mètres : au dessus du sommet des falaises (46 m), hors de l'échelle des niveaux
 export const FOW_R = 36; // rayon de vision d'un héros dans le brouillard de vision, en mètres
 export const FOW_DARK = 0.14; // clarté de ce que les héros ne voient pas, de 0 (noir) à 1 (visible)
@@ -174,13 +179,18 @@ export const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= TAU; 
 export const levelOfAlt = (alt) => clamp(Math.round(alt / LV_H), 0, MAX_LEVEL);
 
 /**
- * Rayon de la sphère d'un garde de niveau 2 ou plus : au moins l'altitude plus 4, pour toujours atteindre le sol, multiplié par la difficulté.
+ * Rayon d'une sphère de garde : conserve la portée historique au sol des niveaux 2 à 4
+ * tout en garantissant qu'elle touche le fond et englobe le rayon propre à l'espèce.
  * @param {number} typeRadius rayon de base de l'espèce
  * @param {number} level niveau d'altitude du garde
  * @param {number} [vision] multiplicateur de difficulté
  * @returns {number} rayon
  */
-export const sphereRadius = (typeRadius, level, vision = 1) => Math.max(typeRadius, level * LV_H + 4) * vision;
+export const sphereRadius = (typeRadius, level, vision = 1) => {
+  const reach = SPHERE_REACH[level] || 0;
+  const altitude = level * LV_H;
+  return Math.max(typeRadius, Math.hypot(altitude, reach), altitude + 4) * vision;
+};
 
 /**
  * Sphère de vision d'un garde d'altitude : celle des niveaux 2 à 4 touche toujours le sol ; celle d'un garde du ciel (la baleine) garde le rayon de son espèce et ne descend pas jusqu'aux héros.

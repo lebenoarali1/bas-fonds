@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diveRule, DESCENT_STEP_T, panStep, PAN_RATE, LV_H, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
+import { diveRule, DESCENT_STEP_T, DESCENT_LEVEL_T, panStep, PAN_RATE, LV_H, SPHERE_REACH, HOVER_T, RUN, DESCENT_SPEED, SKY_Y, FOW_R, FOW_DARK, stepAlt, guardSphere, guardY, fowLight, fowVisible, levelOfAlt, sphereRadius, groundReach, coneSeesLevel, inCone, inSphere, enemySees, climb, tickDescent, walkSpeed, timeScale, DIFFICULTY } from '../src/rules.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, a + ' vs ' + b);
 
@@ -13,23 +13,27 @@ test('niveau d\'une altitude', () => {
   assert.equal(levelOfAlt(-5), 0);
 });
 
-test('les niveaux sont bien écartés : 8 m ou plus, le niveau 4 à 32 m', () => {
-  assert.ok(LV_H >= 8);
-  assert.equal(4 * LV_H, 32);
+test('les niveaux sont espacés de 6 m : le niveau 4 est à 24 m', () => {
+  assert.equal(LV_H, 6);
+  assert.equal(4 * LV_H, 24);
 });
 
-test('rayon de sphère : au moins altitude plus 4', () => {
-  assert.equal(sphereRadius(9, 2), 2 * LV_H + 4);
-  assert.equal(sphereRadius(9, 3), 3 * LV_H + 4);
-  assert.equal(sphereRadius(9, 4), 4 * LV_H + 4);
+test('rayon des sphères : conserve la portée au sol aux niveaux 2 à 4', () => {
+  for (const n of [2, 3, 4]) {
+    const r = sphereRadius(9, n);
+    near(groundReach(r, n), SPHERE_REACH[n], 0.05);
+    assert.ok(r >= n * LV_H + 4, 'la sphère touche le fond au niveau ' + n);
+  }
+  near(sphereRadius(9, 2), Math.sqrt(288));
+  near(sphereRadius(9, 3), Math.sqrt(532));
+  near(sphereRadius(9, 4), Math.sqrt(848));
   assert.equal(sphereRadius(40, 2), 40);
-  near(sphereRadius(9, 2, 0.8), (2 * LV_H + 4) * 0.8);
+  near(sphereRadius(9, 2, 0.8), Math.sqrt(288) * 0.8);
+  near(sphereRadius(9, 3, 1.25), Math.sqrt(532) * 1.25);
 });
 
-test('rayon au sol d\'une sphère', () => {
-  near(groundReach(20, 2), 12);
-  near(groundReach(28, 3), Math.sqrt(208));
-  near(groundReach(36, 4), Math.sqrt(272));
+test('rayon au sol conservé d'une sphère', () => {
+  for (const n of [2, 3, 4]) near(groundReach(sphereRadius(9, n), n), SPHERE_REACH[n], 0.05);
   assert.equal(groundReach(5, 3), 0);
 });
 
@@ -129,15 +133,16 @@ test("l'atelier des personnages tourne à vitesse normale, même après une paus
 });
 
 test('redescente automatique : vitesse constante, plus lente que la descente manuelle', () => {
-  assert.equal(stepAlt(16, 0, 1, true), 16 - DESCENT_SPEED);
+  assert.equal(stepAlt(4 * LV_H, 0, 1, true), 4 * LV_H - DESCENT_SPEED);
   assert.equal(stepAlt(1, 0, 1, true), 0, 'ne dépasse pas la cible');
   // une seconde de descente automatique parcourt bien moins que la descente manuelle (lissée)
-  const manual = 16 - stepAlt(16, 0, 1 / 60, false) , auto = 16 - stepAlt(16, 0, 1 / 60, true);
+  const manual = 16 - stepAlt(4 * LV_H, 0, 1 / 60, false) , auto = 16 - stepAlt(4 * LV_H, 0, 1 / 60, true);
   assert.ok(manual > auto, 'la descente manuelle reste plus vive : ' + manual + ' contre ' + auto);
   // un niveau en au moins 2 secondes
-  assert.ok(LV_H / DESCENT_SPEED >= 2);
+  near(DESCENT_LEVEL_T, 2.7);
+  near(LV_H / DESCENT_SPEED, DESCENT_LEVEL_T);
   // la montée n'est jamais ralentie par le drapeau
-  assert.equal(stepAlt(0, 8, 0.5, true), stepAlt(0, 8, 0.5, false));
+  assert.equal(stepAlt(0, LV_H, 0.5, true), stepAlt(0, LV_H, 0.5, false));
   assert.equal(stepAlt(7.995, 8, 0.1, false), 8, 'se pose exactement sur la cible');
 });
 
@@ -151,7 +156,7 @@ test('baleine : au dessus des falaises, sphère de son rayon, aucun contact avec
   assert.equal(s.rad, 22); assert.equal(s.reach, 0);
   assert.equal(n.rad, sphereRadius(22, 4)); assert.ok(n.reach > 0);
   assert.equal(guardSphere(22, 4, true, 1.25).rad, 22 * 1.25);
-  // le héros le plus haut (niveau 4, 32 m) est hors de portée de la baleine
+  // le héros le plus haut (niveau 4, 24 m) est hors de portée de la baleine
   const hero = { camo: false, alt: 4 * LV_H, x: 0, y: 4 * LV_H, z: 0 };
   assert.equal(enemySees({ lv: 4, cx: 0, cy: SKY_Y, cz: 0, rad: guardSphere(22, 4, true, 1.25).rad }, hero), false);
 });
