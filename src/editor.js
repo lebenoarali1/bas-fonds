@@ -16,7 +16,7 @@ import { clamp } from './math.js';
 import { STEPS } from './steps.js';
 import { cleanGrp, EV_MAX, idName, CORAL, CORAL_KINDS, coralRadius, teamOf, parseLevels, sameLevel, HAZARD_MIN, HAZARD_MAX, WALL_HZ_MIN, ROOF, LIMITS, SIZES, SIZE_NAMES, ZONE_KINDS, FAULT_RANGES, CANYON_DEPTH_RANGE, ROOM_RANGES, MOUTH_RANGES, faultGeom, mouthGeom, mouthRoles, makeWalk, caveOn, WALL, obsDist, blocksAt, EVENT_DO, SYSTEM_EVENTS, HERO_IDS, evName, emittedEvents } from './level.js';
 import { SPEAKER_IDS, SPEAKERS, DIALOG, lineChars, textRoom } from './dialog.js';
-import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, propStart } from './props.js';
+import { PROP_KINDS, PROP_NAMES, PROP_T, PROP_INERT, PROP_LIT, PROP_LIMITS, CASERNE, propStart } from './props.js';
 import { ALERT_COST, SPAWN_LIMIT, alertCostOf } from './alertcost.js';
 import { fixedLevelOf } from './species.js';
 
@@ -51,7 +51,7 @@ export const TOOLS = [
   { id: 'patrol', name: 'Patrouille', key: '6', hint: 'Choisir un ennemi, puis cliquer pour ajouter ses points de passage dans l\'ordre. Retour arrière : retirer le dernier point.' },
   { id: 'mark', name: 'Départ, objectif', key: '7', hint: 'Clic : placer le départ de l\'équipe ou l\'épave à atteindre.' },
   { id: 'wall', name: 'Falaise intermédiaire', key: '9', hint: 'Falaise intermédiaire (objet « mur ») pour délimiter des passages. Deux clics : début, puis fin de la falaise. Épaisseur et hauteur à droite, au pas de 0,5 m ; le cadre vert montre le volume. Alt : sans aimantation. Échap : annuler. En mode Sélection : glisser un bout pour le déplacer.' },
-  { id: 'prop', name: 'Interactifs', key: '0', hint: 'Clic : poser un objet interactif (levier, cage, râtelier, registre, clé, filet, herse, lanterne, treuil, lampe). Herse : deux clics, début puis fin. Héros autorisés, durée et liaisons se règlent à droite. Alt : sans aimantation. Échap : annuler.' },
+  { id: 'prop', name: 'Interactifs', key: '0', hint: 'Clic : poser un objet interactif (levier, cage, râtelier, registre, clé, filet, herse, lanterne, treuil, lampe, caserne). Herse : deux clics, début puis fin. Héros autorisés, durée et liaisons se règlent à droite. Alt : sans aimantation. Échap : annuler.' },
   { id: 'hstart', name: 'Départ par héros', key: 'H', code: 'KeyH', hint: 'Clic : placer le départ du héros choisi (un marqueur de sa couleur), enfermé ou libre. Sans départ séparé, les quatre héros partent groupés autour du départ de l\'équipe.' },
   { id: 'spawn', name: 'Point d\'apparition', key: 'P', code: 'KeyP', hint: 'Clic : poser un point où arrivent les renforts quand un garde donne l\'alerte (8 au plus). Un point doit être hors des murs, hors des zones dangereuses et à plus de 14 m du départ ; le cercle montre la distance minimale aux héros. Glisser pour déplacer.' },
   { id: 'trigger', name: 'Déclencheurs', key: '8', hint: 'Clic : poser une zone qui affiche un message, déclenche l\'alarme ou termine la mission.' },
@@ -1168,6 +1168,7 @@ export function createEditor(api) {
         const n = idName(v); if (!n || (ed.L.props || []).some((q, j) => j !== s.i && q.id === n)) return;
         const old = it.id; (ed.L.props || []).forEach((q) => { if (q.opens) q.opens = q.opens.map((x) => (x === old ? n : x)); if (q.closes) q.closes = q.closes.map((x) => (x === old ? n : x)); }); (ed.L.events || []).forEach((b) => { if (b.do === 'open' && b.id === old) b.id = n; }); it.id = n;
       }, { text: true, max: 12 });
+      if (it.k === 'caserne') field(box, 'Rayon (m)', () => it.r ?? CASERNE.radius, (v) => { it.r = r2(clamp(+v, CASERNE.minRadius, CASERNE.maxRadius)); }, { min: CASERNE.minRadius, max: CASERNE.maxRadius, step: 0.5 });
       if (it.k === 'herse') {
         field(box, 'Fin x', () => it.x2, (v) => { it.x2 = r2(clamp(+v, -half(), half())); }, { min: -half(), max: half(), step: 0.5 });
         field(box, 'Fin z', () => it.z2, (v) => { it.z2 = r2(clamp(+v, -half(), half())); }, { min: -half(), max: half(), step: 0.5 });

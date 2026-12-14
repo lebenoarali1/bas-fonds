@@ -122,6 +122,18 @@ test('props : types, identifiants, bornes, valeurs par défaut omises, herse, 30
   assert.equal(base({ props: many }).props.length, 30); assert.equal(L.LIMITS.props, 30);
 });
 
+test('caserne : rayon entre 2 et 6 m, hauteur définie, état ouvert par défaut', () => {
+  const v = base({ props: [
+    { id: 'cas3', k: 'caserne', x: 10, z: 10 },
+    { id: 'cas5', k: 'caserne', x: 20, z: 20, r: 5.5 },
+    { id: 'casMax', k: 'caserne', x: 30, z: 30, r: 99 },
+  ] });
+  assert.equal(v.props[0].r, 3);
+  assert.equal(v.props[1].r, 5.5);
+  assert.equal(v.props[2].r, 6);
+  assert.ok(v.props.every((p) => P.PROP_INERT.includes(p.k) && P.propStart(p) === 'open'));
+});
+
 test('props : aller-retour de fichier à l\'identique', () => {
   const a = base({ props: [{ id: 'herseB', k: 'herse', x: -59, z: 52, x2: -59, z2: 68, w: 3, h: 28, alert: true, who: ['crabe'], opens: [], ev: 'h' }, { id: 'reg', k: 'registre', x: 10, z: -42, who: ['calamar'], t: 4, ev: 'registre_lu', need: 'cle_prise' }] });
   const b = L.parseLevel(L.serializeLevel(a)).level;

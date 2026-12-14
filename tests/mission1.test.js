@@ -125,10 +125,11 @@ test('props : herse du bloc B fermée de 28 m, grande herse ouverte, plafond, ma
   assert.equal(L.spawns.length, 2);
   assert.deepEqual(L.props.filter((q) => q.k === 'caserne').map((q) => q.id).sort(), ['caserneNord', 'caserneSud']);
   assert.ok(L.props.filter((q) => q.k === 'caserne').every((q) => propStart(q) === 'open'));
-  const barracksLever = L.props.find((q) => q.id === 'levierCasernes');
+  const barracksLever = L.props.find((q) => q.id === 'levierCaser');
   assert.deepEqual(barracksLever.closes, ['caserneNord', 'caserneSud']);
   assert.deepEqual(barracksLever.who, ['crabe']); assert.equal(barracksLever.lv, 1);
-  assert.ok(Math.hypot(barracksLever.x - L.props.find((q) => q.id === 'caserneSud').x, barracksLever.z - L.props.find((q) => q.id === 'caserneSud').z) >= 10);
+  const leverDist = Math.hypot(barracksLever.x - L.props.find((q) => q.id === 'caserneSud').x, barracksLever.z - L.props.find((q) => q.id === 'caserneSud').z);
+  assert.ok(leverDist >= 10 && leverDist <= 20, 'levier à ' + leverDist.toFixed(1) + ' m de la caserne sud');
 
   assert.deepEqual(barracksLever.who, ['crabe']); assert.equal(barracksLever.lv, 1);
 });
