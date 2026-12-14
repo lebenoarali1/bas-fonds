@@ -143,6 +143,11 @@ function steps() {
     S('herse', 'Rejoindre la grande herse', 'b2_nord', 'acte3'),
     S('secours', 'Secourir le blessé', 'blesse', 'secours'),
     S('sortie', 'Atteindre la sortie à quatre', 'acte3', 'sortie_quatre'),
+    S('mirage', 'Tester le Mirage de Seiche', '', 'pouvoir_mirage'),
+    S('camo', 'Se camoufler : rester immobile 3 s', '', 'pouvoir_camo'),
+    S('eclair', 'Tester l’Éclair de Murène', 'murene_libre', 'pouvoir_eclair'),
+    S('fracas', 'Tester le Fracas du Crabe', 'levier_B', 'pouvoir_fracas'),
+    S('encre', 'Tester l’Encre du Calamar', 'calamar_libre', 'pouvoir_encre'),
   ];
 }
 /**

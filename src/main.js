@@ -34,7 +34,7 @@ import { createDebug } from './debug.js';
 import { CORAL, CORAL_KINDS, teamOf, defaultLevel, BUILTIN_LEVELS, generateLevel, makeHeight, makeWalk, faultReach, mouthGeom, caveOn, microNoise, zoneWeight, canyonZones, rockZones, ROOF, obstaclesOf, roofsOf, levelCeiling, roofFloor, blocksAt, obsDist, pushOut, levelFloor, wallBlocksView, hazardsOf, reliefCorals, wallCorals, inHazard, outOfHazards, detour, heroStart, validateLevel, normalizeLevel, sameLevel, cloneLevel, parseLevels, serializeBundle, emptyLevel, SIZES, heroLock } from './level.js';
 import { PROP_RULES, PROP_NAMES, canUse, propStart, propDuration, actionLabel, useStep, herseStep, herseState, herseTop, herseToClose, closeDecision, calmStep, reopenDue, segDist } from './props.js';
 import { makePropMesh, paintProp } from './propmesh.js';
-import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed } from './skills.js';
+import { SKILLS, SKILL_RULES, SKILL_ACTION, skillOf, canCast, cdStep, cdFrac, aimPoint, dashAdvance, inkOn, pruneTimed, CAMO_HELD, camoHoldStep } from './skills.js';
 import { ALERT_COST, COST_OFF_EVENT, alertCostNow, herseCostNow, createReinf, reinfAlert, reinfStep, reinfStop, nearestSpawn, spawnSlots, visionMul, pruneFx } from './alertcost.js';
 import { SAVE_VERSION, QUICK, listSaves, getSave, putSave, deleteSave, latestSave, rebaseSavedAltitude } from './saves.js';
 import { listLevels, getLevel as getSavedLevel, saveLevel, deleteLevel } from './levels-store.js';
@@ -1019,7 +1019,7 @@ const HEROES = [
   { id: 'seiche', name: 'Seiche', role: 'Caméléon', css: '#e9c46a', make: makeSeiche, speed: 3.4, hover: 0.45, lvMax: 2, r: 1.3, x: SPAWN.x + 2.5, z: SPAWN.z - 2.5 },
 ];
 HEROES.forEach((h) => {
-  const c = h.make(); h.def = { speed: h.speed, lvMax: h.lvMax, css: h.css }; h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.queue = []; h.stuck = 0; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false;
+  const c = h.make(); h.def = { speed: h.speed, lvMax: h.lvMax, css: h.css }; h.c = c; h.g = c.g; h.g.rotation.order = 'YXZ'; h.pos = new THREE.Vector2(h.x, h.z); h.target = null; h.queue = []; h.stuck = 0; h.yaw = 0.9; h.pitch = 0; h.roll = 0; h.mv = 0; h.shadow = blob(1.5); h.camo = false; h.camoT = 0; h.camoSent = false;
   h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.run = false; h.rs = 0; h.active = true; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.locked = false; h.lockLv = 0; h.useP = null; h.act = null; h.net = false; h.cd = 0; h.dash = null; h.skTxt = ''; h.skCls = ''; h.skP = -1; h.seenT = 0; h.chipCls = 0; h.at = 1.3 * HEROES.indexOf(h);
   h.drop = makeDrop(h.css); h.rescueS = gaugeSprite(rescueTex); h.rescueS.scale.set(2.4, 2.4, 1);
   h.mkM = new THREE.MeshBasicMaterial({ color: h.css, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -2671,7 +2671,8 @@ function castSkill(i, to, queued = false) {
     DECOYS.push({ x: qx, y, z: qz, alt: h.alt, until: T + SKILL_RULES.decoyT, t0: T, m, by: new Set() });
     ui.log('Mirage : un leurre apparaît pour ' + SKILL_RULES.decoyT + ' s', 'info');
   }
-  h.cd = s.cd; aim = null; document.body.classList.remove('aiming'); audio.play(s.id); return true;
+  h.cd = s.cd; emitEvent('pouvoir_' + s.id);
+  aim = null; document.body.classList.remove('aiming'); audio.play(s.id); return true;
 }
 /**
  * Marche de l'élan de Murène : avance de `dashAdvance` mètres en sondant tous les 0,25 m, et s'arrête devant la falaise, un mur de sa hauteur, un objet qui bloque ou une zone dangereuse. Silencieux : aucun bruit n'est émis.
@@ -2783,7 +2784,7 @@ function setDifficulty(name) { if (!DIFFICULTY[name]) return; game.diff = game.s
 function resetMission(keepCam) {
   stepsDone.length = 0; sysLines.length = 0;
   lastDialogScene = null; refreshReplayButton();
-  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.atk = null; h.useP = null; h.act = null; h.net = false; });
+  HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.camoT = 0; h.camoSent = false; h.mk.visible = false; h.dead = false; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.atk = null; h.useP = null; h.act = null; h.net = false; });
   HEROES.forEach((h, i) => { const k = heroLock(LV, i); h.locked = !!(k && h.active); h.lockLv = h.locked ? k.lv : 0; if (h.locked) { h.lvl = h.lockLv; h.alt = h.lockLv * LV_H; } });
   resetProps();
   ATTACKS.length = 0; clearAmbushes(); NPCS.forEach((n) => { n.eaten = false; n.amb = null; }); ENEMIES.forEach((e) => { e.atk = null; e.dy = 0; }); game.defT = 0;
@@ -3887,6 +3888,11 @@ function stepWorld(rdt, raw) {
     else if (!h.atk || h.atk.t < 0) { h.g.position.set(px, wy + (h.atk ? 0 : DEAD_LIFT) + Math.sin(T * 0.9 + i) * 0.07, pz); h.g.rotation.set(h.atk ? h.pitch : DEAD_PITCH, h.yaw, (h.atk ? h.roll : DEAD_ROLL + Math.sin(T * 0.7 + i) * 0.06)); }
     h.spd = dt > 1e-4 && h.px != null ? Math.hypot(px - h.px, pz - h.pz) / dt : 0; h.px = px; h.pz = pz;
     h.camo = !gone && h.id === 'seiche' && h.spd < DET.stillSpeed;
+    if (h.id === 'seiche') {
+      h.camoT = camoHoldStep(h.camoT || 0, h.camo, dt);
+      if (h.camoT >= CAMO_HELD && !h.camoSent) { h.camoSent = true; emitEvent('pouvoir_camo'); }
+      if (!h.camo) h.camoSent = false;
+    }
     h.alSeen = Math.max(0, h.alSeen - dt);
     if (live && !gone && h.run && h.spd >= DET.stillSpeed) emitNoise({ x: px, z: pz, radius: NOISE.run, source: 'course' });
     h.c.update(h.at, h.mv, h.camo);
