@@ -1731,6 +1731,7 @@ window.addEventListener('keydown', (e) => {
     case 'zoomIn': zoomBy(1 / 1.1); break;
     case 'zones': if (!rep) toggleAllZones(); break;
     case 'highlight': if (!rep) toggleHighlight(); break;
+    case 'lastDialog': if (!rep) replayLastDialog(); break;
     case 'nextHero': if (!rep) nextHero(); break;
     case 'hero1': case 'hero2': case 'hero3': case 'hero4': if (!rep) pickHero(+act.slice(4) - 1); break;
     case 'debug': if (!rep) dbg.toggle(); break;
@@ -1949,6 +1950,7 @@ document.querySelectorAll('#speed .tb').forEach((b) => b.addEventListener('click
 setSpeed(1);
 $('#qBtn').addEventListener('click', () => { if (!bench.on) ui.toggleQuality(); });
 $('#menuBtn').addEventListener('click', () => pause());
+$('#dialogBtn').addEventListener('click', () => replayLastDialog());
 $('#dbgBtn').addEventListener('click', () => dbg.toggle());
 
 // mini-carte
@@ -2064,6 +2066,13 @@ function toast(msg, info) { const t = $('#toast'); t.textContent = msg; t.classL
 const dialog = createDialog();
 /** Réplique actuellement dessinée dans la boîte de dialogue (pour ne reconstruire le DOM que quand elle change). */
 let dlgCur = null;
+/** Dernier dialogue de mission réellement prononcé, sans cartes-titres ni messages de zones. */
+let lastDialogScene = null;
+/** Met à jour l'état du bouton de relecture du dernier dialogue. */
+function refreshReplayButton() {
+  const b = $('#dialogBtn');
+  if (b) b.disabled = !lastDialogScene || !lastDialogScene.length;
+}
 /** Drapeau de fin associé à la scène de mort qui suit une dévoration. */
 let deathScene = null;
 /** Élément DOM de la boîte de dialogue, trouvé à la première image. */
@@ -2103,8 +2112,20 @@ const firedEv = new Set();
  */
 function playScene(id) {
   const s = (LV.scenes || []).find((x) => x.id === id); if (!s) return false;
+  if (sceneKind(s) === 'talk' && !s.card) {
+    lastDialogScene = (s.lines || []).map((line) => ({ who: line.who, text: line.text }));
+    refreshReplayButton();
+  }
   if (sceneKind(s) === 'talk' && !talkFreezes(s, opts.pauseDialog)) { dialog.push(s.lines); return true; }
   CIN.list.push(s); return true;
+}
+/**
+ * Rejoue le dernier dialogue de mission prononcé. Les messages de zones, cartes-titres et dialogues de mort n'écrasent pas cette mémoire.
+ */
+function replayLastDialog() {
+  if (!lastDialogScene || !lastDialogScene.length || !['play', 'paused'].includes(game.state) || deathScene || cinemaOn()) return false;
+  dialog.clear(); dlgCur = null; dialog.push(lastDialogScene);
+  return true;
 }
 /**
  * File des scènes figées (cartes-titres et caméra guidée, SCN02) : `cur` est la lecture en cours, `scene` sa scène, `skip` une demande de saut du joueur.
@@ -2761,6 +2782,7 @@ function setDifficulty(name) { if (!DIFFICULTY[name]) return; game.diff = game.s
  */
 function resetMission(keepCam) {
   stepsDone.length = 0; sysLines.length = 0;
+  lastDialogScene = null; refreshReplayButton();
   HEROES.forEach((h) => { h.pos.set(h.x, h.z); h.target = null; h.queue = []; h.run = false; h.lvl = 0; h.alt = 0; h.lvT = 0; h.autoDown = false; h.seenT = 0; h.yaw = 0.9; h.mv = 0; h.rs = 0; h.camo = false; h.mk.visible = false; h.dead = false; h.state = 'free'; h.rescueT = 0; h.alSeen = 0; h.atk = null; h.useP = null; h.act = null; h.net = false; });
   HEROES.forEach((h, i) => { const k = heroLock(LV, i); h.locked = !!(k && h.active); h.lockLv = h.locked ? k.lv : 0; if (h.locked) { h.lvl = h.lockLv; h.alt = h.lockLv * LV_H; } });
   resetProps();
@@ -2835,7 +2857,7 @@ function takeSnapshot() {
     npcs: NPCS.map((n) => ({ li: n.li, x: n.x, z: n.z, yaw: n.yaw, wp: n.i })),
     rf: { p: REINF.phase, t: REINF.t, f: REINF.from ? [REINF.from.x, REINF.from.z] : null, s: REINF.stopped, n: REINF.episodes },
     hn: ENEMIES.filter((e) => e.hunter && !e.demo).map((e) => ({ x: e.x, z: e.z, h: e.heading || 0, yaw: e.yaw || 0, al: e.alert || 0, ga: e.gauge || 0, rt: e.retreat ? [e.retreat.x, e.retreat.z] : null, iv: e.inv ? [e.inv.x, e.inv.z] : null })),
-    vf: visionFx.filter((f) => f.until > T).map((f) => ({ g: f.grp, f: f.f, l: f.until - T })), dl: dialog.remaining.map((l) => ({ who: l.who, text: l.text })),
+    vf: visionFx.filter((f) => f.until > T).map((f) => ({ g: f.grp, f: f.f, l: f.until - T })), dl: dialog.remaining.map((l) => ({ who: l.who, text: l.text })), ld: (lastDialogScene || []).map((l) => ({ who: l.who, text: l.text })),
     trig: trigState.slice(), ev: [...firedEv], pr: PROPS.map((p) => (p.st === 'open' ? 1 : 0)), alarm: alarmT, cam: { tx: camS.tx, tz: camS.tz, yawT: camS.yawT, pitch: camS.pitch, dist: camS.dist },
   };
   return { snap };
@@ -2905,6 +2927,8 @@ function loadGame(id) {
   (s.hn || []).forEach((o) => { const e = spawnGuard('baudroie', 0, o.x, o.z, o.h); e.hunter = true; e.yaw = o.yaw; e.alert = o.al; e.gauge = o.ga; e.inv = o.iv ? { x: o.iv[0], z: o.iv[1], phase: 'go', t: 0, stay: ALERT_COST.search } : null; e.retreat = o.rt ? { x: o.rt[0], z: o.rt[1], t: 0 } : null; });
   (s.vf || []).forEach((o) => addVision(o.g, o.f, o.l, true));
   if (s.dl && s.dl.length) dialog.push(s.dl);
+  lastDialogScene = s.ld && s.ld.length ? s.ld.map((l) => ({ who: l.who, text: l.text })) : null;
+  refreshReplayButton();
   game.time = s.time; game.alerts = s.alerts; game.captures = s.cap || 0; game.maxLvl = s.maxLvl; game.ended = false;
   camS.tx = s.cam.tx; camS.tz = s.cam.tz; camS.yaw = camS.yawT = s.cam.yawT; camS.pitch = s.cam.pitch; camS.dist = s.cam.dist; camGoto = null;
   const k = HEROES[s.sel] && isFree(HEROES[s.sel]) ? s.sel : HEROES.findIndex((h) => isFree(h)); select(k < 0 ? 0 : k);
