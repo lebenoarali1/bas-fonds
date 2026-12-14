@@ -146,7 +146,7 @@ test('déclencheurs : all pour la victoire et le message, hero pour le piège, c
   assert.ok(!('hero' in v.triggers[0]));
 });
 
-test('validation : une liaison closes existe et ne vise qu'une caserne depuis un levier', () => {
+test("validation : une liaison closes existe et vise une caserne depuis un levier", () => {
   const ok = L.validateLevel(base({ props: [
     { id: 'lev', k: 'levier', x: 0, z: 0, closes: ['cas'] },
     { id: 'cas', k: 'caserne', x: 20, z: 20 },
