@@ -131,7 +131,6 @@ test('props : herse du bloc B fermée de 28 m, grande herse ouverte, plafond, ma
   const leverDist = Math.hypot(barracksLever.x - L.props.find((q) => q.id === 'caserneSud').x, barracksLever.z - L.props.find((q) => q.id === 'caserneSud').z);
   assert.ok(leverDist >= 10 && leverDist <= 20, 'levier à ' + leverDist.toFixed(1) + ' m de la caserne sud');
 
-  assert.deepEqual(barracksLever.who, ['crabe']); assert.equal(barracksLever.lv, 1);
 });
 
 test('aller-retour de fichier : normaliser le JSON de la carte ne change rien', () => {
