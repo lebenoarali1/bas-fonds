@@ -31,6 +31,13 @@ test('un délai propre de caserne peut être passé sans modifier les dix second
   assert.equal(A.reinfStep(generic, 3, ctx()).spawn, null, 'les autres niveaux restent sur dix secondes');
 });
 
+test('spawnSlots place les renforts à l’extérieur du bâtiment de caserne', () => {
+  const slots = A.spawnSlots({ x: 10, z: 10, r: 3 }, 2, 0);
+  assert.equal(slots.length, 2);
+  assert.ok(slots.every((p) => Math.hypot(p.x - 10, p.z - 10) > 4.4));
+  assert.deepEqual(A.spawnSlots({ x: 10, z: 10 }, 1, 1), [{ x: 10, z: 10 }], 'les points génériques conservent leur position');
+});
+
 test('une alerte à t = 0 : deux renforts entre 9,5 et 10,5 s, au point d\'apparition le plus proche du garde', () => {
   const st = A.createReinf();
   assert.equal(A.reinfAlert(st, true, 2, { x: 50, z: 30 }), true);
