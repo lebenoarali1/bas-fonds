@@ -6,7 +6,7 @@ import { recif } from './fixtures.js';
 
 const roofLevel = (extra = {}) => { const lv = recif(); lv.objects = [{ t: 'toit', x: 0, z: 0, w: 20, d: 20, ...extra }]; return L.normalizeLevel(lv); };
 
-test('toit : normalisation, altitude au pas d'un demi-niveau, aller-retour', () => {
+test('toit : normalisation par demi-niveau, aller-retour', () => {
   const a = roofLevel(), b = roofLevel({ y: 13 }), c = roofLevel({ y: 99, w: 1000 }), d = roofLevel({ y: 2 });
   assert.deepEqual(a.objects[0], { t: 'toit', x: 0, z: 0, w: 20, d: 20, y: 9 });
   assert.equal(b.objects[0].y, 12); assert.equal(c.objects[0].y, 24); assert.equal(c.objects[0].w, L.ROOF.sMax); assert.equal(d.objects[0].y, 6);

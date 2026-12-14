@@ -11,7 +11,7 @@ function mapWith(walls, extra = {}) {
 const wall = (ax, az, bx, bz, w = 8, h = 12) => ({ t: 'wall', ax, az, bx, bz, w, h });
 const codes = (v) => v.issues.map((i) => i.code);
 
-test('blocksAt : applique l'espacement des niveaux de 6 m', () => {
+test('blocksAt : applique des niveaux espacés de 6 m', () => {
   const lv = (top) => [0, 1, 2, 3, 4].filter((n) => L.blocksAt({ top }, n));
   assert.deepEqual(lv(7), [0, 1]);
   assert.deepEqual(lv(9), [0, 1]);
@@ -76,7 +76,7 @@ test('capsule : distance, repoussement, segment', () => {
   assert.ok(!L.obsHitsSeg(o, -10, 30, 10, 30));
 });
 
-test('survol : plancher de niveau au dessus d'un mur de 12 m, descente suspendue puis libre', () => {
+test('survol : maintien du palier au dessus du mur de 12 m', () => {
   const obs = L.obstaclesOf(mapWith([wall(0, -20, 0, 20, 8, 12)]));
   assert.equal(L.levelFloor(obs, 0, 0, 2 * LV_H, 0.8), 2, 'au niveau 2 au dessus du mur : ne descend pas sous 2');
   assert.equal(L.levelFloor(obs, 0, 0, LV_H, 0.8), 0, 'au niveau 1, le mur le repousse : pas de plancher');
