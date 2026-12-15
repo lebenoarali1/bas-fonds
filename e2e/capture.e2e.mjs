@@ -133,7 +133,11 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
       await ev(`(() => { const e = __sea.spawnGuard('baudroie', 0, ${at.x} + 1.4 - 8, ${at.z}, Math.PI / 2); e.gauge = 1; e.alert = 1.4; })()`);
       await settle(page, 2.5);
       assert.equal(await ev(`__sea.HEROES[${k}].rescueT`), 0, 'vu par un garde en alerte : aucune jauge');
-      assert.equal(await ev(`__sea.HEROES[${r}].state`), 'free', 'à 8 m, pas de capture');
+      // V3 : à 8 m le filet est autorisé, mais pas la morsure à courte portée.
+      assert.equal(await ev(`__sea.HEROES[${r}].state`), 'netted', 'à 8 m, le tir de filet entrave le secoureur');
+      assert.equal(await ev(`__sea.HEROES[${r}].nettedByShot`), true, 'entrave due au projectile');
+      assert.equal(await ev('__sea.attacks.length'), 0, 'aucune morsure à cette distance');
+      assert.equal(await ev(`__sea.HEROES[${r}].dead`), false);
       await ev('__sea.removeSpawned()');
     });
 
