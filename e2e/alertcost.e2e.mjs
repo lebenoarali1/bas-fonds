@@ -235,11 +235,11 @@ test('en jeu : Lampion caché puis révélé, acte3 émis à son arrivée', { ti
       await settle(page, 1.5);
       assert.equal(await ev('__sea.game.alerts'), 0);
     });
-    await step('l\'événement C1 le fait apparaître : visible, à 8 m de hauteur, sans jauge, et acte3 part', async () => {
+    await step('l\'événement C1 le fait apparaître : visible, à 6 m de hauteur, sans jauge, et acte3 part', async () => {
       assert.equal(await ev('__sea.emitEvent("C1")'), true);
       await settle(page, 0.6);
       assert.equal(await ev('__sea.npcs[0].g.visible'), true);
-      assert.equal(await ev('__sea.npcs[0].hover'), 8);
+      assert.equal(await ev('__sea.npcs[0].hover'), 6);
       assert.equal(await ev('__sea.firedEv.has("acte3")'), true, 'acte3 émis à l\'arrivée');
       assert.equal(await ev('__sea.reinf.stopped'), true, 'le coût de l\'alerte est coupé');
       await settle(page, 1.5);
