@@ -44,12 +44,23 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
 
     await step('garde en alerte à 3,1 m : pas de capture', async () => {
       ctx = await face(k, 3.1);
-      await settle(page, 1.5);
-      assert.equal(await ev('__sea.attacks.length'), 0);
-      assert.equal(await ev(`__sea.HEROES[${k}].state`), 'free');
-      assert.ok(await ev(`__sea.ENEMIES[${ctx.gi}].alert > 0`), 'le garde voit toujours le héros');
+      // V3 : une poursuite peut franchir 3 m en 1,5 s. Mesurer la frontière
+      // sur un seul pas, avec placement et assertions dans la même tâche JS.
+      const boundary = await ev(`(() => {
+        const e = __sea.ENEMIES[${ctx.gi}], h = __sea.HEROES[${k}];
+        e.x = ${ctx.gx}; e.z = ${ctx.gz}; h.pos.set(e.x + 3.1, e.z);
+        __sea.advance(0.003, 0.001);
+        return { distance: Math.hypot(h.pos.x - e.x, h.pos.y - e.z),
+          attacks: __sea.attacks.length, state: h.state, alert: e.alert };
+      })()`);
+      assert.ok(boundary.distance > 3, 'distance encore supérieure à 3 m');
+      assert.equal(boundary.attacks, 0);
+      assert.equal(boundary.state, 'free');
+      assert.ok(boundary.alert > 0, 'le garde voit toujours le héros');
     });
 
+    await start(false);
+    await ev(`__sea.select(${k})`);
     let at;
     await step('garde en alerte à 2,9 m : capture, ordres perdus, la sélection passe à un héros libre', async () => {
       // Nouveau garde et héros libre : ne pas réutiliser une poursuite déjà engagée au sous-test précédent.
