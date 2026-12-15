@@ -42,14 +42,25 @@ test('ACT19 : infobulle, sélection automatique et activation d’objet mise en 
       __sea.select(0);
       __sea.setSpeed(0);
       const p = __sea.props.find((x) => x.d.id === 'act19-levier');
+      __sea.camS.tx = p.d.x; __sea.camS.tz = p.d.z;
+      __sea.advance(0.3);
       return { selected: __sea.selected, actor: __sea.propActor(0, p), point: __sea.screenOf(p), ACT: __sea.ACT };
     })()`);
     assert.deepEqual(indices.ACT, { hoverPx: 28, heroPx: 24, autoHero: true });
     assert.equal(indices.selected, 0, 'Murène reste sélectionnée avant le clic');
     assert.equal(indices.actor, 1, 'Crabe est le seul héros autorisé');
+    const hit = await page.evaluate(([x, y]) => {
+      const canvas = document.elementFromPoint(x, y);
+      if (!(canvas instanceof HTMLCanvasElement)) return { canvas: false, prop: -1 };
+      const r = canvas.getBoundingClientRect();
+      return { canvas: true, prop: __sea.propAt(x-r.left, y-r.top) };
+    }, indices.point);
+    assert.equal(hit.canvas, true, 'le point projeté est sur un canevas, hors interface');
+    assert.equal(hit.prop, 0, 'le levier est effectivement ciblé');
     await page.mouse.move(indices.point[0], indices.point[1]);
     await settle(page, 0.1);
     const tooltip = await ev("document.querySelector('#propTooltip')?.textContent || ''");
+    assert.equal(await ev("getComputedStyle(document.querySelector('#propTooltip')).display"), 'block', 'infobulle visible');
     assert.match(tooltip, /Crabe/, 'l’infobulle indique le héros retenu');
     assert.match(tooltip, /Levier/, 'l’infobulle identifie l’objet');
     await page.mouse.click(indices.point[0], indices.point[1]);
