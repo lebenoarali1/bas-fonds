@@ -43,13 +43,14 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
     await ev(`__sea.select(${k})`);
 
     await step('garde en alerte à 3,1 m : pas de capture', async () => {
+      await ev('__sea.setSpeed(0)');
       ctx = await face(k, 3.1);
       // V3 : une poursuite peut franchir 3 m en 1,5 s. Mesurer la frontière
       // sur un seul pas, avec placement et assertions dans la même tâche JS.
       const boundary = await ev(`(() => {
         const e = __sea.ENEMIES[${ctx.gi}], h = __sea.HEROES[${k}];
         e.x = ${ctx.gx}; e.z = ${ctx.gz}; h.pos.set(e.x + 3.1, e.z);
-        __sea.advance(0.003, 0.001);
+        __sea.setSpeed(3); __sea.advance(0.003, 0.001);
         return { distance: Math.hypot(h.pos.x - e.x, h.pos.y - e.z),
           attacks: __sea.attacks.length, state: h.state, alert: e.alert };
       })()`);
@@ -64,8 +65,9 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
     let at;
     await step('garde en alerte à 2,9 m : capture, ordres perdus, la sélection passe à un héros libre', async () => {
       // Nouveau garde et héros libre : ne pas réutiliser une poursuite déjà engagée au sous-test précédent.
+      await ev('__sea.setSpeed(0)');
       ctx = await face(k, 2.9);
-      await ev(`(() => { const h = __sea.HEROES[${k}]; if (h.state !== 'free') throw new Error('héros déjà capturé avant le scénario'); h.target = new h.pos.constructor(${ctx.gx} + 2.5, ${ctx.gz}); h.queue = [[${ctx.gx} + 2.2, ${ctx.gz}]]; h.lvl = 1; })()`);
+      await ev(`(() => { const h = __sea.HEROES[${k}]; if (h.state !== 'free') throw new Error('héros déjà capturé avant le scénario'); h.target = new h.pos.constructor(${ctx.gx} + 2.5, ${ctx.gz}); h.queue = [[${ctx.gx} + 2.2, ${ctx.gz}]]; h.lvl = 1; __sea.setSpeed(3); })()`);
       await until(page, `__sea.HEROES[${k}].state === 'captured'`, 30);
       at = await ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
       assert.equal(await ev('__sea.attacks.length'), 1);
