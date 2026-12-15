@@ -141,7 +141,7 @@ test('en jeu : treuil et lampe, groupes, lanternes, Lampion', { timeout: 900000 
     await ev('__sea.startMission()'); await page.waitForFunction('__sea.state === "play"'); await settle(page, 0.4);
     await ev('__sea.trigState.fill(false); __sea.setSpeed(3)');
   };
-  const put = (k, x, z, lvl = 0) => ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.useP = null; h.act = null; h.lvl = ${lvl}; h.alt = ${lvl * 8}; h.lvT = 8; h.pos.set(${x}, ${z}); })()`);
+  const put = (k, x, z, lvl = 0) => ev(`(() => { const h = __sea.HEROES[${k}]; h.target = null; h.queue = []; h.useP = null; h.act = null; h.lvl = ${lvl}; h.alt = ${lvl * 6}; h.lvT = 8; h.pos.set(${x}, ${z}); })()`);
   const rec = (defs) => ev(`(() => { if (window.__recStop) window.__recStop(); const r = {}; window.__rec = r; const d = ${JSON.stringify(defs)};
     const id = setInterval(() => { for (const k in d) { if (r[k] === undefined && eval(d[k][0])) r[k] = { t: __sea.T, s: d[k][1] ? eval(d[k][1]) : null }; } }, 30); window.__recStop = () => clearInterval(id); })()`);
   const got = (k) => page.waitForFunction(`window.__rec && window.__rec[${JSON.stringify(k)}] !== undefined`, null, { timeout: 300000 });
