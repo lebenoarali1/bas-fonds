@@ -21,13 +21,18 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     for (let n = 0; n < max; n++) {
       const busy = await ev('__sea.cinemaOn() || __sea.cinema.list.length > 0');
       if (!busy) return;
-      await page.keyboard.press('Enter'); await page.waitForTimeout(180);
+      await page.keyboard.press('Enter');
+      await ev('__sea.advance(0.3, 0.1)');
     }
+    assert.equal(await ev('__sea.cinemaOn() || __sea.cinema.list.length > 0'), false, 'les scènes doivent être terminées avant toute interaction');
   };
   /** Joue une action d'objet jusqu'à son événement. */
   const useUntil = async (k, id, ev1) => {
     await ev('__sea.setSpeed(3)'); await skipAll();
-    assert.equal(await ev(`__sea.useProp(${k}, __sea.props[${await pi(id)}])`), true, id + ' refusé');
+    const index = await pi(id);
+    assert.ok(index >= 0, id + ' absent');
+    const before = await ev(`(() => { const h = __sea.HEROES[${k}], p = __sea.props[${index}]; return { state: h.state, locked: h.locked, dead: h.dead, alt: h.alt, propState: p.st, need: p.d.need, hasNeed: !p.d.need || __sea.firedEv.has(p.d.need), cinema: __sea.cinemaOn() }; })()`);
+    assert.equal(await ev(`__sea.useProp(${k}, __sea.props[${index}])`), true, id + ' refusé : ' + JSON.stringify(before));
     await until(page, `__sea.firedEv.has('${ev1}')`, 120);
   };
   // Les épreuves V3 sont jouées réellement, sans injecter leurs événements.
