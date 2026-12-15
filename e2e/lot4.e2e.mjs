@@ -60,6 +60,14 @@ test('toit, ordre des libérations, scènes parlées figées', { timeout: 900000
     await step('étapes : panneau au départ, la clé fait apparaître Murène avec sa ligne, le panneau ne gêne ni les héros ni la mini-carte', async () => {
       await start();
       const panel = () => ev("document.querySelector('#steps').innerText");
+      // V3 : les trois lignes du tutoriel initial précèdent les objectifs historiques.
+      assert.match(await panel(), /Se camoufler/);
+      assert.match(await panel(), /Tester le Mirage de Seiche/);
+      assert.match(await panel(), /Réussir le Mirage ou le camouflage/);
+      assert.doesNotMatch(await panel(), /Murène/);
+      // Ce scénario teste le panneau et ses événements, pas l'exécution des pouvoirs.
+      await ev("__sea.emitEvent('pouvoir_camo'); __sea.emitEvent('pouvoir_mirage'); __sea.emitEvent('trial_seiche')");
+      await skipAll(); await settle(page, 0.5);
       assert.match(await panel(), /Récupérer la clé/); assert.match(await panel(), /Libérer Crabe/); assert.doesNotMatch(await panel(), /Murène/);
       await ev("__sea.emitEvent('cle_prise')"); await skipAll(); await settle(page, 0.5);
       assert.match(await panel(), /Libérer Murène/);
