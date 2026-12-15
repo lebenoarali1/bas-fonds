@@ -154,3 +154,5 @@ Le rapport V2.1 identifie DET17 (cône de détection 3D) et IA06 (rondes avec al
 - CI n°76 réussie ; E2E n°56 en échec (run 49533510987). Capture : 8 réussites, 4 échecs comptabilisés, dont le test parent ; le test des ordres résiduels passe.
 - b9342cf : scénario de capture isolé de la poursuite précédente, garde recréé et précondition héros libre explicite. Assertions historiques conservées. Hypothèse de contamination inter-scénarios à valider, pas de validation acquise.
 - Validation humaine et parcours tactiques intégrés toujours à compléter.
+
+- ea3dd43 : E2E n°56, secours sous surveillance : jauge à zéro mais secoureur `netted` au lieu de `free`. Le filet V3 est autorisé entre 3 et 14 m (SHOT.maxRange), contrairement à la morsure. Le test exige désormais l'entrave par projectile, aucune morsure et aucune mort, sans changer les assertions de jauge. Validation CI/E2E du correctif en attente.
