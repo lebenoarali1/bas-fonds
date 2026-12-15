@@ -62,6 +62,8 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
     await step('refus : Calamar ne peut pas forcer la cage du Crabe, Crabe ne monte pas au levier de niveau 2', async () => {
       await ev(`__sea.select(${K.murene})`);
       const cg = await pi('cage1'), lv = await pi('lev1');
+      // ACT19 : vérifier le refus individuel sans délégation, puis la délégation automatique.
+      await ev('__sea.opts.autoHero = false');
       await put(K.murene, s.x + 7, s.z - 6);
       assert.equal(await ev(`__sea.useProp(${K.murene}, __sea.props[${cg}])`), false, 'Murène est refusée aussi');
       assert.match(await ev("document.querySelector('#log').innerText"), /Réservé/);
@@ -70,6 +72,8 @@ test('en jeu : actions, refus, herses, altitude, héros enfermé, victoire à qu
       assert.match(await ev("document.querySelector('#log').innerText"), /Trop bas : niveau 2 requis/);
       assert.equal(await ev(`__sea.HEROES[${K.crabe}].useP`), null);
       assert.equal(await ev('__sea.firedEv.has("lev_ok")'), false);
+      await ev('__sea.opts.autoHero = true');
+      assert.equal(await ev(`__sea.propActor(${K.murene}, __sea.props[${cg}])`), K.crabe, 'ACT19 : Crabe éligible prend le relais');
     });
 
     await step('Crabe force la cage en 4 s, l\'événement part à la fin', async () => {
