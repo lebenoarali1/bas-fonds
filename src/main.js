@@ -4046,6 +4046,10 @@ function stepWorld(rdt, raw) {
     if (!h.active || (game.state === 'edit' && !editView.heroes)) { if (h.g.visible) { h.g.visible = false; h.shadow.visible = false; h.drop.visible = false; h.mk.visible = false; } h.rescueS.visible = false; return; }
     if (!h.g.visible) { h.g.visible = true; h.shadow.visible = true; }
     let moving = false; const ox = h.pos.x, oy = h.pos.y;
+    // Un héros hors de combat ne doit jamais reprendre un ordre résiduel.
+    if (h.dead || h.state !== 'free') {
+      h.target = null; h.queue = []; h.run = false; h.dash = null; h.mk.visible = false; cancelUse(h);
+    }
     if (h.dash && (h.locked || h.dead || h.state !== 'free' || game.state === 'edit')) h.dash = null;
     if (h.dash) { moving = true; stepDash(h, dt); }
     else if (h.target) {
