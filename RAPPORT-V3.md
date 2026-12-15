@@ -156,3 +156,6 @@ Le rapport V2.1 identifie DET17 (cône de détection 3D) et IA06 (rondes avec al
 - Validation humaine et parcours tactiques intégrés toujours à compléter.
 
 - ea3dd43 : E2E n°56, secours sous surveillance : jauge à zéro mais secoureur `netted` au lieu de `free`. Le filet V3 est autorisé entre 3 et 14 m (SHOT.maxRange), contrairement à la morsure. Le test exige désormais l'entrave par projectile, aucune morsure et aucune mort, sans changer les assertions de jauge. Validation CI/E2E du correctif en attente.
+
+- CI n°80 réussie ; E2E n°60 : 231 réussites, 32 échecs (parents inclus), 1 fichier en dépassement de délai (attackers). [Journaux](https://github.com/lebenoarali1/bas-fonds/actions/runs/49554601980). Alertcost : 17 réussites, 2 échecs dont le parent ; capture : 4 réussites, 8 échecs, régression à analyser.
+- 505610f : le scénario treuil positionnait la Murène au niveau 3 à 24 m (3 × 8), soit le niveau 4 V3. Le placement utilise désormais 6 m par palier, conformément à D13 ; refus et assertions inchangés. Validation en attente. Parcours tactiques intégrés et recette humaine non réalisés.
