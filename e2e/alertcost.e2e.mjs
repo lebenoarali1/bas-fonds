@@ -109,7 +109,7 @@ test('en jeu : renforts à 10 s, point utilisable, plafond, repli, acte3', { tim
       assert.equal(await hunters(), 4);
       // troisième épisode : le plafond retient tout
       await ev('__sea.reinf.phase = "idle"; __sea.detected("Garde en alerte", __sea.ENEMIES.find((e) => !e.hunter))');
-      const t0 = await ev('__sea.T'); await settle(page, 11);
+      const t0 = await ev('__sea.T'); await until(page, `__sea.T - ${t0} >= 11`, 15, 0.1);
       assert.equal(await hunters(), 4, 'toujours 4');
       assert.ok(await ev('__sea.T') - t0 >= 11);
     });
