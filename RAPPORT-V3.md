@@ -148,3 +148,9 @@ Le rapport V2.1 identifie DET17 (cône de détection 3D) et IA06 (rondes avec al
 - Échecs restants au n°48 : ACT19 (1), alertcost (7), bagne-editeur (1), capture (6), caves (1), dialog (2), lot4 (3), mission1 (5), props (2), vision (4). Les comptes incluent les tests parents.
 - Deux attentes historiques recalées après lecture des journaux : hauteurs des six murs (9, 12, 28 m) et inventaire de la copie éditeur (27 objets interactifs contre 16 en V2). Les assertions exactes restent actives. Nouvelle validation nécessaire.
 - Les échecs de progression narrative, combat, ciblage et brouillard restent ouverts ; aucun résultat positif anticipé. Parcours intégré avec gardes actifs et validation humaine non réalisés.
+
+
+### 15 décembre — corrections unitaires
+- CI n°76 réussie ; E2E n°56 en échec (run 49533510987). Capture : 8 réussites, 4 échecs comptabilisés, dont le test parent ; le test des ordres résiduels passe.
+- b9342cf : scénario de capture isolé de la poursuite précédente, garde recréé et précondition héros libre explicite. Assertions historiques conservées. Hypothèse de contamination inter-scénarios à valider, pas de validation acquise.
+- Validation humaine et parcours tactiques intégrés toujours à compléter.
