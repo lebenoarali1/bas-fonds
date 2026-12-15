@@ -30,6 +30,18 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
     await ev(`__sea.select(${k})`);
     let ctx;
 
+    await step('un héros entravé ne reprend aucun ordre résiduel', async () => {
+      await ev(`(() => { const h = __sea.HEROES[${k}]; h.state = 'netted'; h.nettedByShot = true; h.netLeft = 10;
+        h.target = new h.pos.constructor(h.pos.x + 5, h.pos.y); h.queue = [[h.pos.x + 8, h.pos.y]]; h.run = true; })()`);
+      await settle(page, 0.1);
+      assert.equal(await ev(`__sea.HEROES[${k}].state`), 'netted');
+      assert.equal(await ev(`__sea.HEROES[${k}].target`), null);
+      assert.equal(await ev(`__sea.HEROES[${k}].queue.length`), 0);
+      assert.equal(await ev(`__sea.HEROES[${k}].run`), false);
+    });
+    await start(false);
+    await ev(`__sea.select(${k})`);
+
     await step('garde en alerte à 3,1 m : pas de capture', async () => {
       ctx = await face(k, 3.1);
       await settle(page, 1.5);
