@@ -73,8 +73,10 @@ test('en jeu : renforts à 10 s, point utilisable, plafond, repli, acte3', { tim
     });
 
     await step('les renforts vont au dernier endroit vu, cherchent 8 s, puis rentrent après 20 s de calme', async () => {
-      // point d'apparition à 12 m du dernier endroit où le héros est vu : les renforts y sont en 7,5 s, avant la fin des 20 s de calme
-      await start('L.spawns = [{ x: S.x + 28, z: S.z - 40 }];');
+      // Point à 8 m de la dernière position vue, mais loin du héros une fois replié :
+      // laisser les 8 s de recherche se terminer avant le repli obligatoire à 20 s de calme.
+      await start('L.spawns = [{ x: S.x + 24, z: S.z - 40 }];');
+      await ev('__sea.setOpt("attack", "off")'); // isoler la recherche du combat V3
       await ev('__sea.select(' + crabe + ')');
       await alert(crabe, gx, gz);
       await until(page, '__sea.game.alerts >= 1', 120);
