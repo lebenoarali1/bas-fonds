@@ -52,7 +52,9 @@ test('en jeu : capture à 3 m, héros recraché blessé, sélection, défaite, a
 
     let at;
     await step('garde en alerte à 2,9 m : capture, ordres perdus, la sélection passe à un héros libre', async () => {
-      await ev(`(() => { const h = __sea.HEROES[${k}]; h.pos.set(${ctx.gx} + 2.9, ${ctx.gz}); h.target = new h.pos.constructor(${ctx.gx} + 2.5, ${ctx.gz}); h.queue = [[${ctx.gx} + 2.2, ${ctx.gz}]]; h.lvl = 1; })()`);
+      // Nouveau garde et héros libre : ne pas réutiliser une poursuite déjà engagée au sous-test précédent.
+      ctx = await face(k, 2.9);
+      await ev(`(() => { const h = __sea.HEROES[${k}]; if (h.state !== 'free') throw new Error('héros déjà capturé avant le scénario'); h.target = new h.pos.constructor(${ctx.gx} + 2.5, ${ctx.gz}); h.queue = [[${ctx.gx} + 2.2, ${ctx.gz}]]; h.lvl = 1; })()`);
       await until(page, `__sea.HEROES[${k}].state === 'captured'`, 30);
       at = await ev(`(() => { const h = __sea.HEROES[${k}]; return { x: h.pos.x, z: h.pos.y }; })()`);
       assert.equal(await ev('__sea.attacks.length'), 1);
