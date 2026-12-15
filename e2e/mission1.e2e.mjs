@@ -30,6 +30,15 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     assert.equal(await ev(`__sea.useProp(${k}, __sea.props[${await pi(id)}])`), true, id + ' refusé');
     await until(page, `__sea.firedEv.has('${ev1}')`, 120);
   };
+  // Les épreuves V3 sont jouées réellement, sans injecter leurs événements.
+  const trial = async (k, x, z, lvl, target, event) => {
+    await skipAll();
+    await put(k, x, z, lvl);
+    await settle(page, 0.1);
+    assert.equal(await ev(`__sea.castSkill(${k}, ${JSON.stringify(target)})`), true, event + ' : pouvoir refusé');
+    await until(page, `__sea.firedEv.has('${event}')`, 5, 0.1);
+    await skipAll();
+  };
   try {
     await step('menu : la Mission 1 a son écran Missions, absente de Cartes et éditeur, équipe de quatre', async () => {
       await page.click('.scr.on .mb:has-text("Cartes et éditeur")');
@@ -99,6 +108,7 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
 
     await step('libérations en chaîne : clé, cellule de Murène, levier du bloc B, cage de Calamar, porte de la cour', async () => {
       await ev('__sea.game.god = true; __sea.setSpeed(3)');
+      await trial(K.seiche, -83, 56, 0, { x: -77, z: 56 }, 'trial_seiche');
       // 1. Seiche prend la clé au râtelier
       await put(K.seiche, -40, 47.2); await useUntil(K.seiche, 'ratelier', 'cle_prise');
       // la cellule de Murène exige la clé : refusée avant, acceptée après
@@ -111,10 +121,14 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
       assert.equal(await ev(`__sea.HEROES[${K.crabe}].locked`), false, 'Crabe libéré');
       const hb = await pi('herseB');
       await until(page, `__sea.props[${hb}].st === 'open'`, 60);
+      await trial(K.murene, -70, 50, 4, { x: -64, z: 50 }, 'trial_murene');
+      await trial(K.crabe, -30, 46, 1, { x: -24, z: 46 }, 'trial_crabe');
       // 4. Murène au niveau 3 ouvre la cage de Calamar à l'aplomb du phare
       await put(K.murene, 0.5, 0.5, 3); await useUntil(K.murene, 'cageCalamar', 'calamar_libre');
       assert.equal(await ev(`__sea.HEROES[${K.calamar}].locked`), false, 'Calamar libéré');
       assert.equal(await page.locator('.chip.locked').count(), 0);
+      await trial(K.calamar, 10, -42, 3, null, 'trial_calamar');
+      assert.equal(await ev("__sea.firedEv.has('epreuves_bagne')"), true);
       // 5. les quatre à la porte de la cour : scène A5
       await put(K.seiche, 24, -30); await put(K.murene, 24, -28); await put(K.crabe, 22, -31); await put(K.calamar, 23, -29);
       await until(page, "__sea.firedEv.has('a5_cour')", 120);
