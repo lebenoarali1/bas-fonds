@@ -219,7 +219,13 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
       for (const [k, o] of offs.entries()) await put(k, route[0][0] + o[0], route[0][1] + o[1]);
       await ev(`(() => { const R = ${JSON.stringify(route)}; __sea.HEROES.forEach((h) => { h.run = true; h.target = new h.pos.constructor(R[1][0], R[1][1]); h.queue = R.slice(2).map((p) => [p[0], p[1]]); }); })()`);
       // acte III : le filet blesse Crabe sur place (piège scripté) ; Seiche, la plus proche, revient le relever (immobile à moins de 1,5 m, 3 s), puis tous repartent
-      await until(page, "__sea.firedEv.has('blesse')", 600);
+      // Le trajet traverse plusieurs scènes qui figent la simulation : tracer les positions et les événements sans injecter de réussite.
+      try {
+        await until(page, "__sea.firedEv.has('blesse')", 600);
+      } catch (error) {
+        console.log('DIAG parcours Bagne ' + JSON.stringify(await ev(`(() => ({ T: __sea.T, cinema: __sea.cinema.cur?.id, pending: __sea.cinema.list.length, events: [...__sea.firedEv], alerts: __sea.game.alerts, heroes: __sea.HEROES.map(h => ({ id: h.id, x: h.pos.x, z: h.pos.y, alt: h.alt, state: h.state, locked: h.locked, target: h.target, queue: h.queue })), herses: __sea.props.filter(p => p.d.k === 'herse').map(p => ({ id: p.d.id, state: p.st })) }))()`)));
+        throw error;
+      }
       assert.equal(await ev("__sea.HEROES[1].state"), 'wounded', 'le filet a blessé Crabe');
       await skipAll(); const cr = await pos(1);
       await ev(`__sea.orderMove(3, ${cr.x + 1.0}, ${cr.z})`);
