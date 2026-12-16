@@ -35,6 +35,7 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     assert.equal(await ev(`__sea.useProp(${k}, __sea.props[${index}])`), true, id + ' refusé : ' + JSON.stringify(before));
     if (id !== 'cageCalamar') { await until(page, `__sea.firedEv.has('${ev1}')`, 120); return; }
     // Diagnostic borné, sans modifier la simulation ni le critère de réussite.
+    await ev('__sea.traceCalamar = []');
     const samples = [];
     const sample = () => ev(`(() => { const h = __sea.HEROES[${k}], p = __sea.props[${index}]; return { T: __sea.T, selected: __sea.selected, state: h.state, locked: h.locked, alt: h.alt, lvl: h.lvl, lvT: h.lvT, distance: Math.hypot(h.pos.x-p.d.x,h.pos.y-p.d.z), target: h.target, use: h.useP?.d.id, progress: h.act?.t, prop: p.st, need: p.d.need, hasNeed: __sea.firedEv.has(p.d.need), cinema: __sea.cinemaOn(), fired: __sea.firedEv.has('${ev1}') }; })()`);
     try {
@@ -45,7 +46,7 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
         if (t < 10 || t % 10 === 0) samples.push(await sample());
       }
       assert.equal(await ev(`__sea.firedEv.has('${ev1}')`), true, 'calamar_libre absent après 120 s');
-    } finally { samples.push(await sample()); console.log('DIAG cageCalamar ' + JSON.stringify(samples)); }
+    } finally { samples.push(await sample()); console.log('DIAG cageCalamar ' + JSON.stringify(samples)); console.log('DIAG collisions Calamar ' + JSON.stringify(await ev('__sea.traceCalamar'))); await ev('delete __sea.traceCalamar'); }
   };
   // Les épreuves V3 sont jouées réellement, sans injecter leurs événements.
   const trial = async (k, x, z, lvl, target, event) => {
