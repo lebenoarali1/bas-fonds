@@ -4070,7 +4070,7 @@ function stepWorld(rdt, raw) {
     if (blk.length) {
       const ex = h.pos.x, ey = h.pos.y, n = Math.max(1, Math.ceil(Math.hypot(ex - ox, ey - oy) / PUSH_STEP)), sx = (ex - ox) / n, sy = (ey - oy) / n;
       h.pos.x = ox; h.pos.y = oy;
-      for (let k = 0; k < n; k++) { h.pos.x += sx; h.pos.y += sy; blk.forEach((o) => { const p = pushOut(o, h.pos.x, h.pos.y, HERO_PAD); if (p) { h.pos.x = p[0]; h.pos.y = p[1]; } }); }
+      for (let k = 0; k < n; k++) { h.pos.x += sx; h.pos.y += sy; blk.forEach((o) => { const p = pushOut(o, h.pos.x, h.pos.y, HERO_PAD); if (p) { if (h.useP?.d.id === 'cageCalamar' && window.__sea?.traceCalamar && window.__sea.traceCalamar.length < 40) window.__sea.traceCalamar.push({ T, alt: h.alt, lvl: h.lvl, obstacle: { ...o }, before: [h.pos.x, h.pos.y], after: p }); h.pos.x = p[0]; h.pos.y = p[1]; } }); }
     }
     stepUse(h, dt);
     const gone = h.dead || h.state !== 'free';
