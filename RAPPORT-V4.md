@@ -23,3 +23,6 @@ Commit 498bb871946f993ee46d1d718d6e99aeeb010f61 : huit substitutions uniques dan
 
 ## 2026-12-16 — passage 3
 Commit 614f6424a81f328c46dcc7a60af1e77f29c39a14 : script scripts/capture-v4.mjs utilisant le navigateur Chrome et les aides Playwright existantes. Capture du départ du Bagne, qualité Haut, caméra centrée Seiche, pause, PNG et métadonnées. Exécution locale : npm ci, npm run build, node scripts/capture-v4.mjs. Aucun rendu ni test exécuté à ce stade. Pas de workflow distant lancé tant que le quota gratuit n'est pas vérifié. Global 11%, prototype 20% (arrondis inchangés). TESTABLE PARTIELLEMENT, rendu non validé. Prochaine étape : exécuter la capture et vérifier les erreurs navigateur.
+
+## 2026-12-16 — passage 4
+Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentative locale de git ls-remote : échec DNS github.com (Could not resolve host). Node 22, npm et Chromium présents mais dépôt non monté ; aucun rendu exécuté. Le helper accepte CHROME_PATH et E2E_SOFTWARE_GL. Aucun workflow déclenché, quota gratuit non vérifié. Avancement inchangé 11% / 19,5%. TESTABLE PARTIELLEMENT en local, non validé. Prochaine étape : obtenir les sources et dépendances dans un environnement local ou vérifier le budget Actions avant exécution. Aucun coût supplémentaire engagé volontairement.
