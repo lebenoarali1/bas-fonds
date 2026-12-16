@@ -1,0 +1,28 @@
+name: Diagnostic ciblé du Bagne
+on:
+  workflow_dispatch:
+  push:
+    branches: [v3]
+    paths:
+      - '.github/workflows/e2e-mission1.yml'
+      - 'e2e/mission1.e2e.mjs'
+      - 'src/**'
+concurrency:
+  group: diagnostic-bagne-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mission1:
+    if: github.ref == 'refs/heads/v3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run e2e -- mission1
+        env:
+          E2E_SOFTWARE_GL: '1'
+          CHROME_PATH: /usr/bin/google-chrome
