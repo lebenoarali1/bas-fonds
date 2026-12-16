@@ -2600,6 +2600,16 @@ function useProp(i, p) {
   else { const k = Math.max(0, dd - PROP_RULES.stand) / dd; orderMove(i, h.pos.x + (nx - h.pos.x) * k, h.pos.y + (nz - h.pos.y) * k, false); h.useP = p; }
   audio.play('order'); return true;
 }
+/** Diagnostic opt-in borné, sans effet sur la simulation.
+ * @param {any} h
+ * @param {string} reason
+ * @param {any} detail
+ */
+function traceCalamar(h, reason, detail) {
+  const trace = (/** @type {any} */ (window)).__sea?.traceCalamar;
+  if (h.id !== 'murene' || !Array.isArray(trace) || trace.length >= 40) return;
+  trace.push({ T, reason, alt: h.alt, lvl: h.lvl, use: h.useP?.d.id, progress: h.act?.t, ...detail });
+}
 /**
  * Fait avancer l'action d'un héros : marche vers l'objet, puis progression pendant la durée de l'objet. Elle s'arrête sans effet si le héros n'est plus libre, s'il s'éloigne à plus de 2 m, si l'objet est devenu inutilisable ou si l'altitude requise est perdue.
  * @param {any} h héros
@@ -2615,7 +2625,7 @@ function stepUse(h, dt) {
     if (near <= PROP_RULES.reach) h.act = { p, t: 0 }; else { toast('Impossible d\'atteindre l\'objet', true); cancelUse(h); return; }
   }
   const r = canUse(d, h.id, h.alt, firedEv, p.st);
-  if (!r.ok || near > PROP_RULES.reach + 0.5) { if (!r.ok && p.st !== 'open') { toast(r.msg, true); ui.log(h.name + ' : ' + r.msg, 'info'); } cancelUse(h); return; }
+  if (!r.ok || near > PROP_RULES.reach + 0.5) { traceCalamar(h, 'annulation', { near, message: r.msg, ok: r.ok }); if (!r.ok && p.st !== 'open') { toast(r.msg, true); ui.log(h.name + ' : ' + r.msg, 'info'); } cancelUse(h); return; }
   const s = useStep(h.act.t, propDuration(d), dt); h.act.t = s.t;
   const bar = actBar(h); v3.set(d.k === 'herse' ? (d.x + d.x2) / 2 : d.x, propY(d) + (p.g.userData.pick || 1.4) + 1.4, d.k === 'herse' ? (d.z + d.z2) / 2 : d.z).project(cam);
   bar.classList.toggle('on', v3.z < 1); bar.style.left = ((v3.x * 0.5 + 0.5) * W) + 'px'; bar.style.top = ((-v3.y * 0.5 + 0.5) * Hh) + 'px'; bar.firstChild.style.width = Math.round(s.frac * 100) + '%';
@@ -4070,12 +4080,12 @@ function stepWorld(rdt, raw) {
     if (blk.length) {
       const ex = h.pos.x, ey = h.pos.y, n = Math.max(1, Math.ceil(Math.hypot(ex - ox, ey - oy) / PUSH_STEP)), sx = (ex - ox) / n, sy = (ey - oy) / n;
       h.pos.x = ox; h.pos.y = oy;
-      for (let k = 0; k < n; k++) { h.pos.x += sx; h.pos.y += sy; blk.forEach((o) => { const p = pushOut(o, h.pos.x, h.pos.y, HERO_PAD); if (p) { if (h.useP?.d.id === 'cageCalamar' && window.__sea?.traceCalamar && window.__sea.traceCalamar.length < 40) window.__sea.traceCalamar.push({ T, alt: h.alt, lvl: h.lvl, obstacle: { ...o }, before: [h.pos.x, h.pos.y], after: p }); h.pos.x = p[0]; h.pos.y = p[1]; } }); }
+      for (let k = 0; k < n; k++) { h.pos.x += sx; h.pos.y += sy; blk.forEach((o) => { const p = pushOut(o, h.pos.x, h.pos.y, HERO_PAD); if (p) { traceCalamar(h, 'obstacle', { obstacle: { ...o }, before: [h.pos.x, h.pos.y], after: p }); h.pos.x = p[0]; h.pos.y = p[1]; } }); }
     }
     stepUse(h, dt);
     const gone = h.dead || h.state !== 'free';
-    if (hazards.length && !gone && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : une plante-poisson guette, il faut contourner la zone', true); } }
-    if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); h.pos.x = cx; h.pos.y = cz; }
+    if (hazards.length && !gone && inHazard(hazards, h.pos.x, h.pos.y)) { const [hx, hz2] = outOfHazards(hazards, h.pos.x, h.pos.y, 0.05); traceCalamar(h, 'danger', { before: [h.pos.x, h.pos.y], after: [hx, hz2] }); h.pos.x = hx; h.pos.y = hz2; if (T - hazMsgT > 5) { hazMsgT = T; toast('Corail dangereux : une plante-poisson guette, il faut contourner la zone', true); } }
+    if (!WALK.walk(h.pos.x, h.pos.y, WPAD)) { const [cx, cz] = WALK.clampTo(h.pos.x, h.pos.y, WPAD); traceCalamar(h, 'terrain', { before: [h.pos.x, h.pos.y], after: [cx, cz] }); h.pos.x = cx; h.pos.y = cz; }
     // au dessus d'un obstacle qui le bloquerait plus bas, un héros ne redescend pas : la descente automatique est suspendue et reprend dès qu'il en sort
     const fl = floorOf(h);
     if (h.lvl < fl && !h.atk && !gone) { h.lvl = fl; h.autoDown = false; }
