@@ -37,7 +37,7 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     // Diagnostic borné, sans modifier la simulation ni le critère de réussite.
     await ev('__sea.traceCalamar = []');
     const samples = [];
-    const sample = () => ev(`(() => { const h = __sea.HEROES[${k}], p = __sea.props[${index}]; return { T: __sea.T, selected: __sea.selected, state: h.state, locked: h.locked, alt: h.alt, lvl: h.lvl, lvT: h.lvT, distance: Math.hypot(h.pos.x-p.d.x,h.pos.y-p.d.z), target: h.target, use: h.useP?.d.id, progress: h.act?.t, prop: p.st, need: p.d.need, hasNeed: __sea.firedEv.has(p.d.need), cinema: __sea.cinemaOn(), fired: __sea.firedEv.has('${ev1}') }; })()`);
+    const sample = () => ev(`(() => { const h = __sea.HEROES[${k}], p = __sea.props[${index}]; return { T: __sea.T, selected: __sea.selected, state: h.state, locked: h.locked, alt: h.alt, lvl: h.lvl, lvT: h.lvT, distance: Math.hypot(h.pos.x-p.d.x,h.pos.y-p.d.z), target: h.target, dash: h.dash, use: h.useP?.d.id, progress: h.act?.t, prop: p.st, need: p.d.need, hasNeed: __sea.firedEv.has(p.d.need), cinema: __sea.cinemaOn(), fired: __sea.firedEv.has('${ev1}') }; })()`);
     try {
       samples.push(await sample());
       for (let t = 0; t < 120; t += 1) {
@@ -56,6 +56,11 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
     assert.equal(await ev(`__sea.castSkill(${k}, ${JSON.stringify(target)})`), true, event + ' : pouvoir refusé');
     await until(page, `__sea.firedEv.has('${event}')`, 5, 0.1);
     await skipAll();
+    // Le signal de réussite du pouvoir peut précéder la fin du déplacement de Murène.
+    if (k === K.murene) {
+      await until(page, `!__sea.HEROES[${k}].dash`, 15, 0.1);
+      assert.equal(await ev(`__sea.HEROES[${k}].dash`), null, 'la charge de Murène doit être terminée avant le placement suivant');
+    }
   };
   try {
     await step('menu : la Mission 1 a son écran Missions, absente de Cartes et éditeur, équipe de quatre', async () => {
