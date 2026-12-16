@@ -102,24 +102,24 @@ const hdrOK = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_co
 if (!hdrOK) { NQ = 3; qi = Math.min(qi, 2); }
 { const sq = opts.quality === 'auto' ? opts.autoQ : opts.quality; if (Number.isInteger(sq)) qi = clamp(sq, 0, NQ - 1); }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 0.94;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.info.autoReset = false;
-const FOG = 0x0b5a74;
+const FOG = 0x344c50;
 /** Ambiances lumineuses : eau libre d'un récif, ou grotte (plus sombre, plus brumeuse, presque sans soleil). `k` multiplie la densité du brouillard, `sun` et `hemi` les lumières. */
-const MOODS = { reef: { fog: FOG, k: 1, sun: 1, hemi: 1 }, cave: { fog: 0x052c3b, k: 1.3, sun: 0.55, hemi: 0.72 } };
+const MOODS = { reef: { fog: FOG, k: 1, sun: 1, hemi: 1 }, cave: { fog: 0x26383b, k: 1.3, sun: 0.55, hemi: 0.72 } };
 let MOOD = MOODS.reef;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(FOG);
 scene.fog = new THREE.FogExp2(FOG, 0.0165);
 const cam = new THREE.PerspectiveCamera(30, 1, 5, 900);
 
-const hemi = new THREE.HemisphereLight(0xa6ecff, 0x1a4458, 1.25);
+const hemi = new THREE.HemisphereLight(0xb4c7c6, 0x454c42, 1.25);
 scene.add(hemi);
 const SUN_OFF = new THREE.Vector3(-44, 84, 32);
-const sun = new THREE.DirectionalLight(0xeafcff, 1.6);
+const sun = new THREE.DirectionalLight(0xe3dbc5, 1.6);
 sun.position.copy(SUN_OFF);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 340 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.intensity = 0.9;
@@ -176,8 +176,8 @@ function sampleZ(list, floor = 0.02, clear = 9) {
 }
 const aoSpots = [];
 
-const cSA = new THREE.Color(0xe6d7a6), cSB = new THREE.Color(0xc4ae78), cMoss = new THREE.Color(0x5f9a74), cRock = new THREE.Color(0x4d5a66);
-const tKelp = new THREE.Color(0x4f8a62), tReef = new THREE.Color(0xd9a98a), tAsh = new THREE.Color(0x4a4a50), tCany = new THREE.Color(0x8a8272);
+const cSA = new THREE.Color(0xc6b99b), cSB = new THREE.Color(0xa99b80), cMoss = new THREE.Color(0x69745a), cRock = new THREE.Color(0x626963);
+const tKelp = new THREE.Color(0x657454), tReef = new THREE.Color(0xa88c77), tAsh = new THREE.Color(0x4a4a50), tCany = new THREE.Color(0x8a8272);
 /**
  * Calcule la couleur du fond marin en un point : sable, mousse, roche, cendre, teinte des zones, selon l'altitude et la pente. Écrit le résultat dans c, sans rien renvoyer.
  * @param {number} x position
@@ -2071,7 +2071,7 @@ function setQ(i) {
     if (q.shadow > 0) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   }
   blobMat.opacity = q.shadow ? 0.4 : 1; bigShadowMat.opacity = q.shadow ? 0.32 : 0.55;
-  sun.intensity = q.sunI * MOOD.sun; hemi.intensity = q.hemiI * MOOD.hemi;
+  sun.intensity = q.sunI * MOOD.sun * 0.85; hemi.intensity = q.hemiI * MOOD.hemi * 0.9;
   lureLights.forEach((l) => { l.visible = !!q.lights; }); chestLight.visible = !!q.lights;
   raiesAmbiance.forEach((m) => { m.g.visible = q.extra >= m.minExtra; m.shadow.visible = m.g.visible; }); minis.forEach((m) => { m.g.visible = q.extra >= m.minExtra; });
   NPCS.forEach((n) => { const on = qi >= n.minQ; n.g.visible = on; if (n.shadow) n.shadow.visible = on; });
