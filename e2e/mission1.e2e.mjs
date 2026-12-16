@@ -215,7 +215,9 @@ test('mission 1 : du menu à la victoire à quatre et à la défaite', { timeout
       await ev('__sea.setSpeed(3)');
       assert.equal(await ev('__sea.ENEMIES.length'), 0, 'aucun garde');
       for (const id of ['murene', 'crabe', 'calamar']) await ev(`__sea.unlockHero('${id}')`);
-      const route = BAGNE_ROUTE, offs = [[0, 0], [1.2, 0.4], [-1.2, 0.4], [0.4, -1.2]];
+      // Le tracé historique vise le centre de caserneNord (-36,46), obstacle V3.
+      // Contour local au nord de la caserne, puis passage de l'enceinte à z=46.
+      const route = BAGNE_ROUTE.flatMap(([x,z]) => x === -36 && z === 46 ? [[-44,40],[-36,40],[-32,46]] : [[x,z]]), offs = [[0, 0], [1.2, 0.4], [-1.2, 0.4], [0.4, -1.2]];
       for (const [k, o] of offs.entries()) await put(k, route[0][0] + o[0], route[0][1] + o[1]);
       await ev(`(() => { const R = ${JSON.stringify(route)}; __sea.HEROES.forEach((h) => { h.run = true; h.target = new h.pos.constructor(R[1][0], R[1][1]); h.queue = R.slice(2).map((p) => [p[0], p[1]]); }); })()`);
       // acte III : le filet blesse Crabe sur place (piège scripté) ; Seiche, la plus proche, revient le relever (immobile à moins de 1,5 m, 3 s), puis tous repartent
