@@ -1,0 +1,22 @@
+# Bas Fonds V4 — cadrage et journal
+
+## Cible
+Palette mate bleu-gris-vert, sable beige grisé, pierre patinée, végétation olive, ambre discret. Ruines et structures naturelles équilibrées, silhouettes marines non agressives. Temps réel, cinq niveaux 0/6/12/18/24 m. Aucun changement de règles, carte, collisions ou sauvegardes. Aucun achat ni publication. Prototype sur la zone de départ existante du Bagne, puis arrêt pour validation avant généralisation.
+
+## Audit initial
+Three.js ^0.187.0, Node >=20, rendu dans src/main.js (six qualités, ACES, FogExp2, éclairage hémisphérique et directionnel), matériaux/shaders dans materials.js, textures procédurales dans textures.js, modèles dans creatures.js et propmesh.js, postfx.js, UI dans ui.js/shell.html. Les règles pures sont séparées. rules.js confirme 6 m par niveau, contrairement au README historique qui indique encore 8 m : conserver le code et ne pas modifier la logique. Les marqueurs tactiques non soumis au brouillard/tone mapping sont à préserver. Le terrain utilise groundColor et des tuiles ; ne pas toucher makeHeight/makeWalk.
+
+## Barème fixe (poids % global / prototype)
+| Lot | Global | Prototype | Achèvement global / prototype |
+|---|---:|---:|---:|
+| Audit/cadrage | 5 | 10 | 100 / 100 |
+| Eau/lumière | 15 | 25 | 30 / 30 |
+| Sable/roches | 15 | 20 | 10 / 10 |
+| Architecture/végétation | 15 | 15 | 0 / 0 |
+| Héros/PNJ | 20 | 10 | 0 / 0 |
+| Animations/pouvoirs | 10 | 5 | 0 / 0 |
+| UI/son | 10 | 5 | 0 / 0 |
+| Tests/optimisation | 10 | 10 | 0 / 0 |
+
+## 2026-12-16 — premier passage
+Commit 498bb871946f993ee46d1d718d6e99aeeb010f61 : huit substitutions uniques dans main.js : exposition 1.1 -> 0.94, brouillard récif/grotte moins saturé, lumières neutres et intensités réduites, sable et teintes de zones patinés. Modification globale de palette à ce stade, sans modification de géométrie ni de règles ; la zone de départ sera la cible de validation. Relecture distante identique au contenu envoyé. main et v3 vérifiés avant/après le commit. Aucun rendu ni test npm exécuté ; aucun workflow déclenché manuellement, consommation CI automatique inconnue. Les changements sont des hypothèses artistiques à valider visuellement. Global 11%, prototype 19,5% (arrondi 20%). TESTABLE PARTIELLEMENT : checkout v4, npm ci, npm run dev, ouvrir localhost:5173, choisir mission 1 ; vérifier lisibilité à chaque altitude et qualité. Ce n'est pas encore le prototype validable. Prochain passage : caustiques/bloom et textures, puis tests ciblés si environnement disponible. Ne pas généraliser les nouveaux modèles avant validation.
