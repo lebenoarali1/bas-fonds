@@ -79,3 +79,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Identité Empire : plaque rouge terre et trident bronze en relief sur le sceau des casernes, six maillages supplémentaires par caserne, masqués avec le sceau ouvert. Modèle partagé, pas de signalétique textuelle ni modification des collisions. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
 
 - Anatomie héros : reliefs nasaux Murène, articulations Crabe, animation des huit bras courts Seiche, seize reliefs de ventouses Calamar. 26 maillages supplémentaires, géométries partagées. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
+
+- Immersion : oscillation plus lente des algues et herbiers, dérive des particules avec composante de courant commune, inclinaison légère des poissons décoratifs, plancton ralenti. Pas de nouvelles lumières ni variation supplémentaire liée à la profondeur. Syntaxe hors modules et relecture exacte OK ; rendu et performances non testés.
