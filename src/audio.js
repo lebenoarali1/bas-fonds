@@ -138,7 +138,7 @@ export function ambientPlan(scene, t0, t1, st, rng, o = {}) {
 /** Liste des sons jouables par nom, rangés par famille, pour le banc d'essai du debug. */
 export const SOUND_NAMES = {
   interface: ['click', 'zone', 'denied', 'beurk', 'order', 'select', 'alert', 'climb', 'dive', 'win', 'eclair', 'fracas', 'encre', 'mirage'],
-  monde: ['notice-baudroie', 'notice-requin', 'notice-homard', 'notice-globe', 'notice-baleine', 'sonar', 'devour'],
+  monde: ['notice-baudroie', 'notice-requin', 'notice-homard', 'notice-globe', 'notice-baleine', 'sonar', 'devour', 'mechanism', 'herse'],
   ambiance: ['bubble', 'drip', 'crackle', 'whale', 'groan', 'pluck', 'beat'],
 };
 
@@ -300,6 +300,8 @@ export function createEngine(c, o = {}) {
     fracas: ['fx', 0.12, (d, t) => { [0, 0.12].forEach((o) => { note(d, 'triangle', 150, 48, t + o, 0.002, 0.13, 0.23); puff(d, t + o, 0.002, 0.16, 0.45, 1600, 450, 1.2); }); }],
     encre: ['fx', 0.2, (d, t) => { puff(d, t, 0.12, 0.7, 0.3, 460, 100, 1.0, 'lowpass'); note(d, 'sine', 150, 70, t, 0.02, 0.4, 0.1); }],
     mirage: ['fx', 0.3, (d, t) => { [440, 660, 880].forEach((f, i) => note(d, 'sine', f, f * 1.015, t + i * 0.09, 0.035, 0.38, 0.05)); }],
+    mechanism: ['fx', 0.18, (d, t) => { puff(d, t, 0.005, 0.12, 0.22, 1100, 420, 2); note(d, 'triangle', 240, 110, t + 0.06, 0.008, 0.2, 0.09); }],
+    herse: ['fx', 0.25, (d, t) => { puff(d, t, 0.08, 0.75, 0.25, 480, 160, 1.4); note(d, 'triangle', 95, 55, t, 0.06, 0.65, 0.12); }],
     win: ['fx', 0.35, (d, t) => { [523, 659, 784, 1047].forEach((f, i) => note(d, 'sine', f, f, t + i * 0.13, 0.01, 0.22, 0.12)); }],
     'notice-baudroie': ['fx', 0.2, (d, t) => {
       const m = c.createOscillator(), mg = c.createGain(), os = note(d, 'sine', 150, 85, t, 0.02, 0.38, 0.25);
