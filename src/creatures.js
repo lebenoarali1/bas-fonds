@@ -174,7 +174,7 @@ export function makeCrabe() {
   g.scale.setScalar(1.05);
   return { g, update(t, mv) {
     const ph = t * 9;
-    legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(ph + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.35 * mv; });
+    legs.forEach(([p, s, i]) => { const phase = ph + i * 2.1 + (s > 0 ? 0 : Math.PI); p.rotation.y = Math.sin(phase) * 0.35 * mv; });
     pincers.forEach(([a, b, s]) => { const o = 0.14 + 0.10 * Math.sin(t * 2 + s); a.rotation.y = -o; b.rotation.y = o; });
     g.children[0].position.y = 0.5 + Math.abs(Math.sin(ph)) * 0.06 * mv;
   } };
@@ -195,7 +195,7 @@ export function makeSeiche() {
   [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
   const camoOff = CAMO_OFF.clone();
   return { g, skin: sk, camoOff, update(t, mv, camo) {
-    fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 7 - j * 0.9) * 0.35 * (0.4 + mv); });
+    fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 5.5 - j * 0.75) * 0.28 * (0.35 + mv); });
     const tgt = camo ? 0.3 : 1; sk.opacity = lerp(sk.opacity, tgt, 0.12);
     sk.color.lerp(camo ? CAMO_ON : camoOff, 0.1);
     sk.emissiveIntensity = camo ? 0.05 : 0.10 + 0.05 * Math.sin(t * 3);
@@ -295,9 +295,9 @@ export function makeCalamar() {
   });
   g.scale.setScalar(0.85);
   return { g, update(t, mv) {
-    fins.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 5) * 0.32 * (0.4 + mv); });
-    mantle.scale.z = 3.6 * (1 + Math.sin(t * 3.2) * 0.025);
-    arms.forEach(({ segs, i, k }) => segs.forEach((sg, j) => { sg.rotation.x = (j > 0 ? 0.3 : 0) + Math.sin(t * 3 - j * 0.9 + i * 0.8) * 0.17 * k * (0.3 + mv); sg.rotation.z = Math.sin(t * 2.2 - j * 0.7 + i) * 0.12 * k; }));
+    fins.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 4.2) * 0.28 * (0.35 + mv); });
+    mantle.scale.z = 3.6 * (1 + Math.sin(t * 3.2) * (0.015 + 0.025 * mv));
+    arms.forEach(({ segs, i, k }) => segs.forEach((sg, j) => { sg.rotation.x = (j > 0 ? 0.3 : 0) + Math.sin(t * 3 - j * 0.9 + i * 0.8) * 0.17 * k * (0.3 + mv); sg.rotation.z = Math.sin(t * 2.2 - j * 0.7 + i) * 0.09 * k * (0.5 + 0.5 * mv); }));
   } };
 }
 
