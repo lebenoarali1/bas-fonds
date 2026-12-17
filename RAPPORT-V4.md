@@ -81,3 +81,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Anatomie héros : reliefs nasaux Murène, articulations Crabe, animation des huit bras courts Seiche, seize reliefs de ventouses Calamar. 26 maillages supplémentaires, géométries partagées. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
 
 - Immersion : oscillation plus lente des algues et herbiers, dérive des particules avec composante de courant commune, inclinaison légère des poissons décoratifs, plancton ralenti. Pas de nouvelles lumières ni variation supplémentaire liée à la profondeur. Syntaxe hors modules et relecture exacte OK ; rendu et performances non testés.
+
+- Paysages : strates chromatiques sur les pentes rocheuses, masque de transition sable/roche existant conservé, retrait local des flancs des rochers aux trois LOD pour suggérer une corniche. Aucun changement de hauteur terrain, placement ou règles ; pas de nouveaux surplombs jouables. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
