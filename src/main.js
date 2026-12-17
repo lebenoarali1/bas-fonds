@@ -359,7 +359,8 @@ const rockLod = [2, 3, 5].map((d, i) => {
   for (let j = 0; j < p.count; j++) {
     const x = p.getX(j), y = p.getY(j), z = p.getZ(j);
     const strata = 0.92 + 0.08 * Math.cos(9 * y + 2 * x);
-    p.setXYZ(j, x * strata, y * 0.88, z * strata);
+    const erosion = 1 - 0.09 * Math.max(0, Math.sin(4 * x + 3 * z + 2 * y));
+    p.setXYZ(j, x * strata * erosion + 0.10 * y * y, y * 0.88, z * strata * erosion);
   }
   p.needsUpdate = true;
   g.computeVertexNormals();
@@ -376,7 +377,18 @@ const pilLod = [[10, 5, 0.34], [20, 10, 0.3], [32, 18, 0.26]].map(([r, h, a]) =>
   p.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
   return g;
 });
-const kelpLod = [[5, 12], [7, 18], [9, 28]].map(([r, h]) => { const g = new THREE.ConeGeometry(0.2, 4, r, h, true); g.translate(0, 2, 0); return g; });
+const kelpLod = [[5, 12], [7, 18], [9, 28]].map(([r, h]) => {
+  const g = new THREE.ConeGeometry(0.2, 4, r, h, true);
+  g.translate(0, 2, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = clamp(y / 4, 0, 1);
+    const blade = 0.65 + 1.65 * Math.sin(Math.PI * t);
+    p.setXYZ(i, x * blade + 0.28 * t * t * Math.sin(4.5 * t), y, z * 0.38 + 0.12 * t * t);
+  }
+  p.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+  return g;
+});
 const kelpMat = std(0x79805a, { emissive: 0x080c04, side: THREE.DoubleSide });
 sway(kelpMat, 'kelp', 0.13);
 
@@ -391,7 +403,7 @@ function branchCoralGeo(l) {
   const rad = [5, 7, 10][l], nb = [5, 6, 8][l], parts = [];
   const trunk = new THREE.ConeGeometry(0.3, 1.7, rad, l + 1); trunk.translate(0, 0.85, 0); parts.push(ni(trunk));
   for (let i = 0; i < nb; i++) {
-    const a = i * TAU / nb + 0.3, t = 0.55 + (i % 2) * 0.28, y0 = 0.6 + 0.12 * i;
+    const a = i * TAU / nb + 0.3 + 0.17 * Math.sin(i * 2.4), t = 0.55 + (i % 2) * 0.28 + 0.09 * Math.cos(i * 1.7), y0 = 0.6 + 0.12 * i;
     const b = new THREE.ConeGeometry(0.17, 1.15, rad, l + 1); b.translate(0, 0.575, 0); b.rotateZ(t); b.rotateY(a); b.translate(0, y0, 0); parts.push(ni(b));
     const tip = new THREE.IcosahedronGeometry(0.17, l); tip.translate(-Math.sin(t) * 1.15, Math.cos(t) * 1.15, 0); tip.rotateY(a); tip.translate(0, y0, 0); parts.push(ni(tip));
     if (l > 0) for (let s = -1; s <= 1; s += 2) {
