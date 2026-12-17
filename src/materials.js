@@ -90,7 +90,7 @@ if (uTQ > 0.5 && uTS.y > 0.0) {
   float kb = smoothstep(0.42,0.78,1.0-abs(tn.y));
   tx = mix(tx, texS(uTB, tp*0.8, tn), kb);
 #endif
-  if (uTQ > 2.5) { vec4 t2 = texS(uTA, tp*3.7+0.31, tn); tx.rgb *= (0.55+t2.rgb*0.75); tx.a = tx.a*0.7+t2.a*0.3; }
+  if (uTQ > 2.5) { vec4 t2 = texS(uTA, tp*3.7+0.31, tn); tx.rgb *= (0.70+t2.rgb*0.50); tx.a = tx.a*0.7+t2.a*0.3; }
   diffuseColor.rgb *= mix(vec3(1.0), tx.rgb*1.65, uTS.y);
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -102,7 +102,7 @@ if (uTQ > 1.5 && uTS.z > 0.0 && uTS.y > 0.0) {
   vec3 vG = sign(fDet)*(dH.x*R1 + dH.y*R2);
   normal = normalize(abs(fDet)*normal - vG);
 }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (k ? 'totalEmissiveRadiance+=vec3(0.30,0.74,0.80)*caus(vWP.xz)*uCaus*' + k.toFixed(2) + '*clamp(1.25-vWP.y*0.09,0.25,1.0)*0.5;' : ''));
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (k ? 'totalEmissiveRadiance+=vec3(0.36,0.60,0.57)*caus(vWP.xz)*uCaus*' + k.toFixed(2) + '*clamp(1.25-vWP.y*0.09,0.25,1.0)*0.5;' : ''));
   };
   mat.customProgramCacheKey = () => ['surf', k, tm, world ? 'w' : 'l', o.a ? 1 : 0, o.mixB ? 1 : 0, o.bump ? 1 : 0].join('|');
   return mat;
@@ -128,7 +128,7 @@ export const std = (color, o = {}) => { const m = new THREE.MeshStandardMaterial
  * @param {any} [o] réglages du matériau
  * @returns {THREE.MeshStandardMaterial}
  */
-export const skin = (color, key, scale, amt = 0.7, bump = 0.03, o = {}) => surf(std(color, o), { a: TX[key], scale, amt, bump, caus: 0.45 });
+export const skin = (color, key, scale, amt = 0.7, bump = 0.03, o = {}) => surf(std(color, { roughness: 0.76, ...o }), { a: TX[key], scale, amt, bump, caus: 0.45 });
 /**
  * Matériau de décor : comme skin, avec en plus les réglages de surface propres au sol et aux roches.
  * @param {number} color couleur de base
@@ -140,7 +140,7 @@ export const skin = (color, key, scale, amt = 0.7, bump = 0.03, o = {}) => surf(
  * @param {any} [so] réglages de la surface
  * @returns {THREE.MeshStandardMaterial}
  */
-export const env = (color, key, scale, amt = 0.85, bump = 0.08, o = {}, so = {}) => surf(std(color, o), { a: TX[key], scale, amt, bump, caus: 1, space: 'world', ...so });
+export const env = (color, key, scale, amt = 0.85, bump = 0.08, o = {}, so = {}) => surf(std(color, { roughness: 0.94, ...o }), { a: TX[key], scale, amt, bump, caus: 1, space: 'world', ...so });
 /**
  * Fait onduler un matériau dans le vent des courants (algues, herbiers) par un décalage de sommets dans le shader.
  * @param {THREE.Material} mat matériau à animer
