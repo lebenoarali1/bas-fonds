@@ -1137,9 +1137,9 @@ HEROES.forEach((h) => {
 let selected = 0;
 /** Instant du dernier message « zone infranchissable », pour ne pas le répéter à chaque image. */
 let hazMsgT = -99;
-const selRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+const selRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }));
 selRing.renderOrder = 6; scene.add(selRing);
-const ripple = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+const ripple = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.58, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
 ripple.renderOrder = 6; scene.add(ripple); let rippleT = 9;
 
 /* ------------------------------------------------------------ ennemis */
@@ -4258,8 +4258,8 @@ function stepWorld(rdt, raw) {
   if (live) { guarded('updateTriggers', () => updateTriggers(dt)); guarded('stepProps', () => stepProps(dt)); guarded('stepReinforce', () => stepReinforce(dt)); guarded('stepSkills', () => stepSkills(dt)); guarded('stepOrders', () => stepOrders()); guarded('stepScrollPickups', stepScrollPickups); }
   if (orderCount(ORD)) refreshOrderMarkers();
   if (live && !game.ended && !LV.triggers.some((t) => t.t === 'win' && t.all)) { const w = HEROES.find((h) => isFree(h) && Math.hypot(h.pos.x - wreckPos.x, h.pos.y - wreckPos.z) < 7); if (w) endMission(w); }
-  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && isFree(sh); selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 4) * 0.05);
-  if (rippleT < 0.9) { rippleT += rdt; const k = rippleT / 0.9; ripple.scale.setScalar(1 + k * 3); ripple.material.opacity = 0.9 * (1 - k); }
+  const sh = HEROES[selected]; selRing.visible = game.state !== 'menu' && isFree(sh); selRing.position.set(sh.pos.x, H(sh.pos.x, sh.pos.y) + 0.12, sh.pos.y); selRing.scale.setScalar(1 + Math.sin(RT * 2.5) * 0.025);
+  if (rippleT < 0.9) { rippleT += rdt; const k = rippleT / 0.9; ripple.scale.setScalar(1 + k * 3); ripple.material.opacity = 0.9 * (1 - k * k); }
 
   // son : écouteur, altitude du héros choisi, mouvement, tension, étouffement pendant la pause
   {
