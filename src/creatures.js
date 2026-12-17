@@ -138,12 +138,12 @@ export function makeMurene() {
     const sg = new THREE.Group(); sg.position.set(0, 0, i === 0 ? -0.45 : -0.5); parent.add(sg);
     w = lerp(0.56, 0.14, i / 10); h = lerp(0.5, 0.14, i / 10);
     sg.add(mesh(G.sph, body, w, h, 0.78, 0, h / 2 + 0.02, -0.1));
-    if (i < 10) sg.add(mesh(G.cone, fin, 0.05, 0.2, 0.55, 0, h + 0.05, -0.1));
+    if (i < 10) sg.add(mesh(G.sph, fin, 0.045, 0.24 * (1 - i * 0.045), 0.83, 0, h * 0.88, -0.1));
     segs.push(sg); parent = sg;
   }
   g.scale.setScalar(1.05);
   return { g, update(t, mv) {
-    const amp = 0.2 + 0.3 * mv, ph = t * (2.6 + 5 * mv);
+    const amp = 0.13 + 0.32 * mv, ph = t * (2.1 + 4.5 * mv);
     head.rotation.y = Math.sin(ph) * 0.08 * (0.4 + mv);
     segs.forEach((s, i) => { s.rotation.y = Math.sin(ph - (i + 1) * 0.8) * amp * (0.55 + i * 0.09); });
     jaw.rotation.x = 0.025 + 0.065 * (0.5 + 0.5 * Math.sin(t * 1.6));
@@ -190,7 +190,7 @@ export function makeSeiche() {
   g.add(mesh(G.sph, sk, 1.2, 0.62, 2.3)); g.add(mesh(G.sph, sk, 0.85, 0.58, 0.75, 0, 0, 1.05));
   eye(g, 0.44, 0.14, 1.05, 0.14); eye(g, -0.44, 0.14, 1.05, 0.14);
   const fins = [];
-  [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const f = mesh(G.sph, sk, 0.5, 0.055, 0.42, s * 0.65, 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
+  [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const taper = 0.55 + 0.45 * Math.sin(Math.PI * (j + 1) / 8); const f = mesh(G.sph, sk, 0.62 * taper, 0.045, 0.53, s * (0.46 + 0.12 * taper), 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
   for (let i = 0; i < 8; i++) { const a = -0.56 + i * 0.16, c = mesh(G.cone, sk, 0.09, 0.95, 0.09, Math.sin(a) * 0.45, -0.1 + (i % 2) * 0.16, 1.55); c.rotation.x = Math.PI / 2; c.rotation.y = a * 0.5; g.add(c); }
   [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
   const camoOff = CAMO_OFF.clone();
@@ -273,9 +273,9 @@ export function makeMeduse(c1 = 0x8be0ff, c2 = 0x2aa0d8) {
 export function makeCalamar() {
   const g = new THREE.Group(), sk = skin(0xa77b83, 'spot', 3.2, 0.75, 0.04), dark = skin(0x785662, 'spot', 3.6, 0.7, 0.03), finM = skin(0xc29b9c, 'stripe', 3, 0.55, 0.02);
   const mantle = mesh(G.sph, sk, 1.15, 1.15, 3.6, 0, 0.95, -1.35); g.add(mantle);
-  const tip = mesh(G.cone, dark, 0.95, 1.6, 0.95, 0, 0.95, -3.5); tip.rotation.x = -Math.PI / 2; g.add(tip);
+  const tip = mesh(G.sph, sk, 0.76, 0.82, 1.65, 0, 0.95, -2.95); g.add(tip);
   const fins = [];
-  [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.5, 0.95, -2.75); g.add(f); f.add(mesh(G.sph, finM, 1.5, 0.07, 1.4, s * 0.7, 0, 0)); fins.push([f, s]); });
+  [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.5, 0.95, -2.75); g.add(f); const blade = mesh(G.sph, finM, 1.55, 0.065, 1.85, s * 0.58, 0, -0.12); blade.rotation.y = s * 0.42; f.add(blade); fins.push([f, s]); });
   g.add(mesh(G.sph, sk, 0.95, 0.9, 0.95, 0, 0.95, 0.65));
   eye(g, 0.5, 1.0, 0.85, 0.16); eye(g, -0.5, 1.0, 0.85, 0.16);
   const arms = [];
