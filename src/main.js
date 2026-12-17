@@ -390,7 +390,7 @@ const kelpLod = [[5, 12], [7, 18], [9, 28]].map(([r, h]) => {
   return g;
 });
 const kelpMat = std(0x79805a, { emissive: 0x080c04, side: THREE.DoubleSide });
-sway(kelpMat, 'kelp', 0.13);
+sway(kelpMat, 'kelp', 0.18, 0.75);
 
 /* ---- récifs coralliens : six espèces + formations fixes (têtes de corail et arches) */
 const lod3 = (fn) => [0, 1, 2].map(fn);
@@ -572,7 +572,7 @@ function buildDecor() {
   }, { lod: once('gTube', () => lod3(tubeGeo)) });
   // herbiers, étoiles de mer, oursins (niveaux élevés)
   {
-    const grassMat = once('mGrass', () => { const m = std(0xffffff, { side: THREE.DoubleSide, emissive: 0x040a04 }); sway(m, 'grass', 0.2, 1.2); return m; });
+    const grassMat = once('mGrass', () => { const m = std(0xffffff, { side: THREE.DoubleSide, emissive: 0x040a04 }); sway(m, 'grass', 0.16, 0.85); return m; });
     const gl = once('gGrass', () => [[1, 4], [2, 6], [2, 10]].map(([w, h]) => { const g = new THREE.PlaneGeometry(0.16, 1.3, w, h); g.translate(0, 0.65, 0); return g; }));
     const gc = Array.from({ length: 30 }, () => sampleZ(GRASSZ, 0.01, 5));
     inst(null, grassMat, 520, (i, d, c) => {
@@ -779,8 +779,8 @@ function driftPoints(p, dt, t, fall, sway2) {
     let y = arr[j + 1] - fd * (0.6 + (i % 5) * 0.2);
     if (y < 0.2) y = yMax;
     arr[j + 1] = y;
-    arr[j] += Math.sin(t * 0.5 + i) * sx;
-    arr[j + 2] += Math.cos(t * 0.4 + i * 1.3) * sx;
+    arr[j] += (0.65 * Math.sin(t * 0.23 + i * 0.07) + 0.35 * Math.sin(t * 0.5 + i)) * sx;
+    arr[j + 2] += (0.65 * Math.cos(t * 0.19 + i * 0.07) + 0.35 * Math.cos(t * 0.4 + i * 1.3)) * sx;
   }
   a.needsUpdate = true;
 }
@@ -1315,7 +1315,7 @@ function updateFish(t) {
     for (let i = 0; i < m.count; i++) {
       const f = dat[i], a = t * f.w + f.ph, r = f.rad + Math.sin(t * 0.6 + f.ph) * 1.2;
       _d.position.set(cx + Math.cos(a) * r, cy + f.dy + Math.sin(a * 1.7) * 0.6, cz + Math.sin(a) * r * 0.8);
-      _d.rotation.set(0, -a + 0.1, 0); _d.scale.setScalar(f.sc); _d.updateMatrix(); m.setMatrixAt(i, _d.matrix);
+      _d.rotation.set(0.035 * Math.sin(a * 1.7), -a + 0.1, 0.08 * Math.sin(a + f.ph)); _d.scale.setScalar(f.sc); _d.updateMatrix(); m.setMatrixAt(i, _d.matrix);
     }
     m.instanceMatrix.needsUpdate = true;
   });
@@ -4330,7 +4330,7 @@ function stepWorld(rdt, raw) {
   shafts.forEach((m) => { if (!m.visible) return; m.material.opacity = 0.035 + 0.025 * (0.5 + 0.5 * Math.sin(T * 0.4 + m.userData.ph)); m.rotation.z = 0.28 + Math.sin(T * 0.15 + m.userData.ph) * 0.03; });
   objective.userData.beam.material.opacity = 0.14 + 0.07 * Math.sin(T * 1.5); objective.userData.hl.scale.setScalar(7 + Math.sin(T * 2) * 0.7);
   snow.position.set(camS.tx, 0, camS.tz); plankton.position.set(camS.tx, 0, camS.tz);
-  driftPoints(snow, dt, T, 0.35, 0.25); driftPoints(plankton, dt, T, 0.05, 0.6); updateBubbles(T); updateFish(T);
+  driftPoints(snow, dt, T, 0.35, 0.25); driftPoints(plankton, dt, T, 0.035, 0.38); updateBubbles(T); updateFish(T);
 
   pf('décor animé');
   if (game.state === 'menu') camS.yawT += rdt * 0.07;
