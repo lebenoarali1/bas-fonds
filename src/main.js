@@ -109,7 +109,7 @@ renderer.shadowMap.autoUpdate = false;
 renderer.info.autoReset = false;
 const FOG = 0x344c50;
 /** Ambiances lumineuses : eau libre d'un récif, ou grotte (plus sombre, plus brumeuse, presque sans soleil). `k` multiplie la densité du brouillard, `sun` et `hemi` les lumières. */
-const MOODS = { reef: { fog: FOG, k: 1, sun: 1, hemi: 1 }, cave: { fog: 0x26383b, k: 1.3, sun: 0.55, hemi: 0.72 } };
+const MOODS = { reef: { fog: FOG, k: 1, sun: 1, hemi: 1, sky: 0xaebfba, ground: 0x514c3e, key: 0xe3dbc5 }, cave: { fog: 0x293638, k: 1.3, sun: 0.55, hemi: 0.72, sky: 0x9caeaa, ground: 0x45473c, key: 0xc3c8bd } };
 let MOOD = MOODS.reef;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(FOG);
@@ -2184,6 +2184,7 @@ function setQ(i) {
   }
   blobMat.opacity = q.shadow ? 0.4 : 1; bigShadowMat.opacity = q.shadow ? 0.32 : 0.55;
   sun.intensity = q.sunI * MOOD.sun * 0.85; hemi.intensity = q.hemiI * MOOD.hemi * 0.9;
+  sun.color.setHex(MOOD.key); hemi.color.setHex(MOOD.sky); hemi.groundColor.setHex(MOOD.ground);
   lureLights.forEach((l) => { l.visible = !!q.lights; }); chestLight.visible = !!q.lights;
   raiesAmbiance.forEach((m) => { m.g.visible = q.extra >= m.minExtra; m.shadow.visible = m.g.visible; }); minis.forEach((m) => { m.g.visible = q.extra >= m.minExtra; });
   NPCS.forEach((n) => { const on = qi >= n.minQ; n.g.visible = on; if (n.shadow) n.shadow.visible = on; });
