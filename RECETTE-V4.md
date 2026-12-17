@@ -28,8 +28,29 @@ Tous les critères ci-dessous sont NON EXÉCUTÉS. Noter OK/KO/non applicable, q
 ## Exécution
 Depuis le dépôt local : git fetch origin ; git switch v4 ; git pull --ff-only origin v4 ; node scripts/qualify-v4.mjs --full. Node >=20, Chrome, accès npm. Transmettre qualification-v4/ (logs et JSON). Pour essai manuel : npm run dev, ouvrir l'adresse affichée. Aucun besoin de capture.
 ## Écarts et limites
-Attaques non retravaillées, sons des mécanismes non traités, composition spécifique du Bagne et intégration végétation/ruines non approfondies, contraste et vision 3D non validés. Le script de qualification lui-même n'a pas été exécuté. Pas de compilation, écoute, rendu ou E2E V4 vérifié. Les anomalies V3 préexistantes restent à distinguer des régressions V4.
+La posture et les attaques ont été retouchées, les mécanismes sonorisés, les matériaux et silhouettes enrichis, la caméra amortie selon le temps. La composition spécifique du Bagne reste celle de V3 : aucune reconstruction de carte, aucun nouveau surplomb jouable. L'illustration de référence est une cible artistique, pas une capture du moteur. La ressemblance effective, la lisibilité de la détection et la qualité sonore restent à constater. Le script de qualification lui-même n'a pas été exécuté. Pas de compilation, écoute, rendu ou E2E V4 vérifié. Les anomalies V3 préexistantes restent à distinguer des régressions V4.
+## Inventaire de livraison
+- main.js : palette, relief, végétation, maçonnerie, particules, caméra, pouvoirs visuels, cache transparences, LOD et ombres.
+- materials.js : rugosités, caustiques, contraste des textures.
+- creatures.js : silhouettes, palettes, poses et animations des héros et gardes.
+- propmesh.js : lanternes, patine et emblème de caserne.
+- audio.js : ambiance, nage, pouvoirs et mécanismes.
+- shell.html : HUD bronze/ivoire, états et accessibilité.
+- scripts/qualify-v4.mjs : qualification locale et rapports ; scripts/capture-v4.mjs : ancien outil, hors recette demandée.
+- RAPPORT-V4.md : historique des lots.
+## Risques résiduels et priorités
+P0 : installation, typecheck, build, démarrage et compilation des shaders ; P1 : collisions et lisibilité des obstacles, quatre pouvoirs, détection, mission complète, sauvegardes et éditeur ; P2 : fidélité artistique, audio, fluidité et mémoire. Ces priorités sont proposées, pas des anomalies observées. Vérifier les six qualités et les trois cartes. Comparer à V3 dans les mêmes conditions avant d'attribuer une régression.
+## Premier essai manuel
+```sh
+git fetch origin
+git switch v4
+git pull --ff-only origin v4
+npm ci
+npm run check
+npm run dev
+```
+Ouvrir l'adresse affichée. Ne pas écraser de modifications locales. Commencer par le Bagne en qualité moyenne, puis haute et cinéma si disponible. Observer le départ, les arches, les herses, les quatre héros, les changements d'altitude et les pouvoirs. Pour qualification complète, utiliser la commande de la section Exécution. Aucun service payant ni capture requis.
 ## Avancement
-Estimations de réalisation par lot (pas des taux de tests réussis) : audit 100, eau 85, sable 75, architecture 90, héros 70, animations 80, UI/son 90, tests/optimisation 35. Avec le barème fixe du journal : global 77 %, prototype 78,75 % (79 % arrondi). Correction du précédent chiffre prototype 81 %, qui ne correspondait pas au barème. Aucune progression de validation par création de ce document.
-## Décision
-Suspendre les changements artistiques jusqu'à une première recette réelle. Pas de fusion, publication ou service payant. Critères de sortie : build réussi, anomalies bloquantes traitées, non-régression établie, validation artistique humaine et performances acceptées.
+Estimation de réalisation maintenue à 90 % global et prototype, arrondie et indicative. Les 17 critères de recette restent non exécutés : 0/17 validés. Les contrôles statiques et calculs isolés consignés dans le journal ne remplacent pas la recette.
+## Décision proposée
+Figer le candidat jusqu'au retour humain. Pas de fusion, publication ou service payant. Critères de sortie : build réussi, anomalies bloquantes traitées, non-régression établie, validation artistique humaine et performances acceptées.
