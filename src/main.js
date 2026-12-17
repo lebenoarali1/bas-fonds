@@ -116,7 +116,7 @@ scene.background = new THREE.Color(FOG);
 scene.fog = new THREE.FogExp2(FOG, 0.0165);
 const cam = new THREE.PerspectiveCamera(30, 1, 5, 900);
 
-const hemi = new THREE.HemisphereLight(0xb4c7c6, 0x454c42, 1.25);
+const hemi = new THREE.HemisphereLight(0xaebfba, 0x514c3e, 1.25);
 scene.add(hemi);
 const SUN_OFF = new THREE.Vector3(-44, 84, 32);
 const sun = new THREE.DirectionalLight(0xe3dbc5, 1.6);
@@ -847,7 +847,7 @@ function buildVents() {
   const cg = once('gVent', () => jitterGeo(new THREE.CylinderGeometry(0.35, 0.9, 1, 7, 2), 0.3)), cm = once('mVent', () => env(0xffffff, 'rock', 0.8, 0.95, 0.1));
   vents.forEach(([x, z]) => {
     const m = new THREE.Mesh(cg, cm); const h = 1.8; m.scale.set(1, h, 1); m.position.set(x, H(x, z) + h / 2 - 0.2, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); worldObjs.push(m);
-    const hl = halo(0xff8a3a, 3.2, 0.8); hl.position.set(x, H(x, z) + h, z); scene.add(hl); worldObjs.push(hl);
+    const hl = halo(0xd49b62, 3.2, 0.48); hl.position.set(x, H(x, z) + h, z); scene.add(hl); worldObjs.push(hl);
     aoSpots.push({ x, z, r: 1.0, core: true });
   });
   bubbles = p;
@@ -869,7 +869,7 @@ function updateBubbles(t) {
 }
 const shafts = [];
 for (let i = 0; i < 36; i++) {
-  const m = new THREE.Mesh(new THREE.ConeGeometry(rr(3, 5.5), 70, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xa8f0ff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(new THREE.ConeGeometry(rr(3, 5.5), 70, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x9aada4, transparent: true, opacity: 0.022, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   m.position.set(rr(-WORLD, WORLD), 30, rr(-WORLD, WORLD)); m.rotation.z = 0.28; m.rotation.x = -0.1; m.userData = { ph: R() * 6, minQ: i < 16 ? 0 : 3 }; scene.add(m); shafts.push(m);
 }
 
@@ -4387,7 +4387,7 @@ function stepWorld(rdt, raw) {
   minis.forEach((m) => { if (!m.g.visible) return; m.g.position.set(m.bx + Math.sin(T * 0.2 + m.ph) * 2.2, m.by + Math.sin(T * 0.5 + m.ph * 2) * 0.9, m.bz + Math.cos(T * 0.17 + m.ph) * 2.2); m.update(T + m.ph); });
   if (q.lights) chestLight.intensity = 26 + 3 * Math.sin(T * 2);
 
-  shafts.forEach((m) => { if (!m.visible) return; m.material.opacity = 0.035 + 0.025 * (0.5 + 0.5 * Math.sin(T * 0.4 + m.userData.ph)); m.rotation.z = 0.28 + Math.sin(T * 0.15 + m.userData.ph) * 0.03; });
+  shafts.forEach((m) => { if (!m.visible) return; m.material.opacity = (MOOD === MOODS.cave ? 0.35 : 1) * (0.014 + 0.012 * (0.5 + 0.5 * Math.sin(T * 0.22 + m.userData.ph))); m.rotation.z = 0.28 + Math.sin(T * 0.10 + m.userData.ph) * 0.018; });
   objective.userData.beam.material.opacity = 0.14 + 0.07 * Math.sin(T * 1.5); objective.userData.hl.scale.setScalar(7 + Math.sin(T * 2) * 0.7);
   snow.position.set(camS.tx, 0, camS.tz); plankton.position.set(camS.tx, 0, camS.tz);
   driftPoints(snow, dt, T, 0.35, 0.25); driftPoints(plankton, dt, T, 0.035, 0.38); updateBubbles(T); updateFish(T);
