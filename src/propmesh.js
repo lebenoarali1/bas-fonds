@@ -155,6 +155,13 @@ export function makePropMesh(d) {
       parts.seal = new THREE.Group(); g.add(parts.seal);
       add(box(r * 0.7, 7.6, 0.35), iron, 0, 4.25, r * 0.85, parts.seal);
       add(box(r * 0.76, 0.35, 0.55), trim, 0, 8.1, r * 0.85, parts.seal);
+      // Insigne impérial : plaque de bronze patiné et trident en relief sur le sceau.
+      const plaque = mat(0x653f36, 0, 0.88, 0.15), bronze = mat(0xa58b59, 0, 0.75, 0.4);
+      const ez = r * 0.85 + 0.22, ew = Math.min(r * 0.48, 1.65);
+      add(box(ew, 1.8, 0.08), plaque, 0, 5.8, ez, parts.seal);
+      add(box(0.09, 1.25, 0.08), bronze, 0, 5.8, ez + 0.08, parts.seal);
+      add(box(ew * 0.66, 0.09, 0.08), bronze, 0, 6.05, ez + 0.08, parts.seal);
+      for (const sign of [-1, 1]) add(box(0.09, 0.48, 0.08), bronze, sign * ew * 0.30, 6.25, ez + 0.08, parts.seal);
       pick = 5;
       break;
     }
