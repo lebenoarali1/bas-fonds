@@ -25,7 +25,7 @@ const cyl = (/** @type {number} */ r1, /** @type {number} */ r2, /** @type {numb
 export function makePropMesh(d) {
   const g = new THREE.Group(), parts = /** @type {Record<string, any>} */ ({});
   const add = (/** @type {THREE.BufferGeometry} */ geo, /** @type {THREE.Material} */ m, x = 0, y = 0, z = 0, /** @type {THREE.Object3D} */ to = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; to.add(o); return o; };
-  const iron = mat(0x414844, 0, 0.84, 0.45), gold = mat(0xc9a76b, 0x241a08), wood = mat(0x6b4a2f, 0, 0.9, 0), paper = mat(0xf2e8c9, 0x16140c);
+  const iron = mat(0x414844, 0, 0.84, 0.45), gold = mat(0xbca16e, 0x241a08, 0.78, 0.48), wood = mat(0x6b4a2f, 0, 0.9, 0), paper = mat(0xf2e8c9, 0x16140c);
   let pick = 1.4;
   switch (d.k) {
     case 'cle': {
@@ -34,13 +34,16 @@ export function makePropMesh(d) {
       break;
     }
     case 'levier':
+      add(cyl(0.38, 0.44, 0.18, 8), gold, 0, 0.54, 0);
       add(cyl(0.7, 0.9, 0.5), iron, 0, 0.25, 0); parts.handle = add(cyl(0.09, 0.09, 1.8, 6), mat(0xff6a4a, 0x2a0c06), 0, 0.9, 0); parts.handle.geometry.translate(0, 0.9, 0); parts.handle.position.y = 0.5;
       add(new THREE.SphereGeometry(0.2, 8, 6), mat(0xff6a4a, 0x2a0c06), 0, 0, 0, parts.handle).position.y = 1.8; pick = 1.6;
       break;
     case 'cage': {
       add(cyl(1.5, 1.5, 0.2, 12), iron, 0, 0.1, 0); add(cyl(1.5, 1.5, 0.2, 12), iron, 0, 3.3, 0);
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(cyl(0.06, 0.06, 3.2, 5), iron, Math.cos(a) * 1.4, 1.7, Math.sin(a) * 1.4); }
+      for (const y of [0.35, 3.05]) add(new THREE.TorusGeometry(1.40, 0.075, 5, 16), iron, 0, y, 0).rotation.x = Math.PI / 2;
       parts.door = new THREE.Group(); parts.door.position.set(1.4, 0, 0); g.add(parts.door);
+      add(box(0.14, 0.32, 0.32), gold, 0.08, 1.65, 0.42, parts.door);
       for (let k = -1; k <= 1; k++) add(cyl(0.06, 0.06, 3.2, 5), mat(0x8a949c, 0, 0.6, 0.6), 0, 1.7, k * 0.45, parts.door);
       add(cyl(0.05, 0.05, 1.6, 5), iron, 0, 1.7, 0, parts.door).rotation.x = Math.PI / 2; pick = 1.8;
       break;
@@ -112,6 +115,7 @@ export function makePropMesh(d) {
       break;
     }
     case 'treuil':
+      for (const x of [-0.65, 0.65]) add(box(0.18, 1.15, 0.9), iron, x, 0.60, 0);
       add(box(1.6, 1, 1.2), iron, 0, 0.5, 0); parts.drum = add(cyl(0.45, 0.45, 1.6, 10), wood, 0, 1.25, 0); parts.drum.rotation.z = Math.PI / 2; add(box(0.1, 0.1, 1.2), iron, 1, 1.25, 0, parts.drum).rotation.z = Math.PI / 2; pick = 1.4;
       break;
     case 'lampe':
