@@ -69,3 +69,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Optimisation statique : 6daa2ff35a3377c0bb7703058c1bd05184182326 : détail des rochers Cinéma 5→4, invalidation des matériaux seulement si flatShading change, libération de la carte d'ombres même au passage sans ombres. LOD par qualité conservé. Syntaxe hors modules et relecture exacte OK ; gains FPS et rendu non mesurés.
 
 - Lisibilité HUD : 9971018fdac9db7c198a15de95b2017bc3ba5a30 : sélection contour plein, détection contour discontinu, chiffres altitude/recharge ivoire, disponibilité renforcée et préférence de mouvement réduit. CSS relu et relecture distante exacte ; rendu, contraste réel et zones de vision 3D non validés.
+
+- Sons mécanismes : deux recettes synthétiques, déclenchées spatialement à l'ouverture effective des objets et fermeture des herses en jeu. Pas de modification des règles. Syntaxe hors modules et relecture exacte OK ; écoute et tests non effectués.
