@@ -433,7 +433,20 @@ const bommieGeo = (l) => { const parts = []; [[0, 0, 0, 1.0], [0.9, -0.1, 0.4, 0
  * @param {number} l niveau de détail de 0 à 2
  * @returns {THREE.BufferGeometry}
  */
-const archGeoF = (l) => jitterGeo(new THREE.TorusGeometry(3.6, 1.05, [10, 16, 26][l], [18, 30, 52][l], Math.PI), 0.16);
+const archGeoF = (l) => {
+  const g = new THREE.TorusGeometry(3.6, 1.05, [10, 16, 26][l], [18, 30, 52][l], Math.PI);
+  const p = g.attributes.position;
+  // Érosion asymétrique du volume, sans déplacer les pieds ni réduire le passage.
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const a = Math.atan2(y, x), fade = Math.max(0, Math.sin(a));
+    const k = fade * (0.10 * Math.sin(3 * a) + 0.06 * Math.cos(7 * a));
+    p.setXYZ(i, x, y * (1 + k), z * (1 + 0.22 * fade * Math.cos(4 * a)));
+  }
+  p.needsUpdate = true;
+  g.computeVertexNormals();
+  return jitterGeo(g, 0.16);
+};
 /**
  * Forme d'une étoile de mer à cinq bras à un niveau de détail donné.
  * @param {number} l niveau de détail de 0 à 2
