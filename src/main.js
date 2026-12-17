@@ -1339,14 +1339,16 @@ let camAlt = 0;
  * Fait suivre à la caméra la cible, l'angle et la distance demandés, avec lissage, puis met à jour sa matrice. Appelée à chaque image.
  */
 function updateCam(rdtCam = 0) {
-  camS.yaw = lerp(camS.yaw, camS.yawT, 0.14);
+  // Même réponse à 60 Hz, amortissement indépendant de la fréquence d'image.
+  const ease = (/** @type {number} */ k) => rdtCam > 0 ? 1 - Math.pow(1 - k, Math.min(rdtCam, 0.1) * 60) : k;
+  camS.yaw = lerp(camS.yaw, camS.yawT, ease(0.14));
   if ((game.state === 'play' || game.state === 'edit') && !cinemaOn()) {
     const p = panStep(panHeld, camS.yaw, camS.dist, rdtCam);
     if (p.dx || p.dz) { camS.tx = clamp(camS.tx + p.dx, -PAN, PAN); camS.tz = clamp(camS.tz + p.dz, -PAN, PAN); camGoto = null; }
   }
-  if (camGoto) { camS.tx += (camGoto.x - camS.tx) * 0.12; camS.tz += (camGoto.z - camS.tz) * 0.12; if (Math.hypot(camGoto.x - camS.tx, camGoto.z - camS.tz) < 0.3) camGoto = null; }
+  if (camGoto) { camS.tx += (camGoto.x - camS.tx) * ease(0.12); camS.tz += (camGoto.z - camS.tz) * ease(0.12); if (Math.hypot(camGoto.x - camS.tx, camGoto.z - camS.tz) < 0.3) camGoto = null; }
   const sh = HEROES[selected], follow = (game.state === 'play' || game.state === 'pause') && sh && sh.active ? sh.alt * 0.7 : 0;
-  camAlt = lerp(camAlt, follow, 0.08);
+  camAlt = lerp(camAlt, follow, ease(0.08));
   const cp = Math.cos(camS.pitch), ty = H(camS.tx, camS.tz) * 0.5 + camAlt;
   cam.position.set(camS.tx + Math.sin(camS.yaw) * cp * camS.dist, ty + Math.sin(camS.pitch) * camS.dist, camS.tz + Math.cos(camS.yaw) * cp * camS.dist);
   cam.lookAt(camS.tx, ty, camS.tz);
@@ -1398,7 +1400,7 @@ function ensureCinema() {
   gtaoPass.updateGtaoMaterial({ radius: 1.7, distanceExponent: 1.3, thickness: 1.2, scale: 1.15, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
   gtaoPass.blendIntensity = 0.85;
   guard(gtaoPass); composer.insertPass(gtaoPass, 1);
-  bokehPass = new BokehPass(scene, cam, { focus: camS.dist, aperture: 0.00042, maxblur: 0.0065 });
+  bokehPass = new BokehPass(scene, cam, { focus: camS.dist, aperture: 0.00030, maxblur: 0.0045 });
   guard(bokehPass); composer.insertPass(bokehPass, 2);
 }
 /**
