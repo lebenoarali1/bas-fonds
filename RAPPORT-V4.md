@@ -51,3 +51,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - ea4a0fb7aa9d847b0365b6f2d12c610a5532d5f8 : Fracas anneau fin ambré, expansion adoucie et rayon visuel exact ; Encre ardoise ; Mirage pulsation et oscillation sobres. Éclair non modifié. Règles des pouvoirs inchangées. Relecture distante exacte ; rendu non testé.
 
 - Contrôle technique : syntaxe des trois JS modifiés vérifiée par construction de fonction après retrait des déclarations de module (pas une compilation). DNS github.com indisponible dans le conteneur ; aucun run push pour c4d2304. Correction fc2b28bf098e4a2b0cc86edf95ee38133aaeb878 : cache shader spécifique aux murs, maçonnerie et patine conditionnées par uSea. Relecture exacte. Build, tests et GLSL non exécutés.
+
+- 957953d20e13ed4196ba1a7d1735c2ca0c759197 : dorsale de murène adoucie et ondulation de repos réduite ; nageoires de seiche jointives et effilées ; manteau du calamar arrondi et nageoires obliques. Syntaxe hors modules et relecture distante OK ; rendu non testé.
