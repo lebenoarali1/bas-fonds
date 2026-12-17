@@ -303,6 +303,15 @@ body[data-state=edit] #tools,body[data-state=edit] #bottom,body[data-state=edit]
 .chip .sk kbd{color:#e4dac3}
 .pn h2{font-family:Georgia,'Times New Roman',serif;color:#e8dfc9}
 .mb:focus-visible,.chip:focus-visible,.tb:focus-visible{outline:2px solid #e4c995;outline-offset:2px}
+
+/* V4 : les états tactiques restent distincts sans dépendre uniquement de la couleur. */
+.chip.on{outline:2px solid #e0cfaa;outline-offset:-4px}
+.chip.seen{outline:2px dashed #ffd0c8;outline-offset:-4px}
+.chip .lv{color:#f0e9d8;font-variant-numeric:tabular-nums}
+.chip .sk.cd b{color:#f0e9d8;font-variant-numeric:tabular-nums}
+.chip .sk.rdy{box-shadow:0 0 0 2px var(--c)}
+.chip .sk.off{opacity:.7}
+@media (prefers-reduced-motion:reduce){.chip,.tb{transition:none}.chip .sk.aim{animation:none;outline:2px dashed #f0e9d8}}
 </style>
 </head>
 <body>
