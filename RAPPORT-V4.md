@@ -37,3 +37,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 9a0d4554fdd903740452c62cfadf6d5f42d2b05a: déformation déterministe des arches aux trois LOD, géométrie de rendu uniquement. Relecture distante conforme ; compilation et passage visuel non validés.
 
 - 3c5060b1dddf801c4bde03adb59dd3a739b8d78a : strates rocheuses aux trois LOD, herbiers et coraux désaturés, bloom réduit, microrelief de matériau renforcé. Relecture distante exacte ; rendu et compilation non testés.
+
+- 768bc9da4fbadead514fe896d544f1d2aa00abb8 : quatre héros, palettes naturelles, dents et mâchoire Murène atténuées, pinces Crabe au repos, nageoires Seiche arrondies, yeux et ondulations Calamar adoucis. Relecture distante exacte ; rendu et compilation non testés.
