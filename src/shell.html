@@ -312,6 +312,16 @@ body[data-state=edit] #tools,body[data-state=edit] #bottom,body[data-state=edit]
 .chip .sk.rdy{box-shadow:0 0 0 2px var(--c)}
 .chip .sk.off{opacity:.7}
 @media (prefers-reduced-motion:reduce){.chip,.tb{transition:none}.chip .sk.aim{animation:none;outline:2px dashed #f0e9d8}}
+/* V4 : encadrements patinés, sans modifier la grille tactique. */
+.chip .pt{box-shadow:0 0 0 1px #b6a17a66,0 2px 5px #0006;filter:saturate(.88)}
+.chip .nm b{font-family:Georgia,serif;color:#f0e9d8;letter-spacing:.015em}
+.chip .sk::before{box-shadow:inset 0 0 0 1px #b6a17a66,inset 0 2px 5px #0005}
+#dlg{background:rgba(24,36,35,.96);border:1px solid #9a8967;border-radius:8px;box-shadow:0 4px 18px #0006;color:#f0e9d8}
+#dlg b{font-family:Georgia,serif;color:#e4c995}
+#dlg i{border:1px solid #b6a17a;color:#182524}
+#card{background:radial-gradient(ellipse at center,#34433d 0%,#182524 65%,#101b1c 100%);color:#f0e9d8}
+#card p{font-family:Georgia,serif}
+#card small{color:#c5b99f}
 </style>
 </head>
 <body>
