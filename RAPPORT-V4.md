@@ -31,3 +31,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 ## 17 décembre — matériaux et sable
 - 7c7b8cd : palette minérale, algues olive, émissions réduites.
 - Ondulations chromatiques déterministes du sable, sans changement de hauteur ni collision. Relecture distante exacte du code réussie. Rendu et jouabilité non testés.
+
+- a371cd7404f366c6d42b15c1396d17ea90264746: arches en texture rocheuse non émissive, piliers et murs minéraux, concrétions et algues olive. Six substitutions ciblées, géométrie et collisions inchangées. Relecture distante exacte réussie; compilation et rendu non testés.
