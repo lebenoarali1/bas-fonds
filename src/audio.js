@@ -73,13 +73,13 @@ export function bedTargets(scene, alt = 0, tension = 0, motion = 0, music = true
   const cave = scene === 'cave', b = clamp(alt / 4, 0, 1), t = clamp(tension, 0, 1), m = clamp(motion, 0, 1);
   return {
     waterGain: cave ? 0.34 : 0.3,
-    waterCut: (cave ? 230 : 340) * (1 + 1.8 * b),
+    waterCut: (cave ? 190 : 280) * (1 + 1.8 * b),
     surfaceGain: 0.03 * b * b,
-    shimmerGain: cave ? 0 : 0.012,
-    rumbleGain: cave ? 0.2 : 0.02,
+    shimmerGain: cave ? 0 : 0.007,
+    rumbleGain: cave ? 0.2 : 0.035,
     droneGain: cave ? 1 : 0.16,
     swimGain: 0.07 * m,
-    swimCut: 500 + 900 * m,
+    swimCut: 420 + 680 * m,
     padReef: music && !cave ? 1 : 0,
     padCave: music && cave ? 1 : 0,
     padCut: (cave ? 420 : 800) + 1500 * t,
@@ -296,10 +296,10 @@ export function createEngine(c, o = {}) {
     climb: ['fx', 0.2, (d, t) => puff(d, t, 0.12, 0.28, 0.5, 300, 1500, 2.2)],
     dive: ['fx', 0.2, (d, t) => puff(d, t, 0.13, 0.32, 0.5, 1500, 260, 2.2)],
     // compétences des héros (v2, lot 7) : sons synthétisés, jamais entendus
-    eclair: ['fx', 0.1, (d, t) => { puff(d, t, 0.04, 0.22, 0.4, 500, 3400, 2.0); note(d, 'sine', 320, 1250, t, 0.004, 0.2, 0.08); }],
-    fracas: ['fx', 0.12, (d, t) => { [0, 0.12].forEach((o) => { note(d, 'square', 190, 60, t + o, 0.002, 0.07, 0.2); puff(d, t + o, 0.002, 0.1, 0.45, 2600, 900, 1.2); }); }],
-    encre: ['fx', 0.2, (d, t) => { puff(d, t, 0.08, 0.55, 0.3, 520, 120, 1.0, 'lowpass'); note(d, 'sine', 150, 70, t, 0.02, 0.4, 0.1); }],
-    mirage: ['fx', 0.3, (d, t) => { [880, 1320, 1760].forEach((f, i) => note(d, 'sine', f, f * 1.01, t + i * 0.07, 0.01, 0.28, 0.05)); }],
+    eclair: ['fx', 0.1, (d, t) => { puff(d, t, 0.025, 0.24, 0.4, 420, 2300, 2.0); note(d, 'sine', 260, 980, t, 0.004, 0.2, 0.08); }],
+    fracas: ['fx', 0.12, (d, t) => { [0, 0.12].forEach((o) => { note(d, 'triangle', 150, 48, t + o, 0.002, 0.13, 0.23); puff(d, t + o, 0.002, 0.16, 0.45, 1600, 450, 1.2); }); }],
+    encre: ['fx', 0.2, (d, t) => { puff(d, t, 0.12, 0.7, 0.3, 460, 100, 1.0, 'lowpass'); note(d, 'sine', 150, 70, t, 0.02, 0.4, 0.1); }],
+    mirage: ['fx', 0.3, (d, t) => { [440, 660, 880].forEach((f, i) => note(d, 'sine', f, f * 1.015, t + i * 0.09, 0.035, 0.38, 0.05)); }],
     win: ['fx', 0.35, (d, t) => { [523, 659, 784, 1047].forEach((f, i) => note(d, 'sine', f, f, t + i * 0.13, 0.01, 0.22, 0.12)); }],
     'notice-baudroie': ['fx', 0.2, (d, t) => {
       const m = c.createOscillator(), mg = c.createGain(), os = note(d, 'sine', 150, 85, t, 0.02, 0.38, 0.25);
