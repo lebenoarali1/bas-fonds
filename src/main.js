@@ -2113,7 +2113,8 @@ function applyLod(l) {
     if (m.geometry === gs[l]) return;
     m.geometry = gs[l];
     // Les limites de culling doivent suivre la géométrie active.
-    m.computeBoundingSphere();
+    if (m.isInstancedMesh) m.computeBoundingSphere();
+    else m.geometry.computeBoundingSphere();
   });
 }
 /**
