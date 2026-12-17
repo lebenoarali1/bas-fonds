@@ -199,7 +199,7 @@ function groundColor(x, z, h, sl, c) {
 }
 
 /* terrain en tuiles : chaque tuile est culling par la caméra et par la lumière, donc le monde peut être immense */
-const terrainMat = surf(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }), { a: TX.sand, b: TX.rock, mixB: true, space: 'world', scale: 0.19, amt: 0.95, bump: 0.075, caus: 1 });
+const terrainMat = surf(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 0 }), { a: TX.sand, b: TX.rock, mixB: true, space: 'world', scale: 0.19, amt: 0.95, bump: 0.095, caus: 1 });
 const TH = WORLD + 46, NCH = 8, CHS = (2 * TH) / NCH, TSEG = [30, 54, 76];
 const terrainRoot = new THREE.Group(); scene.add(terrainRoot);
 const terrainCache = {};
@@ -351,10 +351,22 @@ const HAZ_MARGIN = AMBUSH.reach + 1;
 const hazMats = { ring: new THREE.MeshBasicMaterial({ color: 0x9a3340, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), fill: new THREE.MeshBasicMaterial({ color: 0x1a0c14, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }) };
 
 // géométries communes à tous les niveaux (créées une seule fois)
-const rockLod = [2, 3, 5].map((d, i) => jitterGeo(new THREE.IcosahedronGeometry(1, d), [0.42, 0.4, 0.38][i]));
+const rockLod = [2, 3, 5].map((d, i) => {
+  const g = jitterGeo(new THREE.IcosahedronGeometry(1, d), [0.42, 0.4, 0.38][i]);
+  const p = g.attributes.position;
+  for (let j = 0; j < p.count; j++) {
+    const x = p.getX(j), y = p.getY(j), z = p.getZ(j);
+    const strata = 0.92 + 0.08 * Math.cos(9 * y + 2 * x);
+    p.setXYZ(j, x * strata, y * 0.88, z * strata);
+  }
+  p.needsUpdate = true;
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+});
 const pilLod = [[10, 5, 0.34], [20, 10, 0.3], [32, 18, 0.26]].map(([r, h, a]) => jitterGeo(new THREE.CylinderGeometry(0.7, 1.05, 1, r, h), a));
 const kelpLod = [[5, 12], [7, 18], [9, 28]].map(([r, h]) => { const g = new THREE.ConeGeometry(0.2, 4, r, h, true); g.translate(0, 2, 0); return g; });
-const kelpMat = std(0x3c9a58, { emissive: 0x08301a, side: THREE.DoubleSide });
+const kelpMat = std(0x79805a, { emissive: 0x080c04, side: THREE.DoubleSide });
 sway(kelpMat, 'kelp', 0.13);
 
 /* ---- récifs coralliens : six espèces + formations fixes (têtes de corail et arches) */
@@ -482,7 +494,7 @@ const bulbGeo = (l) => { const stalk = new THREE.CylinderGeometry(0.02, 0.03, 0.
  * @returns {(i: number, c: THREE.Color) => THREE.Color} fonction de coloration
  */
 const cInst = (hues, sat, lo, hi) => (i, c) => c.setHSL(hues[i % hues.length] + rr(-0.025, 0.025), sat, rr(lo, hi), THREE.SRGBColorSpace);
-const REEFHUE = [0.93, 0.02, 0.07, 0.8, 0.5, 0.12];
+const REEFHUE = [0.04, 0.08, 0.12, 0.95, 0.46, 0.17];
 
 /* décor d'ambiance : dépend des zones du niveau et de sa graine, jamais des objets posés à la main */
 /**
@@ -509,7 +521,7 @@ function buildDecor() {
   }
   inst(null, once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x100908 })), 90, (i, d, c) => {
     const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.7, 1.8);
-    d.position.set(x, H(x, z) - 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s, s * rr(0.8, 1.3), s); cInst(REEFHUE, 0.6, 0.44, 0.56)(i, c);
+    d.position.set(x, H(x, z) - 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s, s * rr(0.8, 1.3), s); cInst(REEFHUE, 0.32, 0.36, 0.48)(i, c);
   }, { cast: true, lod: once('gBranch', () => lod3(branchCoralGeo)) });
   inst(null, once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x090c04 })), 28, (i, d, c) => {
     const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.7, 1.5);
@@ -525,7 +537,7 @@ function buildDecor() {
       const [x, z] = sampleZ(REEFZ, 0.015, 9), s = rr(0.8, 1.7);
       d.position.set(x, H(x, z) - 0.15, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); cInst([0.78, 0.02, 0.1, 0.92], 0.6, 0.45, 0.58)(i, c);
     }, { cast: true, lod: once('gFan', () => lod3(fanCoralGeo)) });
-    const anMat = once('mAnem', () => { const m = std(0xffffff, { emissive: 0x401a40, side: THREE.DoubleSide }); sway(m, 'anemone', 0.22, 1.4); return m; });
+    const anMat = once('mAnem', () => { const m = std(0xffffff, { emissive: 0x10090c, side: THREE.DoubleSide }); sway(m, 'anemone', 0.22, 1.4); return m; });
     inst(null, anMat, 36, (i, d, c) => {
       const [x, z] = sampleZ([...REEFZ, ...GRASSZ], 0.015, 9), s = rr(0.8, 1.6);
       d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); cInst([0.88, 0.05, 0.75, 0.55], 0.7, 0.5, 0.62)(i, c);
@@ -537,13 +549,13 @@ function buildDecor() {
   }, { lod: once('gTube', () => lod3(tubeGeo)) });
   // herbiers, étoiles de mer, oursins (niveaux élevés)
   {
-    const grassMat = once('mGrass', () => { const m = std(0xffffff, { side: THREE.DoubleSide, emissive: 0x06240f }); sway(m, 'grass', 0.2, 1.2); return m; });
+    const grassMat = once('mGrass', () => { const m = std(0xffffff, { side: THREE.DoubleSide, emissive: 0x040a04 }); sway(m, 'grass', 0.2, 1.2); return m; });
     const gl = once('gGrass', () => [[1, 4], [2, 6], [2, 10]].map(([w, h]) => { const g = new THREE.PlaneGeometry(0.16, 1.3, w, h); g.translate(0, 0.65, 0); return g; }));
     const gc = Array.from({ length: 30 }, () => sampleZ(GRASSZ, 0.01, 5));
     inst(null, grassMat, 520, (i, d, c) => {
       const [cx, cz] = gc[i % 30], x = cx + rr(-2.4, 2.4), z = cz + rr(-2.4, 2.4), s = rr(0.6, 1.5);
       d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s);
-      c.setHSL(rr(0.22, 0.36), 0.6, rr(0.34, 0.5), THREE.SRGBColorSpace);
+      c.setHSL(rr(0.18, 0.29), 0.32, rr(0.30, 0.44), THREE.SRGBColorSpace);
     }, { minQ: 3, lod: gl });
     inst(null, once('mStar', () => env(0xffffff, 'spot', 1.8, 0.7, 0.04, { emissive: 0x401400 })), 40, (i, d, c) => {
       const [x, z] = sampleZ([...GRASSZ, ...REEFZ], 0.02, 6), s = rr(0.7, 1.3);
@@ -1345,7 +1357,7 @@ function ensureComposer() {
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(curPR); composer.setSize(W, Hh);
   composer.addPass(new RenderPass(scene, cam));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(W, Hh), 0.4, 0.6, 1.45); composer.addPass(bloomPass);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(W, Hh), 0.22, 0.5, 1.45); composer.addPass(bloomPass);
   outPass = new OutputPass(); composer.addPass(outPass);
   grainPass = new ShaderPass(GrainShader); composer.addPass(grainPass);
 }
