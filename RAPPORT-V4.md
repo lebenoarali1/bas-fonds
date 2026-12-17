@@ -85,3 +85,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Paysages : strates chromatiques sur les pentes rocheuses, masque de transition sable/roche existant conservé, retrait local des flancs des rochers aux trois LOD pour suggérer une corniche. Aucun changement de hauteur terrain, placement ou règles ; pas de nouveaux surplombs jouables. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
 
 - Caméra : amortissement rotation, recentrage et altitude normalisé au temps (réponse 60 Hz conservée, pas plafonné à 100 ms), flou cinéma réduit. Calcul isolé vérifié à 30/60/120 Hz, syntaxe hors modules et relecture exacte OK. Zoom, commandes et champ de vision inchangés ; rendu et interaction non testés.
+
+- Finitions matériaux : rugosité par défaut peau 0.76, décor 0.94 (surcharges explicites conservées), caustiques moins cyan, contraste secondaire des textures réduit en haute qualité. Aucun changement spécifique de métallisation. Syntaxe hors modules et relecture exacte OK ; GLSL, rendu et compilation non testés.
