@@ -2109,7 +2109,12 @@ function applyLod(l) {
   if (l === curLod) return; curLod = l;
   applyCreatureLod(l);
   smoothMats.forEach((m) => { const flat = l === 0; if (m.flatShading !== flat) { m.flatShading = flat; m.needsUpdate = true; } });
-  lodDecor.forEach(([m, gs]) => { m.geometry = gs[l]; });
+  lodDecor.forEach(([m, gs]) => {
+    if (m.geometry === gs[l]) return;
+    m.geometry = gs[l];
+    // Les limites de culling doivent suivre la géométrie active.
+    m.computeBoundingSphere();
+  });
 }
 /**
  * Applique un niveau de qualité : résolution, détail, textures, ombres, brouillard, instances, lumières, post-traitement. Appelée par le menu, le banc d'essai et l'atelier.
