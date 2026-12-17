@@ -45,3 +45,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 8e5ef223ffbd7f40b037bdcbb61236fc94f46e7d : assises de maçonnerie décalées, joints irréguliers, variations de blocs et patine dans le shader des murs ; collerettes des piliers aux trois LOD. Aucun changement des règles de collision. Relecture distante exacte ; shader et rendu non validés.
 
 - cc313edb396e511f2bd4e015abf2eeb6eca37fcd : brouillard et éclairage ajustés aux six qualités, bloom réduit, plancton discret, lanternes ambrées et caustiques atténuées. Règles de détection inchangées. Relecture distante exacte ; rendu non testé.
+
+- 578109a7f81826f450b9fcd1fa17a2e53a9ab506 : habillage CSS ardoise/bronze/ivoire, menus, cartes héros, pouvoirs, titres et focus clavier. États tactiques et commandes conservés. Relecture distante exacte ; rendu responsive et compilation non testés.
