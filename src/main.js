@@ -2861,7 +2861,7 @@ let aim = null;
  * Retire un maillage d'effet de la scène et libère sa géométrie et sa matière.
  * @param {{m:any}} f effet
  */
-function dropFx(f) { scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); }
+function dropFx(f) { scene.remove(f.m); noDepth = null; f.m.geometry.dispose(); f.m.material.dispose(); }
 /**
  * Annule la visée en cours sans lancer la compétence ni démarrer la recharge.
  */
@@ -2884,7 +2884,7 @@ function resetSkills() {
  */
 function addRing(x, z, r, col, dur) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }));
-  m.position.set(x, H(x, z) + 0.3, z); m.scale.setScalar(0.5); m.renderOrder = 6; scene.add(m); skillFx.push({ m, t0: T, until: T + dur, r });
+  m.position.set(x, H(x, z) + 0.3, z); m.scale.setScalar(0.5); m.renderOrder = 6; scene.add(m); noDepth = null; skillFx.push({ m, t0: T, until: T + dur, r });
 }
 /**
  * Lance la compétence d'un héros : vérifie qu'il le peut, puis demande la visée au clic ou la lance tout de suite (Encre). La touche E la lance pour le héros choisi, la puce du héros pour ce héros.
@@ -2921,7 +2921,7 @@ function castSkill(i, to, queued = false) {
     h.dash = { dx, dz, left: SKILL_RULES.dashDist }; h.yaw = Math.atan2(dx, dz);
     // Éclair : sillage bref à l'altitude réelle du héros, purement visuel.
     const wake = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb7c9bd, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }));
-    wake.position.set(from.x, H(from.x, from.z) + h.alt + 0.4, from.z); wake.scale.setScalar(0.5); wake.renderOrder = 6; scene.add(wake);
+    wake.position.set(from.x, H(from.x, from.z) + h.alt + 0.4, from.z); wake.scale.setScalar(0.5); wake.renderOrder = 6; scene.add(wake); noDepth = null;
     skillFx.push({ m: wake, t0: T, until: T + 0.35, r: 2.2 });
   } else if (h.id === 'crabe') {
     const p = to && aimPoint('dir', from, to, SKILL_RULES.noiseDist); if (!p) { toast('Trop près : cliquez plus loin', true); return false; }
@@ -2930,6 +2930,7 @@ function castSkill(i, to, queued = false) {
   } else if (h.id === 'calamar') {
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), new THREE.MeshBasicMaterial({ color: 0x20232b, transparent: true, opacity: 0.48, depthWrite: false, toneMapped: false }));
     m.position.set(from.x, H(from.x, from.z) + h.alt + 1.6, from.z); m.scale.setScalar(0.5); m.renderOrder = 5; scene.add(m);
+    noDepth = null;
     INK.push({ x: from.x, z: from.z, r: SKILL_RULES.inkR, until: T + SKILL_RULES.inkT, t0: T, m });
     ui.log('Encre : les gardes dans le nuage ne voient plus personne pendant ' + SKILL_RULES.inkT + ' s', 'info');
   } else if (h.id === 'seiche') {
@@ -2937,6 +2938,7 @@ function castSkill(i, to, queued = false) {
     const [qx, qz] = WALK.clampTo(p.x, p.z, WPAD), y = H(qx, qz) + h.hover + h.alt;
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(h.css), transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
     m.scale.set(1.2, 0.7, 0.9); m.position.set(qx, y + 0.5, qz); m.renderOrder = 5; scene.add(m);
+    noDepth = null;
     DECOYS.push({ x: qx, y, z: qz, alt: h.alt, until: T + SKILL_RULES.decoyT, t0: T, m, by: new Set() });
     ui.log('Mirage : un leurre apparaît pour ' + SKILL_RULES.decoyT + ' s', 'info');
   }
