@@ -139,6 +139,7 @@ export function makeMurene() {
     const sg = new THREE.Group(); sg.position.set(0, 0, i === 0 ? -0.45 : -0.5); parent.add(sg);
     w = lerp(0.56, 0.14, i / 10); h = lerp(0.5, 0.14, i / 10);
     sg.add(mesh(G.sph, body, w, h, 0.78, 0, h / 2 + 0.02, -0.1));
+    sg.add(mesh(G.sph, belly, w * 0.78, h * 0.34, 0.70, 0, h * 0.15, -0.1));
     if (i < 10) sg.add(mesh(G.sph, fin, 0.045, 0.24 * (1 - i * 0.045), 0.83, 0, h * 0.88, -0.1));
     segs.push(sg); parent = sg;
   }
@@ -159,6 +160,8 @@ export function makeCrabe() {
   const g = new THREE.Group(), shell = skin(0xa65e40, 'spot', 3.6, 0.7, 0.035), top = skin(0xc18a60, 'spot', 4.2, 0.65, 0.03), leg = skin(0x86503b, 'scale', 7, 0.5, 0.02);
   g.add(mesh(G.sph, shell, 1.7, 0.75, 1.3, 0, 0.5, 0)); g.add(mesh(G.sph, top, 1.3, 0.4, 1.0, 0, 0.7, 0.05));
   [-1, 1].forEach((s) => { g.add(mesh(G.cyl, leg, 0.08, 0.35, 0.08, s * 0.22, 0.95, 0.55)); eye(g, s * 0.22, 1.16, 0.58, 0.1); });
+  // Bord de carapace plus sombre, intégré au volume existant.
+  g.add(mesh(G.sph, leg, 1.65, 0.22, 1.24, 0, 0.32, 0));
   const pincers = [];
   [-1, 1].forEach((s) => {
     const arm = new THREE.Group(); arm.position.set(s * 0.85, 0.55, 0.5); g.add(arm);
@@ -196,6 +199,8 @@ export function makeSeiche() {
   const shortArms = [];
   for (let i = 0; i < 8; i++) { const a = -0.56 + i * 0.16, c = mesh(G.cone, sk, 0.09, 0.95, 0.09, Math.sin(a) * 0.45, -0.1 + (i % 2) * 0.16, 1.55); c.rotation.x = Math.PI / 2; c.rotation.y = a * 0.5; g.add(c); shortArms.push(c); }
   [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
+  // Relief dorsal discret, même matériau pour conserver le camouflage.
+  g.add(mesh(G.sph, sk, 0.72, 0.16, 1.65, 0, 0.27, -0.12));
   const camoOff = CAMO_OFF.clone();
   return { g, skin: sk, camoOff, update(t, mv, camo) {
     fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 5.5 - j * 0.75) * 0.28 * (0.35 + mv); });
@@ -278,6 +283,7 @@ export function makeCalamar() {
   const g = new THREE.Group(), sk = skin(0xa77b83, 'spot', 3.2, 0.75, 0.04), dark = skin(0x785662, 'spot', 3.6, 0.7, 0.03), finM = skin(0xc29b9c, 'stripe', 3, 0.55, 0.02);
   const mantle = mesh(G.sph, sk, 1.15, 1.15, 3.6, 0, 0.95, -1.35); g.add(mantle);
   const tip = mesh(G.sph, sk, 0.76, 0.82, 1.65, 0, 0.95, -2.95); g.add(tip);
+  const mantleEdge = mesh(G.sph, finM, 1.10, 0.92, 0.42, 0, 0.95, 0.22); g.add(mantleEdge);
   const fins = [];
   [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.5, 0.95, -2.75); g.add(f); const blade = mesh(G.sph, finM, 1.55, 0.065, 1.85, s * 0.58, 0, -0.12); blade.rotation.y = s * 0.42; f.add(blade); fins.push([f, s]); });
   g.add(mesh(G.sph, sk, 0.95, 0.9, 0.95, 0, 0.95, 0.65));
