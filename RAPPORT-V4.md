@@ -105,3 +105,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Éclairage : faisceaux désaturés, opacité animée 0.014–0.026 contre 0.035–0.060, facteur 0.35 en grotte, oscillations ralenties, lumière hémisphérique plus neutre et sol plus chaud, halos des cheminées atténués. Aucun ajout de source lumineuse ni changement de détection. Syntaxe hors modules et relecture exacte OK. Rendu et lisibilité non vérifiés.
 
 - Matériaux : textures procédurales roche, écailles, rayures et bois ajustées pour réduire les contrastes répétitifs et les dominantes artificielles. Dimensions, nombre de textures et nombre d'échantillonnages inchangés. Métaux non modifiés dans ce lot. Syntaxe hors modules et relecture exacte OK ; rendu non vérifié.
+
+- Accessoires : bronze commun moins saturé et plus rugueux, bague de levier, deux cerclages de cage et verrou solidaire de la porte, deux supports de treuil. Six maillages supplémentaires par ensemble des trois types, matériaux existants, aucune modification des règles ou points de visée. Herses et coffres non modifiés. Syntaxe hors modules et relecture exacte OK ; rendu et animation à vérifier.
