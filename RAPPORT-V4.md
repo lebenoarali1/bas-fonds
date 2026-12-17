@@ -49,3 +49,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 578109a7f81826f450b9fcd1fa17a2e53a9ab506 : habillage CSS ardoise/bronze/ivoire, menus, cartes héros, pouvoirs, titres et focus clavier. États tactiques et commandes conservés. Relecture distante exacte ; rendu responsive et compilation non testés.
 
 - ea4a0fb7aa9d847b0365b6f2d12c610a5532d5f8 : Fracas anneau fin ambré, expansion adoucie et rayon visuel exact ; Encre ardoise ; Mirage pulsation et oscillation sobres. Éclair non modifié. Règles des pouvoirs inchangées. Relecture distante exacte ; rendu non testé.
+
+- Contrôle technique : syntaxe des trois JS modifiés vérifiée par construction de fonction après retrait des déclarations de module (pas une compilation). DNS github.com indisponible dans le conteneur ; aucun run push pour c4d2304. Correction fc2b28bf098e4a2b0cc86edf95ee38133aaeb878 : cache shader spécifique aux murs, maçonnerie et patine conditionnées par uSea. Relecture exacte. Build, tests et GLSL non exécutés.
