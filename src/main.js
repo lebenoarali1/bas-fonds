@@ -625,7 +625,7 @@ function buildObjects(L) {
     const m = new THREE.InstancedMesh(pilLod[0], once('mPil', () => env(0xffffff, 'rock', 0.4, 0.95, 0.14)), P.length);
     P.forEach(({ x, z, r, h, yaw }, i) => {
       d.position.set(x, H(x, z) + h / 2 - 0.4, z); d.scale.set(r, h, r); d.rotation.set(0, yaw, 0); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
-      c.setHSL(0.56 + (hv(x, z, 1) - 0.5) * 0.04, 0.1, 0.38 + hv(x, z, 2) * 0.12); m.setColorAt(i, c); aoSpots.push({ x, z, r: r * 1.1, core: true, obj: true });
+      c.setHSL(0.12 + (hv(x, z, 1) - 0.5) * 0.06, 0.13, 0.34 + hv(x, z, 2) * 0.12); m.setColorAt(i, c); aoSpots.push({ x, z, r: r * 1.1, core: true, obj: true });
     });
     m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'pillar'; scene.add(m); lodDecor.push([m, pilLod]); worldObjs.push(m); objParts.push(m);
   }
@@ -644,10 +644,10 @@ function buildObjects(L) {
   });
   const A = L.objects.filter((b) => b.t === 'arch');
   if (A.length) {
-    const ag = once('gArch', () => lod3(archGeoF)), m = new THREE.InstancedMesh(ag[0], once('mArch', () => env(0xffffff, 'pore', 0.45, 0.85, 0.2, { emissive: 0x2a1020 })), A.length);
+    const ag = once('gArch', () => lod3(archGeoF)), m = new THREE.InstancedMesh(ag[0], once('mArch', () => env(0xffffff, 'rock', 0.45, 0.95, 0.14)), A.length);
     A.forEach(({ x, z, s, yaw }, i) => {
       d.position.set(x, H(x, z) - 0.4, z); d.rotation.set(0, yaw, 0); d.scale.set(s, s, s); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
-      c.setHSL(REEFHUE[(i + 2) % 6], 0.42, 0.5, THREE.SRGBColorSpace); m.setColorAt(i, c);
+      c.setHSL(0.13 + (hv(x, z, 1) - 0.5) * 0.08, 0.14, 0.32 + hv(x, z, 2) * 0.14, THREE.SRGBColorSpace); m.setColorAt(i, c);
       [-1, 1].forEach((k) => aoSpots.push({ x: x + k * 3.6 * s * Math.cos(yaw), z: z - k * 3.6 * s * Math.sin(yaw), r: 1.8 * s, core: true, obj: true }));
     });
     m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'arch'; scene.add(m); lodDecor.push([m, ag]); worldObjs.push(m); objParts.push(m);
@@ -661,7 +661,7 @@ function buildObjects(L) {
       const len = Math.hypot(w.bx - w.ax, w.bz - w.az), top = H(w.x, w.z) + w.h, base = Math.min(H(w.ax, w.az), H(w.bx, w.bz), H(w.x, w.z)) - 2, ht = top - base, yy = -Math.atan2(w.bz - w.az, w.bx - w.ax);
       d.position.set(w.x, base + ht / 2, w.z); d.rotation.set(0, yy, 0); d.scale.set(len, ht, w.w); d.updateMatrix(); mb.setMatrixAt(i, d.matrix);
       [[w.ax, w.az], [w.bx, w.bz]].forEach(([ex, ez], k) => { d.position.set(ex, base + ht / 2, ez); d.rotation.set(0, 0, 0); d.scale.set(w.w, ht, w.w); d.updateMatrix(); mc.setMatrixAt(i * 2 + k, d.matrix); });
-      c.setHSL(0.56 + (hv(w.x, w.z, 1) - 0.5) * 0.04, 0.1, 0.34 + hv(w.x, w.z, 2) * 0.1); mb.setColorAt(i, c); mc.setColorAt(i * 2, c); mc.setColorAt(i * 2 + 1, c);
+      c.setHSL(0.12 + (hv(w.x, w.z, 1) - 0.5) * 0.06, 0.12, 0.32 + hv(w.x, w.z, 2) * 0.1); mb.setColorAt(i, c); mc.setColorAt(i * 2, c); mc.setColorAt(i * 2 + 1, c);
     });
     [mb, mc].forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'wall'; scene.add(m); worldObjs.push(m); objParts.push(m); });
     // concrétions (rochers coquillés, coraux inertes, algues en rideau) au pied et sur le sommet : deux lots d'instances pour tous les murs, qualité 3 et au dessus, aucun travail par image
@@ -679,8 +679,8 @@ function buildObjects(L) {
       if (!list.length) return; const m = new THREE.InstancedMesh(g, mt, list.length);
       list.forEach((a, i) => put(a, i, m)); m.userData = { base: list.length, N: list.length, minQ: 3, cat: 'wall' }; m.castShadow = false; m.receiveShadow = true; scene.add(m); qualityMeshes.push(m); worldObjs.push(m); objParts.push(m); m.visible = qi >= 3;
     };
-    mkInst(once('gWallRock', () => new THREE.IcosahedronGeometry(1, 0)), rocks, (a, i, m) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(a[3], a[3] * 3, 0); d.scale.set(a[3], a[3] * 0.7, a[3]); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.52 + (a[3] % 0.1), 0.2, 0.34 + (a[3] % 0.2)); m.setColorAt(i, c); }, once('mWallRock', () => std(0xffffff, { roughness: 0.9 })));
-    mkInst(once('gWallWeed', () => new THREE.ConeGeometry(0.16, 1, 5, 1, true)), weeds, (a, i, m) => { d.position.set(a[0], a[1] + a[3] / 2, a[2]); d.rotation.set((a[4] - 0.5) * 0.4, a[4] * 6, (a[4] - 0.5) * 0.3); d.scale.set(1, a[3], 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.28 + a[4] * 0.12, 0.55, 0.28 + a[4] * 0.12); m.setColorAt(i, c); }, once('mWallWeed', () => std(0xffffff, { roughness: 0.8, side: THREE.DoubleSide })));
+    mkInst(once('gWallRock', () => new THREE.IcosahedronGeometry(1, 0)), rocks, (a, i, m) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(a[3], a[3] * 3, 0); d.scale.set(a[3], a[3] * 0.7, a[3]); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.09 + (a[3] % 0.1), 0.13, 0.34 + (a[3] % 0.2)); m.setColorAt(i, c); }, once('mWallRock', () => std(0xffffff, { roughness: 0.9 })));
+    mkInst(once('gWallWeed', () => new THREE.ConeGeometry(0.16, 1, 5, 1, true)), weeds, (a, i, m) => { d.position.set(a[0], a[1] + a[3] / 2, a[2]); d.rotation.set((a[4] - 0.5) * 0.4, a[4] * 6, (a[4] - 0.5) * 0.3); d.scale.set(1, a[3], 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.19 + a[4] * 0.09, 0.30, 0.28 + a[4] * 0.12); m.setColorAt(i, c); }, once('mWallWeed', () => std(0xffffff, { roughness: 0.8, side: THREE.DoubleSide })));
   }
   // toits : une grille de barreaux et de poutres (grille de cachot vue d'en haut), jamais une dalle pleine ; un seul lot d'instances, aucun travail par image
   const RF = L.objects.filter((b) => b.t === 'toit');
