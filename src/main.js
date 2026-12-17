@@ -297,9 +297,9 @@ function wallSeaMaterial() {
     prev.call(m, sh, r); sh.uniforms.uSea = uSea;
     const N = 'float wh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }\nfloat wn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(wh(i), wh(i + vec3(1,0,0)), f.x), mix(wh(i + vec3(0,1,0)), wh(i + vec3(1,1,0)), f.x), f.y), mix(mix(wh(i + vec3(0,0,1)), wh(i + vec3(1,0,1)), f.x), mix(wh(i + vec3(0,1,1)), wh(i + vec3(1,1,1)), f.x), f.y), f.z); }\n';
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSea;\n' + N)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec4 iw = instanceMatrix * vec4(transformed, 1.0); float sc = max(length(instanceMatrix * vec4(normal, 0.0)), 0.01); float amp = (wn(iw.xyz * 0.35) - 0.5) * 1.1 + (wn(iw.xyz * 1.3) - 0.5) * 0.35; transformed += normal * (uSea * amp / sc); }');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec4 iw = instanceMatrix * vec4(transformed, 1.0); float sc = max(length(instanceMatrix * vec4(normal, 0.0)), 0.01); float amp = (wn(iw.xyz * 0.35) - 0.5) * 0.65 + (wn(iw.xyz * 1.3) - 0.5) * 0.22; transformed += normal * (uSea * amp / sc); }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSea;\n' + N)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n{ float band = fract(vWP.y / 8.0); float line = smoothstep(0.0, 0.03, band) * (1.0 - smoothstep(0.05, 0.1, band)); float fis = wn(vec3(vWP.x * 0.5, vWP.y * 1.7, vWP.z * 0.5)); vec3 sandC = vec3(0.62, 0.58, 0.42); float foot = 1.0 - smoothstep(0.0, 4.0, vWP.y); diffuseColor.rgb *= mix(1.0, (0.72 + 0.5 * fis) * (1.0 - 0.3 * line * step(0.5, 1.0 - band)), uSea); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sandC * 1.7, foot * 0.4 * uSea); diffuseColor.rgb *= 1.0 - 0.28 * line * uSea; }');
+      .replace('#include <color_fragment>', '#include <color_fragment>\n{ float course = vWP.y / 1.65; float row = floor(course); float along = (vWP.x + vWP.z * 0.73) / 2.8 + mod(row, 2.0) * 0.5; float warp = (wn(vWP * 0.7) - 0.5) * 0.12; vec2 cell = fract(vec2(along, course) + warp); float edge = min(min(cell.x, 1.0-cell.x), min(cell.y, 1.0-cell.y)); float mortar = 1.0-smoothstep(0.018, 0.055, edge); float block = wh(vec3(floor(along), row, 0.0)); float patina = wn(vWP * 0.22); diffuseColor.rgb *= (0.88 + 0.24 * block) * (1.0 - 0.32 * mortar); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.88, 0.68), smoothstep(0.48, 0.8, patina) * 0.55); float band = fract(vWP.y / 8.0); float line = smoothstep(0.0, 0.03, band) * (1.0 - smoothstep(0.05, 0.1, band)); float fis = wn(vec3(vWP.x * 0.5, vWP.y * 1.7, vWP.z * 0.5)); vec3 sandC = vec3(0.62, 0.58, 0.42); float foot = 1.0 - smoothstep(0.0, 4.0, vWP.y); diffuseColor.rgb *= mix(1.0, (0.72 + 0.5 * fis) * (1.0 - 0.3 * line * step(0.5, 1.0 - band)), uSea); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sandC * 1.7, foot * 0.4 * uSea); diffuseColor.rgb *= 1.0 - 0.28 * line * uSea; }');
   };
   return m;
 }
@@ -364,7 +364,16 @@ const rockLod = [2, 3, 5].map((d, i) => {
   g.computeBoundingSphere();
   return g;
 });
-const pilLod = [[10, 5, 0.34], [20, 10, 0.3], [32, 18, 0.26]].map(([r, h, a]) => jitterGeo(new THREE.CylinderGeometry(0.7, 1.05, 1, r, h), a));
+const pilLod = [[10, 5, 0.34], [20, 10, 0.3], [32, 18, 0.26]].map(([r, h, a]) => {
+  const g = jitterGeo(new THREE.CylinderGeometry(0.7, 1.05, 1, r, h), a);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), collar = 1 + 0.12 * Math.exp(-Math.pow((Math.abs(y) - 0.39) / 0.065, 2));
+    p.setXYZ(i, p.getX(i) * collar, y, p.getZ(i) * collar);
+  }
+  p.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+  return g;
+});
 const kelpLod = [[5, 12], [7, 18], [9, 28]].map(([r, h]) => { const g = new THREE.ConeGeometry(0.2, 4, r, h, true); g.translate(0, 2, 0); return g; });
 const kelpMat = std(0x79805a, { emissive: 0x080c04, side: THREE.DoubleSide });
 sway(kelpMat, 'kelp', 0.13);
