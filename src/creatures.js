@@ -243,7 +243,7 @@ export function makeBaudroie(lureColor = 0xfff1a0, haloColor = 0xffe07a, scale =
   const mouth = new THREE.Object3D(); mouth.position.set(0, 0.55, 1.5); main.add(mouth);
   return { g, hl, orb, mouth, update(t, mv, flag, atk) {
     const a = atk || NO_ATTACK;
-    main.position.z = a.lunge * 1.4; main.rotation.x = -a.open * 0.12;
+    main.position.z = a.lunge * 1.4; main.rotation.x = -a.open * 0.08 - a.lunge * 0.06;
     main.rotation.z = Math.sin(t * 2.2) * 0.04; tailG.rotation.y = Math.sin(t * 3.4) * 0.35 * (1 + a.lunge);
     jaw.rotation.x = 0.025 + Math.sin(t * 1.4) * 0.025 * (1 - a.open) + a.open * 1.0; hl.scale.setScalar(4.2 + Math.sin(t * 5) * 0.4 - a.open * 1.6);
   } };
@@ -331,9 +331,9 @@ export function makeRequin() {
   const lo = mesh(G.cone, top, 0.14, 1.3, 0.8, 0, -0.35, -1.7); lo.rotation.x = -2.1; tailG.add(lo);
   return { g, mouth, update(t, mv, flag, atk) {
     const a = atk || NO_ATTACK;
-    main.position.z = a.lunge * 2.4; main.rotation.x = -a.open * 0.1 - a.gulp * 0.05;
+    main.position.z = a.lunge * 2.4; main.rotation.x = -a.open * 0.065 - a.lunge * 0.05 - a.gulp * 0.05;
     main.rotation.y = Math.sin(t * 2.6) * 0.05; tailG.rotation.y = Math.sin(t * 3.4) * 0.35 * (0.5 + mv + a.lunge);
-    jaw.rotation.x = 0.01 + a.open * 0.85;
+    jaw.rotation.x = 0.01 + (a.open * a.open * (3 - 2 * a.open)) * 0.85;
   } };
 }
 
@@ -373,7 +373,7 @@ export function makeHomard() {
     const a = atk || NO_ATTACK;
     body.position.z = a.lunge * 1.6; body.rotation.x = -a.open * 0.1 + a.gulp * 0.06;
     legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(t * 7 + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.32 * mv; });
-    claws.forEach(([c1, c2, s]) => { const o = 0.12 + 0.08 * Math.sin(t * 1.8 + s) * (1 - a.open) + a.open * 0.7; c1.rotation.y = o; c2.rotation.y = -o; });
+    claws.forEach(([c1, c2, s]) => { const o = 0.12 + 0.08 * Math.sin(t * 1.8 + s) * (1 - a.open) + (a.open * a.open * (3 - 2 * a.open)) * 0.7; c1.rotation.y = o; c2.rotation.y = -o; });
     arms.forEach(([arm, s]) => { arm.rotation.y = -s * (0.15 * a.open + 0.55 * Math.max(0, a.lunge) * (1 - 0.6 * a.gulp)); });
     abd.forEach((sg, i) => { sg.rotation.x = Math.sin(t * 1.6 - i * 0.5) * 0.06 + a.gulp * 0.05; });
     ants.forEach(([an, s]) => { an.rotation.z = s * 0.25 + Math.sin(t * 2.4 + s) * 0.12; });
@@ -524,7 +524,7 @@ export function makeRaie() {
     const a = atk || NO_ATTACK, close = Math.max(a.open, a.gulp * 0.7), up = flag ? 0.2 : 0;
     // en attaque les ailes se referment vers le bas sur la proie, au lieu de battre
     w.forEach(([wa, wb, s]) => { wa.rotation.z = s * (Math.sin(t * 2.2) * 0.22 * (1 - close) + up - close * 0.75); wb.rotation.z = s * (Math.sin(t * 2.2 - 0.9) * 0.28 * (1 - close) - close * 0.9); });
-    tl.rotation.y = Math.sin(t * 1.3) * 0.2; body.position.z = a.lunge * 1.2; body.rotation.x = a.open * 0.12;
+    tl.rotation.y = Math.sin(t * 1.3) * 0.2; body.position.z = a.lunge * 1.2; body.rotation.x = a.open * 0.08 + a.lunge * 0.04;
     mouthM.scale.set(0.7, 0.1 + a.open * 0.35, 0.35 + a.open * 0.3);
   } };
 }
