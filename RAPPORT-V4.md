@@ -115,3 +115,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Verticalité : opacité des lignes de projection des héros différenciée (0.88 sélectionné, 0.46 autres, auparavant 0.55). Aucun nouveau maillage, niveaux et règles inchangés. Pas de graduation ni modification des ennemis. Syntaxe hors modules et relecture exacte OK ; lisibilité réelle non testée.
 
 - Identité des lieux : palettes distinctes de lumière principale, ciel et sol pour récif et grotte, appliquées dans le réglage qualité existant. Brouillard de grotte légèrement neutralisé. Intensités et règles inchangées, aucune nouvelle lumière. Pas de troisième ambiance Empire locale dans ce lot. Syntaxe hors modules et relecture exacte OK ; rendu et transition de carte non testés.
+
+- Livraison : menu Démo graphique V4, accès jeu et copie éditeur pour les trois cartes existantes, atelier et retour Échap. Syntaxe ui.js hors modules et relecture exacte OK. Pas de nouvelle carte, pas de mode libre, pas de recette exécutée. Le périmètre des retouches est figé comme candidat à la recette ; fidélité artistique et qualification non établies.
