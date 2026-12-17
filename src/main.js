@@ -84,12 +84,12 @@ let tens = 0, audPaused = false;
 
 /* ------------------------------------------------------------ niveaux de qualité */
 const QUAL = [
-  { name: 'Bas', desc: 'sans textures, sans reflets de surface, décor réduit', pr: () => 1, lod: 0, post: 0, shadow: 0, tex: 0, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.35, snow: 150, plank: 40, fish: 0.4, caus: 0, terr: 0, lights: 0, extra: 0 },
-  { name: 'Moyen', desc: 'textures de base, reflets de surface', pr: () => Math.min(dpr, 1.5), lod: 0, post: 0, shadow: 0, tex: 1, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.65, snow: 450, plank: 110, fish: 0.7, caus: 1, terr: 0, lights: 0, extra: 0 },
-  { name: 'Haut', desc: 'textures avec relief, décor complet, résolution native', pr: () => Math.min(dpr, 2.5), lod: 0, post: 0, shadow: 0, tex: 2, fog: 0.0165, sunI: 1.6, hemiI: 1.25, inst: 0.9, snow: 800, plank: 200, fish: 1, caus: 1, terr: 0, lights: 0, extra: 0 },
-  { name: 'Très haut', desc: 'ombres portées 2048, bloom, anticrénelage 4x, suréchantillonnage, formes lissées, sable en relief, herbiers, une raie d\'ambiance', pr: () => Math.max(Math.min(dpr, 3), 1.5), lod: 1, post: 1, bloom: 0.3, shadow: 2048, tex: 2, fog: 0.0125, sunI: 2.0, hemiI: 1.0, inst: 1.1, snow: 1500, plank: 320, fish: 1.3, caus: 1, terr: 1, lights: 0, extra: 1 },
-  { name: 'Ultra', desc: 'textures à deux échelles, ombres 4096, lumières des lanternes, résolution doublée, méduses, relief fin', pr: () => Math.max(Math.min(dpr, 2.5), 2), lod: 1, post: 1, bloom: 0.38, shadow: 4096, tex: 3, fog: 0.011, sunI: 2.2, hemiI: 0.9, inst: 1.4, snow: 2200, plank: 480, fish: 1.7, caus: 1, terr: 2, lights: 1, extra: 2 },
-  { name: 'Cinéma', desc: 'tout Ultra plus occlusion ambiante, profondeur de champ, grain et aberration, géométrie au maximum, 2 raies d\'ambiance', pr: () => 2, lod: 2, post: 2, bloom: 0.45, shadow: 4096, tex: 3, fog: 0.0095, sunI: 2.3, hemiI: 0.85, inst: 1.7, snow: 3000, plank: 600, fish: 2, caus: 1, terr: 2, lights: 1, extra: 3 },
+  { name: 'Bas', desc: 'sans textures, sans reflets de surface, décor réduit', pr: () => 1, lod: 0, post: 0, shadow: 0, tex: 0, fog: 0.018, sunI: 1.45, hemiI: 1.12, inst: 0.35, snow: 150, plank: 40, fish: 0.4, caus: 0, terr: 0, lights: 0, extra: 0 },
+  { name: 'Moyen', desc: 'textures de base, reflets de surface', pr: () => Math.min(dpr, 1.5), lod: 0, post: 0, shadow: 0, tex: 1, fog: 0.018, sunI: 1.45, hemiI: 1.12, inst: 0.65, snow: 450, plank: 110, fish: 0.7, caus: 1, terr: 0, lights: 0, extra: 0 },
+  { name: 'Haut', desc: 'textures avec relief, décor complet, résolution native', pr: () => Math.min(dpr, 2.5), lod: 0, post: 0, shadow: 0, tex: 2, fog: 0.018, sunI: 1.45, hemiI: 1.12, inst: 0.9, snow: 800, plank: 200, fish: 1, caus: 1, terr: 0, lights: 0, extra: 0 },
+  { name: 'Très haut', desc: 'ombres portées 2048, bloom, anticrénelage 4x, suréchantillonnage, formes lissées, sable en relief, herbiers, une raie d\'ambiance', pr: () => Math.max(Math.min(dpr, 3), 1.5), lod: 1, post: 1, bloom: 0.18, shadow: 2048, tex: 2, fog: 0.016, sunI: 1.65, hemiI: 0.95, inst: 1.1, snow: 1500, plank: 320, fish: 1.3, caus: 1, terr: 1, lights: 0, extra: 1 },
+  { name: 'Ultra', desc: 'textures à deux échelles, ombres 4096, lumières des lanternes, résolution doublée, méduses, relief fin', pr: () => Math.max(Math.min(dpr, 2.5), 2), lod: 1, post: 1, bloom: 0.22, shadow: 4096, tex: 3, fog: 0.015, sunI: 1.8, hemiI: 0.9, inst: 1.4, snow: 2200, plank: 480, fish: 1.7, caus: 1, terr: 2, lights: 1, extra: 2 },
+  { name: 'Cinéma', desc: 'tout Ultra plus occlusion ambiante, profondeur de champ, grain et aberration, géométrie au maximum, 2 raies d\'ambiance', pr: () => 2, lod: 2, post: 2, bloom: 0.25, shadow: 4096, tex: 3, fog: 0.014, sunI: 1.85, hemiI: 0.85, inst: 1.7, snow: 3000, plank: 600, fish: 2, caus: 1, terr: 2, lights: 1, extra: 3 },
 ];
 let NQ = QUAL.length, qi = coarse ? 1 : 3, curPR = 1, curLod = -1, curTerr = -1, curShadow = -1;
 
@@ -749,7 +749,7 @@ function points(n, size, color, op, spread, yMax) {
   p.frustumCulled = false; p.userData = { n, spread, yMax }; scene.add(p); return p;
 }
 const snow = points(3000, 0.22, 0xcdeeff, 0.55, 50, 24);
-const plankton = points(600, 0.32, 0x66f0ff, 0.8, 44, 14);
+const plankton = points(600, 0.19, 0x9caea5, 0.32, 44, 14);
 /**
  * Fait dériver un nuage de points : chute lente, balancement latéral, rebouclage en haut quand un point touche le fond.
  * @param {THREE.Points} p nuage créé par points
@@ -1278,8 +1278,8 @@ function applyChars(portraits = true) {
 }
 minis.forEach((m) => castTree(m.g, false));
 
-const lureLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffd37a, 45, 17, 2); l.visible = false; scene.add(l); return l; });
-const chestLight = new THREE.PointLight(0xffd25a, 70, 24, 2); chestLight.visible = false; scene.add(chestLight);
+const lureLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xe5b875, 32, 14, 2); l.visible = false; scene.add(l); return l; });
+const chestLight = new THREE.PointLight(0xe7b56b, 42, 18, 2); chestLight.visible = false; scene.add(chestLight);
 
 // bancs de poissons
 const fishGeo = mergeGeometries([ni(new THREE.IcosahedronGeometry(0.5, 1).scale(0.36, 0.4, 1.1)), ni(new THREE.ConeGeometry(0.2, 0.45, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.75))]);
@@ -2099,7 +2099,7 @@ function setQ(i) {
   qi = clamp(i, 0, NQ - 1); const q = QUAL[qi];
   try { if (q.post) ensureComposer(); if (q.post > 1) ensureCinema(); } catch (e) { NQ = qi; return setQ(Math.max(0, qi - 1)); }
   applyRes();
-  uCaus.value = q.caus * opts.caus; uTQ.value = q.tex;
+  uCaus.value = 0.65 * q.caus * opts.caus; uTQ.value = q.tex;
   snow.geometry.setDrawRange(0, q.snow); plankton.geometry.setDrawRange(0, q.plank);
   qualityMeshes.forEach((m) => { const u = m.userData, on = qi >= u.minQ; m.count = on ? Math.min(u.N, Math.max(u.fish ? 1 : 0, Math.round(u.base * (u.fish ? q.fish : q.inst)))) : 0; m.visible = on; });
   shafts.forEach((m) => { m.visible = qi >= m.userData.minQ && m.userData.on !== false; });
@@ -3545,7 +3545,7 @@ function setDebugOpt(k, v) {
   if (k === 'fow') game.fow = opts.fow = !!v;
   else if (k === 'attack') game.attack = opts.attack = attackMode(v);
   else if (k === 'muted') { opts.muted = !!v; audio.setMuted(!!v); }
-  else if (k === 'caus') { opts.caus = clamp(+v, 0, 1); uCaus.value = QUAL[qi].caus * opts.caus; }
+  else if (k === 'caus') { opts.caus = clamp(+v, 0, 1); uCaus.value = 0.65 * QUAL[qi].caus * opts.caus; }
   store.set('opts', opts);
 }
 
@@ -4296,7 +4296,7 @@ function stepWorld(rdt, raw) {
     placeShadow(m.shadow, m.g.position.x, H(m.g.position.x, m.g.position.z), m.g.position.z, m.g.rotation.y, m.g.position.y);
   });
   minis.forEach((m) => { if (!m.g.visible) return; m.g.position.set(m.bx + Math.sin(T * 0.2 + m.ph) * 2.2, m.by + Math.sin(T * 0.5 + m.ph * 2) * 0.9, m.bz + Math.cos(T * 0.17 + m.ph) * 2.2); m.update(T + m.ph); });
-  if (q.lights) chestLight.intensity = 34 + 8 * Math.sin(T * 2);
+  if (q.lights) chestLight.intensity = 26 + 3 * Math.sin(T * 2);
 
   shafts.forEach((m) => { if (!m.visible) return; m.material.opacity = 0.035 + 0.025 * (0.5 + 0.5 * Math.sin(T * 0.4 + m.userData.ph)); m.rotation.z = 0.28 + Math.sin(T * 0.15 + m.userData.ph) * 0.03; });
   objective.userData.beam.material.opacity = 0.14 + 0.07 * Math.sin(T * 1.5); objective.userData.hl.scale.setScalar(7 + Math.sin(T * 2) * 0.7);
