@@ -53,3 +53,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Contrôle technique : syntaxe des trois JS modifiés vérifiée par construction de fonction après retrait des déclarations de module (pas une compilation). DNS github.com indisponible dans le conteneur ; aucun run push pour c4d2304. Correction fc2b28bf098e4a2b0cc86edf95ee38133aaeb878 : cache shader spécifique aux murs, maçonnerie et patine conditionnées par uSea. Relecture exacte. Build, tests et GLSL non exécutés.
 
 - 957953d20e13ed4196ba1a7d1735c2ca0c759197 : dorsale de murène adoucie et ondulation de repos réduite ; nageoires de seiche jointives et effilées ; manteau du calamar arrondi et nageoires obliques. Syntaxe hors modules et relecture distante OK ; rendu non testé.
+
+- e86c2a955c61a057a443bc2895bc8b1292a949ce : érosion asymétrique des roches, algues aplaties et courbées aux trois LOD, ramifications coralliennes irrégulières. Placement et collisions inchangés. Syntaxe hors modules et relecture distante OK ; rendu non testé.
