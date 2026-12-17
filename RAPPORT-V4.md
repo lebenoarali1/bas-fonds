@@ -73,3 +73,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Sons mécanismes : deux recettes synthétiques, déclenchées spatialement à l'ouverture effective des objets et fermeture des herses en jeu. Pas de modification des règles. Syntaxe hors modules et relecture exacte OK ; écoute et tests non effectués.
 
 - Attaques : inclinaisons liées à l'élan et interpolation douce de l'ouverture des mâchoires/pinces, uniquement dans les modèles. Syntaxe hors modules et relecture exacte OK. Rendu et synchronisation non testés.
+
+- Intégration paysagère : patine olive irrégulière et dépôts sédimentaires modulés par les bruits existants dans le shader des murs. Effet chromatique uniquement, hauteur mondiale (pas distance au terrain local), uSea conservé ; aucun ajout de végétation géométrique ni changement de carte. Syntaxe JS hors modules et relecture exacte OK, GLSL et rendu non testés.
