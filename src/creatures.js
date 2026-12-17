@@ -120,7 +120,7 @@ const barbM = std(0xdfe6ee, { roughness: 0.25, metalness: 0.6 });
  * @returns {Creature}
  */
 export function makeMurene() {
-  const g = new THREE.Group(), body = skin(0x5f8f4e, 'scale', 6, 0.8, 0.03), belly = skin(0xd9c98c, 'scale', 6, 0.6, 0.02), fin = std(0x5c9a4a);
+  const g = new THREE.Group(), body = skin(0x697b52, 'scale', 6, 0.8, 0.03), belly = skin(0xc2b48e, 'scale', 6, 0.6, 0.02), fin = std(0x65734d);
   const head = new THREE.Group(); g.add(head);
   head.add(mesh(G.sph, body, 0.62, 0.52, 1.15, 0, 0.3, 0.1));
   const jaw = new THREE.Group(); jaw.position.set(0, 0.2, 0.55); head.add(jaw); jaw.add(mesh(G.sph, belly, 0.46, 0.16, 0.85, 0, -0.04, 0.22));
@@ -128,9 +128,9 @@ export function makeMurene() {
   const mHead = [0, 0.3, 0.1, 0.31, 0.26, 0.575];
   for (let i = 0; i < 6; i++) {
     const a = -0.95 + i * 0.38, x = Math.sin(a) * 0.2, y = 0.13, z = ellZ(mHead, x, y) - 0.03;
-    fang(head, mWhite, x, y + 0.02, z, 0.17 - Math.abs(a) * 0.04, 0.05, { down: true, lean: 0.1, roll: -x * 0.8 });
+    fang(head, mWhite, x, y + 0.02, z, 0.11 - Math.abs(a) * 0.025, 0.05, { down: true, lean: 0.1, roll: -x * 0.8 });
     const jx = Math.sin(a) * 0.17, jz = 0.22 + 0.34 * Math.cos(a) - Math.abs(a) * 0.04;
-    fang(jaw, mWhite, jx, 0.0, jz, 0.15 - Math.abs(a) * 0.03, 0.045, { lean: 0.1, roll: -jx * 0.8 });
+    fang(jaw, mWhite, jx, 0.0, jz, 0.10 - Math.abs(a) * 0.02, 0.045, { lean: 0.1, roll: -jx * 0.8 });
   }
   eye(head, 0.2, 0.5, 0.45, 0.075); eye(head, -0.2, 0.5, 0.45, 0.075);
   const segs = []; let parent = head, w = 0.56, h = 0.5;
@@ -146,7 +146,7 @@ export function makeMurene() {
     const amp = 0.2 + 0.3 * mv, ph = t * (2.6 + 5 * mv);
     head.rotation.y = Math.sin(ph) * 0.08 * (0.4 + mv);
     segs.forEach((s, i) => { s.rotation.y = Math.sin(ph - (i + 1) * 0.8) * amp * (0.55 + i * 0.09); });
-    jaw.rotation.x = 0.06 + 0.12 * (0.5 + 0.5 * Math.sin(t * 1.6));
+    jaw.rotation.x = 0.025 + 0.065 * (0.5 + 0.5 * Math.sin(t * 1.6));
   } };
 }
 
@@ -155,7 +155,7 @@ export function makeMurene() {
  * @returns {Creature}
  */
 export function makeCrabe() {
-  const g = new THREE.Group(), shell = skin(0xd94a2b, 'spot', 3.6, 0.7, 0.035), top = skin(0xf0693a, 'spot', 4.2, 0.65, 0.03), leg = skin(0xb83a22, 'scale', 7, 0.5, 0.02);
+  const g = new THREE.Group(), shell = skin(0xa65e40, 'spot', 3.6, 0.7, 0.035), top = skin(0xc18a60, 'spot', 4.2, 0.65, 0.03), leg = skin(0x86503b, 'scale', 7, 0.5, 0.02);
   g.add(mesh(G.sph, shell, 1.7, 0.75, 1.3, 0, 0.5, 0)); g.add(mesh(G.sph, top, 1.3, 0.4, 1.0, 0, 0.7, 0.05));
   [-1, 1].forEach((s) => { g.add(mesh(G.cyl, leg, 0.08, 0.35, 0.08, s * 0.22, 0.95, 0.55)); eye(g, s * 0.22, 1.16, 0.58, 0.1); });
   const pincers = [];
@@ -175,22 +175,22 @@ export function makeCrabe() {
   return { g, update(t, mv) {
     const ph = t * 9;
     legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(ph + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.35 * mv; });
-    pincers.forEach(([a, b, s]) => { const o = 0.25 + 0.2 * Math.sin(t * 2 + s); a.rotation.y = -o; b.rotation.y = o; });
+    pincers.forEach(([a, b, s]) => { const o = 0.14 + 0.10 * Math.sin(t * 2 + s); a.rotation.y = -o; b.rotation.y = o; });
     g.children[0].position.y = 0.5 + Math.abs(Math.sin(ph)) * 0.06 * mv;
   } };
 }
 
-const CAMO_ON = new THREE.Color(0xcdb98a), CAMO_OFF = new THREE.Color(0x9b6fd6);
+const CAMO_ON = new THREE.Color(0xcdb98a), CAMO_OFF = new THREE.Color(0x9384a3);
 /**
  * Héros Seiche : corps à peau rayée translucide, nageoire et tentacules ; le drapeau camo active le camouflage visuel de la peau.
  * @returns {Creature}
  */
 export function makeSeiche() {
-  const g = new THREE.Group(), sk = skin(0x9b6fd6, 'stripe', 4.5, 0.8, 0.03, { transparent: true, emissive: 0x1a4a7a, emissiveIntensity: 0.3 });
+  const g = new THREE.Group(), sk = skin(0x9384a3, 'stripe', 4.5, 0.8, 0.03, { transparent: true, emissive: 0x252c39, emissiveIntensity: 0.12 });
   g.add(mesh(G.sph, sk, 1.2, 0.62, 2.3)); g.add(mesh(G.sph, sk, 0.85, 0.58, 0.75, 0, 0, 1.05));
   eye(g, 0.44, 0.14, 1.05, 0.14); eye(g, -0.44, 0.14, 1.05, 0.14);
   const fins = [];
-  [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const f = mesh(G.box, sk, 0.5, 0.04, 0.38, s * 0.65, 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
+  [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const f = mesh(G.sph, sk, 0.5, 0.055, 0.42, s * 0.65, 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
   for (let i = 0; i < 8; i++) { const a = -0.56 + i * 0.16, c = mesh(G.cone, sk, 0.09, 0.95, 0.09, Math.sin(a) * 0.45, -0.1 + (i % 2) * 0.16, 1.55); c.rotation.x = Math.PI / 2; c.rotation.y = a * 0.5; g.add(c); }
   [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
   const camoOff = CAMO_OFF.clone();
@@ -198,7 +198,7 @@ export function makeSeiche() {
     fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 7 - j * 0.9) * 0.35 * (0.4 + mv); });
     const tgt = camo ? 0.3 : 1; sk.opacity = lerp(sk.opacity, tgt, 0.12);
     sk.color.lerp(camo ? CAMO_ON : camoOff, 0.1);
-    sk.emissiveIntensity = camo ? 0.05 : 0.25 + 0.2 * Math.sin(t * 3);
+    sk.emissiveIntensity = camo ? 0.05 : 0.10 + 0.05 * Math.sin(t * 3);
   } };
 }
 
@@ -271,13 +271,13 @@ export function makeMeduse(c1 = 0x8be0ff, c2 = 0x2aa0d8) {
  * @returns {Creature}
  */
 export function makeCalamar() {
-  const g = new THREE.Group(), sk = skin(0xd0679a, 'spot', 3.2, 0.75, 0.04), dark = skin(0x8a3f78, 'spot', 3.6, 0.7, 0.03), finM = skin(0xe58ab8, 'stripe', 3, 0.55, 0.02);
+  const g = new THREE.Group(), sk = skin(0xa77b83, 'spot', 3.2, 0.75, 0.04), dark = skin(0x785662, 'spot', 3.6, 0.7, 0.03), finM = skin(0xc29b9c, 'stripe', 3, 0.55, 0.02);
   const mantle = mesh(G.sph, sk, 1.15, 1.15, 3.6, 0, 0.95, -1.35); g.add(mantle);
   const tip = mesh(G.cone, dark, 0.95, 1.6, 0.95, 0, 0.95, -3.5); tip.rotation.x = -Math.PI / 2; g.add(tip);
   const fins = [];
   [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.5, 0.95, -2.75); g.add(f); f.add(mesh(G.sph, finM, 1.5, 0.07, 1.4, s * 0.7, 0, 0)); fins.push([f, s]); });
   g.add(mesh(G.sph, sk, 0.95, 0.9, 0.95, 0, 0.95, 0.65));
-  eye(g, 0.5, 1.0, 0.85, 0.2); eye(g, -0.5, 1.0, 0.85, 0.2);
+  eye(g, 0.5, 1.0, 0.85, 0.16); eye(g, -0.5, 1.0, 0.85, 0.16);
   const arms = [];
   for (let i = 0; i < 8; i++) {
     const a = i * TAU / 8, root = new THREE.Group(); root.position.set(Math.sin(a) * 0.3, 0.95 + Math.cos(a) * 0.28, 1.05); root.rotation.y = Math.sin(a) * 0.22;
@@ -297,7 +297,7 @@ export function makeCalamar() {
   return { g, update(t, mv) {
     fins.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 5) * 0.32 * (0.4 + mv); });
     mantle.scale.z = 3.6 * (1 + Math.sin(t * 3.2) * 0.025);
-    arms.forEach(({ segs, i, k }) => segs.forEach((sg, j) => { sg.rotation.x = (j > 0 ? 0.3 : 0) + Math.sin(t * 3 - j * 0.9 + i * 0.8) * 0.22 * k * (0.3 + mv); sg.rotation.z = Math.sin(t * 2.2 - j * 0.7 + i) * 0.12 * k; }));
+    arms.forEach(({ segs, i, k }) => segs.forEach((sg, j) => { sg.rotation.x = (j > 0 ? 0.3 : 0) + Math.sin(t * 3 - j * 0.9 + i * 0.8) * 0.17 * k * (0.3 + mv); sg.rotation.z = Math.sin(t * 2.2 - j * 0.7 + i) * 0.12 * k; }));
   } };
 }
 
