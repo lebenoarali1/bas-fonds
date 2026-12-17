@@ -4242,7 +4242,11 @@ function stepWorld(rdt, raw) {
     { const rp = (h.state === 'wounded' || h.state === 'netted') && !h.dead ? Math.round(clamp(h.rescueT / CAPTURE.rescueT, 0, 1) * 100) : -1; if (rp !== h.rgP && h.rg) { h.rgP = rp; h.rg.style.display = rp >= 0 ? 'block' : 'none'; if (rp >= 0) h.rg.style.setProperty('--r', (rp / 100).toFixed(2)); } }
     if (rn >= 0) { h.rescueS.position.set(px, wy + 2.4, pz); if (h.rescueS.userData.n !== rn) { h.rescueS.userData.n = rn; h.rescueS.material.map = rescueTex[rn]; } }
     const ss = 1.5 + h.hover * 0.2 + h.alt * 0.06; h.shadow.position.set(px, gy + 0.08, pz); h.shadow.scale.set(ss, 1, ss);
-    if (h.alt > 0.5) { setDrop(h.drop, px, wy - 0.3, gy + 0.1, pz); h.drop.visible = true; } else h.drop.visible = false;
+    if (h.alt > 0.5) {
+      setDrop(h.drop, px, wy - 0.3, gy + 0.1, pz);
+      h.drop.material.opacity = h === HEROES[selected] ? 0.88 : 0.46;
+      h.drop.visible = true;
+    } else h.drop.visible = false;
     if (h.target) { h.mk.visible = true; h.mk.scale.setScalar(1 + Math.sin(RT * (h.run ? 9 : 5)) * 0.08); } else h.mk.visible = false;
     h.seenT = Math.max(0, h.seenT - dt); if (live && h.lvl > game.maxLvl) game.maxLvl = h.lvl;
     if (live) h.cd = cdStep(h.cd, dt);
