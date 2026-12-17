@@ -83,3 +83,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Immersion : oscillation plus lente des algues et herbiers, dérive des particules avec composante de courant commune, inclinaison légère des poissons décoratifs, plancton ralenti. Pas de nouvelles lumières ni variation supplémentaire liée à la profondeur. Syntaxe hors modules et relecture exacte OK ; rendu et performances non testés.
 
 - Paysages : strates chromatiques sur les pentes rocheuses, masque de transition sable/roche existant conservé, retrait local des flancs des rochers aux trois LOD pour suggérer une corniche. Aucun changement de hauteur terrain, placement ou règles ; pas de nouveaux surplombs jouables. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
+
+- Caméra : amortissement rotation, recentrage et altitude normalisé au temps (réponse 60 Hz conservée, pas plafonné à 100 ms), flou cinéma réduit. Calcul isolé vérifié à 30/60/120 Hz, syntaxe hors modules et relecture exacte OK. Zoom, commandes et champ de vision inchangés ; rendu et interaction non testés.
