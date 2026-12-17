@@ -41,3 +41,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 768bc9da4fbadead514fe896d544f1d2aa00abb8 : quatre héros, palettes naturelles, dents et mâchoire Murène atténuées, pinces Crabe au repos, nageoires Seiche arrondies, yeux et ondulations Calamar adoucis. Relecture distante exacte ; rendu et compilation non testés.
 
 - 0307075ae1d17c6fa25cae55bf878c0b7edcf9f7 : baudroie/Lampion, requin, homard et globe : matériaux désaturés, dents réduites, mâchoires et pinces plus fermées au repos, épines du globe moins saillantes au calme. Paramètres d’attaque et leurres conservés. Relecture distante exacte ; compilation et rendu non testés.
+
+- 8e5ef223ffbd7f40b037bdcbb61236fc94f46e7d : assises de maçonnerie décalées, joints irréguliers, variations de blocs et patine dans le shader des murs ; collerettes des piliers aux trois LOD. Aucun changement des règles de collision. Relecture distante exacte ; shader et rendu non validés.
