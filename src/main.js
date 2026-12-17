@@ -199,6 +199,8 @@ function groundColor(x, z, h, sl, c) {
   const drift = nz(x * 0.045, z * 0.045);
   const bands = Math.sin(x * 0.55 + z * 0.85 + drift * 3.2);
   c.multiplyScalar(1 - sandMask * (0.035 + 0.035 * bands));
+  const sediment = smooth(0.12, 0.72, nz(x * 0.085 + 17, z * 0.085 - 11));
+  c.lerp(cSB, sandMask * sediment * 0.18);
 }
 
 /* terrain en tuiles : chaque tuile est culling par la caméra et par la lumière, donc le monde peut être immense */
@@ -533,7 +535,8 @@ function buildDecor() {
   inst(null, once('mRock', () => env(0xffffff, 'rock', 0.55, 0.95, 0.12)), 190, (i, d, c) => {
     const [x, z] = sampleZ(ROCKZ, 0.06, 9), s = 0.3 + Math.pow(R(), 1.6) * 1.9;
     d.position.set(x, H(x, z) + s * 0.15, z); d.rotation.set(R() * 3, R() * 3, R() * 3);
-    d.scale.set(s * rr(0.8, 1.4), s * rr(0.5, 0.9), s * rr(0.8, 1.4));
+    const slab = hv(x,z,81) > 0.65;
+    d.scale.set(s * rr(0.8, 1.4) * (slab ? 1.35 : 1), s * rr(0.5, 0.9) * (slab ? 0.65 : 1), s * rr(0.8, 1.4));
     c.setHSL(0.12 + rr(-0.03, 0.03), rr(0.05, 0.16), rr(0.3, 0.46), THREE.SRGBColorSpace);
     if (s > 1.0) aoSpots.push({ x, z, r: s * 1.2, core: i < 140 });
   }, { cast: true, lod: rockLod });
@@ -541,7 +544,7 @@ function buildDecor() {
   {
     const centers = Array.from({ length: 24 }, () => sampleZ(KELPZ, 0.03, 9));
     inst(null, kelpMat, 140, (i, d, c) => {
-      const [cx, cz] = centers[i % 24], x = cx + rr(-2.8, 2.8), z = cz + rr(-2.8, 2.8);
+      const [cx, cz] = centers[i % 24], spread = 0.55 + hv(cx,cz,82) * 0.65, x = cx + rr(-2.8, 2.8) * spread, z = cz + rr(-2.8, 2.8) / spread;
       d.position.set(x, H(x, z) - 0.1, z); d.scale.set(rr(0.8, 1.4), rr(0.7, 1.7), rr(0.8, 1.4));
       c.setHSL(rr(0.19, 0.28), rr(0.22, 0.38), rr(0.3, 0.42), THREE.SRGBColorSpace);
     }, { cast: true, lod: kelpLod });
@@ -603,6 +606,13 @@ function buildDecor() {
       d.position.set(x, H(x, z), z); d.scale.set(s, s, s); c.setHSL([0.48, 0.45, 0.12, 0.48][i % 4], 0.28, 0.34, THREE.SRGBColorSpace);
     }, { lod: once('gBulb', () => lod3(bulbGeo)) });
   }
+  // Galets bas : groupes irréguliers, sans ombre portée ni collision.
+  const pebbleCenters = Array.from({length: 18}, () => sampleZ(ROCKZ, 0.02, 5));
+  inst(once('gPebbleV4', () => new THREE.IcosahedronGeometry(1,0)), once('mPebbleV4', () => env(0xffffff,'rock',1.2,0.65,0.035)), 72, (i,d,c) => {
+    const [cx,cz] = pebbleCenters[i % pebbleCenters.length], x = cx + rr(-1.6,1.6), z = cz + rr(-1.1,1.1), size = rr(0.10,0.32);
+    d.position.set(x,H(x,z)-size*0.08,z); d.rotation.set(0.1,R()*TAU,0.2); d.scale.set(size,size*0.40,size*0.72);
+    c.setHSL(0.10+hv(x,z,83)*0.05,0.12,0.34+hv(x,z,84)*0.12);
+  }, {minQ:3});
 }
 
 /* objets posés (piliers, têtes de corail, arches) : ce sont eux que l'éditeur déplace et que la validation vérifie */
