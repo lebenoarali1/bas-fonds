@@ -103,3 +103,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Identité héros : onze volumes ventraux de Murène, bord de carapace Crabe, relief dorsal Seiche avec matériau de camouflage partagé, bord de manteau Calamar. 14 maillages supplémentaires, matériaux existants, aucune règle modifiée. Visibilité des détails, intersections et coût de rendu à vérifier. Syntaxe hors modules et relecture exacte OK.
 
 - Éclairage : faisceaux désaturés, opacité animée 0.014–0.026 contre 0.035–0.060, facteur 0.35 en grotte, oscillations ralenties, lumière hémisphérique plus neutre et sol plus chaud, halos des cheminées atténués. Aucun ajout de source lumineuse ni changement de détection. Syntaxe hors modules et relecture exacte OK. Rendu et lisibilité non vérifiés.
+
+- Matériaux : textures procédurales roche, écailles, rayures et bois ajustées pour réduire les contrastes répétitifs et les dominantes artificielles. Dimensions, nombre de textures et nombre d'échantillonnages inchangés. Métaux non modifiés dans ce lot. Syntaxe hors modules et relecture exacte OK ; rendu non vérifié.
