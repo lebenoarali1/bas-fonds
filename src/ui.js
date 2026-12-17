@@ -87,6 +87,7 @@ export function createUI(api) {
     inn.appendChild(el('div', 'brand', '<small>Tactique furtive</small><h1>Bas Fonds</h1><p>Stealth tactique en temps réel. Version de test 0.9 : cartes générées, éditeur de niveaux avec export, atelier des personnages et attaques des gardes.</p>'));
     const list = el('div', 'mlist');
     list.appendChild(btn('Jouer', 'big', () => api.start()));
+    list.appendChild(btn('Démo graphique V4', '', () => go('demoV4'), 'trois environnements et atelier'));
     contBtn = btn('Continuer', '', () => { const l = api.saves.latest(); if (l) api.saves.load(l.id); }, 'aucune sauvegarde'); contBtn.disabled = true; list.appendChild(contBtn);
     list.appendChild(btn('Charger une partie', '', () => go('saves'), 'dix emplacements, sauvegarde rapide'));
     list.appendChild(btn('Missions', '', () => go('missions'), 'les missions du jeu'));
@@ -99,6 +100,22 @@ export function createUI(api) {
     foot = el('div', 'foot', footTxt); inn.appendChild(foot);
     sMenu.appendChild(inn);
   }
+
+  /* ---------- accès direct aux environnements de démonstration V4 */
+  const sDemo = screen('demoV4', 'dim');
+  const demoBox = panel('Démo graphique V4', true); sDemo.appendChild(demoBox);
+  demoBox.appendChild(el('div', 'note', 'Les cartes existantes utilisent le nouveau rendu. Choisissez un environnement jouable ou examinez les personnages dans l’atelier. Les règles normales du jeu restent actives.'));
+  for (const id of ['bagne', 'recif', 'grotte']) {
+    const lv = LEVELS.find(l => l.id === id);
+    if (!lv) continue;
+    const card = el('div', 'lc', '<b>' + lv.name + '</b>' + lv.desc);
+    const acts = el('div', 'acts');
+    acts.append(btn('Explorer en jeu', 'big', () => { game.sel.level = id; api.saveSel(); api.levelChanged(); api.start(); }),
+      btn('Observer dans l’éditeur', '', () => { game.sel.level = id; api.saveSel(); api.levelChanged(); api.openEditor('copy'); }));
+    card.appendChild(acts); demoBox.appendChild(card);
+  }
+  demoBox.appendChild(btn('Atelier des personnages', '', () => api.atelier.open(), 'observer les modèles et animations'));
+  demoBox.appendChild(btn('Retour', '', () => go('menu')));
 
   /* ---------- missions (UI11) */
   const sMis = screen('missions', 'dim');
@@ -623,7 +640,7 @@ export function createUI(api) {
     if (capture) return;
     if (!s) { if (game.state === 'play') api.pause(); return; }
     if (s === 'pause') api.resume();
-    else if (s === 'select') go('menu');
+    else if (s === 'select' || s === 'demoV4') go('menu');
     else if (s === 'scrollRead') closeParchemin();
     else if (s === 'scrolls') go('pause');
     else if (s === 'options' || s === 'keys' || s === 'saves') go(backTarget());
