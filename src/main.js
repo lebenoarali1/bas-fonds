@@ -353,7 +353,7 @@ const HAZ_MARGIN = AMBUSH.reach + 1;
 const hazMats = { ring: new THREE.MeshBasicMaterial({ color: 0x9a3340, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), fill: new THREE.MeshBasicMaterial({ color: 0x1a0c14, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }) };
 
 // géométries communes à tous les niveaux (créées une seule fois)
-const rockLod = [2, 3, 5].map((d, i) => {
+const rockLod = [2, 3, 4].map((d, i) => {
   const g = jitterGeo(new THREE.IcosahedronGeometry(1, d), [0.42, 0.4, 0.38][i]);
   const p = g.attributes.position;
   for (let j = 0; j < p.count; j++) {
@@ -2102,7 +2102,7 @@ const fpsBuf = []; let lastInfo = { calls: 0, triangles: 0 };
 function applyLod(l) {
   if (l === curLod) return; curLod = l;
   applyCreatureLod(l);
-  smoothMats.forEach((m) => { m.flatShading = l === 0; m.needsUpdate = true; });
+  smoothMats.forEach((m) => { const flat = l === 0; if (m.flatShading !== flat) { m.flatShading = flat; m.needsUpdate = true; } });
   lodDecor.forEach(([m, gs]) => { m.geometry = gs[l]; });
 }
 /**
@@ -2121,7 +2121,8 @@ function setQ(i) {
   applyLod(q.lod); setTerrain(q.terr);
   if (q.shadow !== curShadow) {
     curShadow = q.shadow; sun.castShadow = q.shadow > 0;
-    if (q.shadow > 0) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    if (q.shadow > 0) sun.shadow.mapSize.set(q.shadow, q.shadow);
   }
   blobMat.opacity = q.shadow ? 0.4 : 1; bigShadowMat.opacity = q.shadow ? 0.32 : 0.55;
   sun.intensity = q.sunI * MOOD.sun * 0.85; hemi.intensity = q.hemiI * MOOD.hemi * 0.9;
