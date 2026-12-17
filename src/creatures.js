@@ -218,7 +218,7 @@ export function makeLampion() { return makeBaudroie(LAMPION_LURE, LAMPION_HALO, 
  * @returns {Creature}
  */
 export function makeBaudroie(lureColor = 0xfff1a0, haloColor = 0xffe07a, scale = 0.95) {
-  const g = new THREE.Group(), body = skin(0x2d2540, 'spot', 3, 0.8, 0.05), belly = skin(0x4a3a5e, 'spot', 3.5, 0.6, 0.03), tooth = std(0xf2efe6, { roughness: 0.4 }), lure = new THREE.MeshBasicMaterial({ color: lureColor });
+  const g = new THREE.Group(), body = skin(0x39383f, 'spot', 3, 0.8, 0.05), belly = skin(0x57505a, 'spot', 3.5, 0.6, 0.03), tooth = std(0xf2efe6, { roughness: 0.4 }), lure = new THREE.MeshBasicMaterial({ color: lureColor });
   const main = new THREE.Group(); g.add(main);
   main.add(mesh(G.sph, body, 1.9, 1.6, 2.1, 0, 0.9, 0)); main.add(mesh(G.sph, belly, 1.5, 0.55, 1.5, 0, 0.35, 0.7));
   const jaw = new THREE.Group(); jaw.position.set(0, 0.5, 1.0); main.add(jaw);
@@ -227,9 +227,9 @@ export function makeBaudroie(lureColor = 0xfff1a0, haloColor = 0xffe07a, scale =
   const bHead = [0, 0.9, 0, 0.95, 0.8, 1.05], bJaw = [0, -0.1, 0.2, 0.75, 0.25, 0.6];
   for (let i = 0; i < 11; i++) {
     const a = -1.2 + i * 0.24, x = Math.sin(a) * 0.82, big = 1 - Math.abs(a) * 0.35;
-    fang(main, tooth, x, 0.78, ellZ(bHead, x, 0.78) - 0.05, 0.62 * big, 0.17, { down: true, lean: 0.12, roll: -x * 0.35 });
+    fang(main, tooth, x, 0.78, ellZ(bHead, x, 0.78) - 0.05, 0.40 * big, 0.12, { down: true, lean: 0.12, roll: -x * 0.35 });
     const jx = Math.sin(a) * 0.62, jz = 0.2 + Math.cos(a) * 0.47, jy = ellY(bJaw, jx, jz) ?? -0.06;
-    fang(jaw, tooth, jx, jy - 0.05, jz, 0.55 * big, 0.17, { lean: 0.14, roll: -jx * 0.4 });
+    fang(jaw, tooth, jx, jy - 0.05, jz, 0.36 * big, 0.12, { lean: 0.14, roll: -jx * 0.4 });
   }
   eye(main, 0.5, 1.4, 0.75, 0.14); eye(main, -0.5, 1.4, 0.75, 0.14);
   const tailG = new THREE.Group(); tailG.position.z = -1.1; main.add(tailG);
@@ -245,7 +245,7 @@ export function makeBaudroie(lureColor = 0xfff1a0, haloColor = 0xffe07a, scale =
     const a = atk || NO_ATTACK;
     main.position.z = a.lunge * 1.4; main.rotation.x = -a.open * 0.12;
     main.rotation.z = Math.sin(t * 2.2) * 0.04; tailG.rotation.y = Math.sin(t * 3.4) * 0.35 * (1 + a.lunge);
-    jaw.rotation.x = 0.05 + Math.sin(t * 1.4) * 0.07 * (1 - a.open) + a.open * 1.0; hl.scale.setScalar(4.2 + Math.sin(t * 5) * 0.4 - a.open * 1.6);
+    jaw.rotation.x = 0.025 + Math.sin(t * 1.4) * 0.025 * (1 - a.open) + a.open * 1.0; hl.scale.setScalar(4.2 + Math.sin(t * 5) * 0.4 - a.open * 1.6);
   } };
 }
 
@@ -306,21 +306,21 @@ export function makeCalamar() {
  * @returns {Creature}
  */
 export function makeRequin() {
-  const g = new THREE.Group(), top = skin(0x56707f, 'scale', 4, 0.6, 0.02), bel = skin(0xe4ecf0, 'scale', 4, 0.5, 0.02), tooth = std(0xffffff, { roughness: 0.3 });
+  const g = new THREE.Group(), top = skin(0x58686d, 'scale', 4, 0.6, 0.02), bel = skin(0xc5c8c0, 'scale', 4, 0.5, 0.02), tooth = std(0xffffff, { roughness: 0.3 });
   const main = new THREE.Group(); g.add(main);
   main.add(mesh(G.sph, top, 1.7, 1.5, 5.4, 0, 0, 0)); main.add(mesh(G.sph, bel, 1.45, 0.8, 4.6, 0, -0.38, 0.1));
   const snout = mesh(G.cone, top, 1.1, 1.9, 1.0, 0, 0, 2.75); snout.rotation.x = Math.PI / 2; main.add(snout); // base cachée dans le corps : pas de collier à la jonction
   // dents du haut : accrochées sous le museau, le long d'un arc qui suit sa pointe
   for (let i = 0; i < 13; i++) {
     const a = -1.1 + i * 0.1833, x = Math.sin(a) * 0.52, z = 2.0 + 0.95 * Math.cos(a) - Math.abs(a) * 0.15, y = -0.55 * Math.max(0.1, 1 - (z - 1.8) / 1.9) + 0.12;
-    fang(main, tooth, x, y, z, 0.5 - Math.abs(a) * 0.1, 0.14, { down: true, lean: 0.08, roll: -x * 0.5 });
+    fang(main, tooth, x, y, z, 0.32 - Math.abs(a) * 0.06, 0.10, { down: true, lean: 0.08, roll: -x * 0.5 });
   }
   const jaw = new THREE.Group(); jaw.position.set(0, -0.5, 1.2); main.add(jaw);
   jaw.add(mesh(G.sph, bel, 0.95, 0.3, 2.3, 0, -0.12, 1.0));
   // dents du bas : sur le bord de la mâchoire
   for (let i = 0; i < 11; i++) {
     const a = -1.0 + i * 0.2, x = Math.sin(a) * 0.36, z = 1.0 + 0.95 * Math.cos(a) - Math.abs(a) * 0.12;
-    fang(jaw, tooth, x, -0.05, z, 0.42 - Math.abs(a) * 0.08, 0.13, { lean: 0.1, roll: -x * 0.5 });
+    fang(jaw, tooth, x, -0.05, z, 0.28 - Math.abs(a) * 0.05, 0.09, { lean: 0.1, roll: -x * 0.5 });
   }
   const mouth = new THREE.Object3D(); mouth.position.set(0, -0.4, 2.3); main.add(mouth);
   [-1, 1].forEach((s) => { eye(main, s * 0.62, 0.22, 2.1, 0.11); const f = mesh(G.cone, top, 0.14, 2.1, 1.0, s * 0.85, -0.55, 0.9); f.rotation.z = -s * 1.2; f.rotation.x = 0.2; main.add(f); });
@@ -333,7 +333,7 @@ export function makeRequin() {
     const a = atk || NO_ATTACK;
     main.position.z = a.lunge * 2.4; main.rotation.x = -a.open * 0.1 - a.gulp * 0.05;
     main.rotation.y = Math.sin(t * 2.6) * 0.05; tailG.rotation.y = Math.sin(t * 3.4) * 0.35 * (0.5 + mv + a.lunge);
-    jaw.rotation.x = 0.03 + a.open * 0.85;
+    jaw.rotation.x = 0.01 + a.open * 0.85;
   } };
 }
 
@@ -342,7 +342,7 @@ export function makeRequin() {
  * @returns {Creature}
  */
 export function makeHomard() {
-  const g = new THREE.Group(), sh = skin(0x3a5ea8, 'spot', 3.4, 0.7, 0.035), cl = skin(0xc9692a, 'spot', 4, 0.65, 0.03), leg = skin(0x2c4a88, 'scale', 7, 0.5, 0.02);
+  const g = new THREE.Group(), sh = skin(0x4b6075, 'spot', 3.4, 0.7, 0.035), cl = skin(0xa47750, 'spot', 4, 0.65, 0.03), leg = skin(0x394b60, 'scale', 7, 0.5, 0.02);
   g.add(mesh(G.sph, sh, 1.2, 0.85, 1.8, 0, 0.6, 0.4));
   const ro = mesh(G.cone, sh, 0.5, 0.9, 0.4, 0, 0.62, 1.5); ro.rotation.x = Math.PI / 2; g.add(ro);
   const abd = []; let parent = g;
@@ -373,7 +373,7 @@ export function makeHomard() {
     const a = atk || NO_ATTACK;
     body.position.z = a.lunge * 1.6; body.rotation.x = -a.open * 0.1 + a.gulp * 0.06;
     legs.forEach(([p, s, i]) => { p.rotation.y = Math.sin(t * 7 + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.32 * mv; });
-    claws.forEach(([c1, c2, s]) => { const o = 0.22 + 0.16 * Math.sin(t * 1.8 + s) * (1 - a.open) + a.open * 0.7; c1.rotation.y = o; c2.rotation.y = -o; });
+    claws.forEach(([c1, c2, s]) => { const o = 0.12 + 0.08 * Math.sin(t * 1.8 + s) * (1 - a.open) + a.open * 0.7; c1.rotation.y = o; c2.rotation.y = -o; });
     arms.forEach(([arm, s]) => { arm.rotation.y = -s * (0.15 * a.open + 0.55 * Math.max(0, a.lunge) * (1 - 0.6 * a.gulp)); });
     abd.forEach((sg, i) => { sg.rotation.x = Math.sin(t * 1.6 - i * 0.5) * 0.06 + a.gulp * 0.05; });
     ants.forEach(([an, s]) => { an.rotation.z = s * 0.25 + Math.sin(t * 2.4 + s) * 0.12; });
@@ -399,7 +399,7 @@ function spineGeo() {
  * @returns {Creature}
  */
 export function makeGlobe() {
-  const g = new THREE.Group(), sk = skin(0xe0c24e, 'spot', 3, 0.7, 0.04), bel = skin(0xf2ead0, 'spot', 3.4, 0.5, 0.03), spM = std(0xf4e9b0, { roughness: 0.5 });
+  const g = new THREE.Group(), sk = skin(0xb6a35c, 'spot', 3, 0.7, 0.04), bel = skin(0xd9d0b6, 'spot', 3.4, 0.5, 0.03), spM = std(0xcfc39b, { roughness: 0.5 });
   const body = new THREE.Group(); g.add(body);
   body.add(mesh(G.sph, sk, 1.7, 1.5, 1.8, 0, 0, 0)); body.add(mesh(G.sph, bel, 1.4, 0.9, 1.5, 0, -0.38, 0.15));
   const sp = new THREE.Mesh(spineGeo(), spM); body.add(sp);
@@ -412,7 +412,7 @@ export function makeGlobe() {
   let kk = 0;
   return { g, mouth, update(t, mv, inf, atk) {
     const a = atk || NO_ATTACK;
-    kk = lerp(kk, inf ? 1 : 0, 0.07); body.scale.setScalar((1 + 0.5 * kk) * (1 + 0.35 * a.gulp)); sp.scale.setScalar(0.92 + 0.08 * kk);
+    kk = lerp(kk, inf ? 1 : 0, 0.07); body.scale.setScalar((1 + 0.5 * kk) * (1 + 0.35 * a.gulp)); sp.scale.setScalar(0.78 + 0.22 * kk);
     body.position.z = a.lunge * 0.9; gm.scale.set(0.34 + a.open * 0.55, 0.2 + a.open * 0.7, 0.2 + a.open * 0.3);
     pect.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 8) * 0.4; });
     body.rotation.z = Math.sin(t * 1.5) * 0.05; tl.rotation.y = Math.sin(t * 5) * 0.4;
