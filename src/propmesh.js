@@ -25,7 +25,7 @@ const cyl = (/** @type {number} */ r1, /** @type {number} */ r2, /** @type {numb
 export function makePropMesh(d) {
   const g = new THREE.Group(), parts = /** @type {Record<string, any>} */ ({});
   const add = (/** @type {THREE.BufferGeometry} */ geo, /** @type {THREE.Material} */ m, x = 0, y = 0, z = 0, /** @type {THREE.Object3D} */ to = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; to.add(o); return o; };
-  const iron = mat(0x3a4650, 0, 0.7, 0.6), gold = mat(0xe9c46a, 0x3a2a08), wood = mat(0x6b4a2f, 0, 0.9, 0), paper = mat(0xf2e8c9, 0x16140c);
+  const iron = mat(0x414844, 0, 0.84, 0.45), gold = mat(0xc9a76b, 0x241a08), wood = mat(0x6b4a2f, 0, 0.9, 0), paper = mat(0xf2e8c9, 0x16140c);
   let pick = 1.4;
   switch (d.k) {
     case 'cle': {
@@ -62,8 +62,8 @@ export function makePropMesh(d) {
     case 'herse': {
       const L = Math.hypot((d.x2 ?? d.x) - d.x, (d.z2 ?? d.z) - d.z), h = d.h || 28, n = Math.max(2, Math.round(L / 1.5)), bars = new THREE.Group();
       const coral = HERSE_STYLE === 'corail';
-      const stemMat = coral ? mat(0x111c20, 0x050b0d, 0.96, 0.02) : iron;
-      const algaeMat = coral ? mat(0x294a3c, 0x07130d, 0.94, 0) : iron;
+      const stemMat = coral ? mat(0x292f2b, 0x030504, 0.96, 0.02) : iron;
+      const algaeMat = coral ? mat(0x414b32, 0x050704, 0.94, 0) : iron;
       for (let i = 0; i <= n; i++) {
         const x = -L / 2 + L * i / n;
         if (!coral) add(box(0.4, h, 0.4), iron, x, h / 2, 0, bars);
@@ -99,9 +99,18 @@ export function makePropMesh(d) {
       g.userData.herseStyle = HERSE_STYLE; g.userData.algaeCount = algaeCount;
       break;
     }
-    case 'lanterne':
-      add(cyl(0.05, 0.05, 1.4, 5), iron, 0, 2.6, 0); parts.bulb = add(new THREE.SphereGeometry(0.6, 10, 8), mat(0xffcf5a, 0xffb020, 0.4, 0), 0, 1.6, 0); add(cyl(0.45, 0.6, 0.25, 8), iron, 0, 2.1, 0); pick = 1.6;
+    case 'lanterne': {
+      add(cyl(0.05, 0.05, 1.4, 5), iron, 0, 2.6, 0);
+      parts.bulb = add(new THREE.SphereGeometry(0.48, 12, 8), mat(0xe5b875, 0xc98b38, 0.55, 0), 0, 1.6, 0);
+      add(cyl(0.35, 0.6, 0.25, 8), iron, 0, 2.15, 0);
+      add(cyl(0.6, 0.42, 0.18, 8), iron, 0, 1.04, 0);
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        add(cyl(0.035, 0.035, 1.0, 5), iron, 0.55 * Math.cos(a), 1.6, 0.55 * Math.sin(a));
+      }
+      pick = 1.6;
       break;
+    }
     case 'treuil':
       add(box(1.6, 1, 1.2), iron, 0, 0.5, 0); parts.drum = add(cyl(0.45, 0.45, 1.6, 10), wood, 0, 1.25, 0); parts.drum.rotation.z = Math.PI / 2; add(box(0.1, 0.1, 1.2), iron, 1, 1.25, 0, parts.drum).rotation.z = Math.PI / 2; pick = 1.4;
       break;
@@ -131,7 +140,7 @@ export function makePropMesh(d) {
       break;
     }
     case 'caserne': {
-      const stone = mat(0x59666b, 0x10191b, 0.9, 0.15), trim = mat(0x26373a, 0, 0.8, 0.35);
+      const stone = mat(0x686b5c, 0x080a06, 0.94, 0.08), trim = mat(0x41463b, 0, 0.86, 0.22);
       // Bâtiment cylindrique de diamètre 2r et de 9 m de haut, avec une entrée côté +Z.
       const r = d.r || CASERNE.radius;
       add(cyl(r * 0.95, r, 0.5, 12), trim, 0, 0.25, 0);
@@ -139,6 +148,7 @@ export function makePropMesh(d) {
         const a = i / 12 * Math.PI * 2;
         if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.35) continue;
         add(box(0.55, 9, 0.55), stone, Math.sin(a) * r * 0.88, 4.5, Math.cos(a) * r * 0.88);
+        for (const y of [0.7, 4.3, 8.5]) add(box(0.72, 0.24, 0.72), trim, Math.sin(a) * r * 0.88, y, Math.cos(a) * r * 0.88);
       }
       add(cyl(0.22, 0.22, 0.45, 10), trim, 0, 8.95, 0);
       add(cyl(r * 1.02, r * 0.95, 0.35, 12), trim, 0, 9.0, 0);
@@ -172,7 +182,7 @@ export function paintProp(g, d, st, anim) {
     case 'ratelier': p.keys.visible = !open; break;
     case 'filet': p.net.position.y = open ? 12 : 4.5; p.net.material.opacity = open ? 0.25 : 0.7; break;
     case 'herse': p.bars.scale.y = Math.max(0.001, anim); p.bars.visible = anim > 0; break;
-    case 'lanterne': case 'lampe': p.bulb.material.emissiveIntensity = open ? 1 : 0.05; p.bulb.material.color.setHex(open ? (d.k === 'lampe' ? 0xfff3b0 : 0xffcf5a) : 0x5a5a50); break;
+    case 'lanterne': case 'lampe': p.bulb.material.emissiveIntensity = open ? 1 : 0.05; p.bulb.material.color.setHex(open ? (d.k === 'lampe' ? 0xfff3b0 : 0xe5b875) : 0x5a5a50); break;
     case 'caserne': p.seal.visible = !open; break;
     case 'treuil': p.drum.rotation.y = open ? 1.2 : 0; break;
     default:
