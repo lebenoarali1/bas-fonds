@@ -77,3 +77,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Intégration paysagère : patine olive irrégulière et dépôts sédimentaires modulés par les bruits existants dans le shader des murs. Effet chromatique uniquement, hauteur mondiale (pas distance au terrain local), uSea conservé ; aucun ajout de végétation géométrique ni changement de carte. Syntaxe JS hors modules et relecture exacte OK, GLSL et rendu non testés.
 
 - Identité Empire : plaque rouge terre et trident bronze en relief sur le sceau des casernes, six maillages supplémentaires par caserne, masqués avec le sceau ouvert. Modèle partagé, pas de signalétique textuelle ni modification des collisions. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
+
+- Anatomie héros : reliefs nasaux Murène, articulations Crabe, animation des huit bras courts Seiche, seize reliefs de ventouses Calamar. 26 maillages supplémentaires, géométries partagées. Syntaxe hors modules et relecture exacte OK ; rendu non testé.
