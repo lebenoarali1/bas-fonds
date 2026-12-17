@@ -43,3 +43,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 0307075ae1d17c6fa25cae55bf878c0b7edcf9f7 : baudroie/Lampion, requin, homard et globe : matériaux désaturés, dents réduites, mâchoires et pinces plus fermées au repos, épines du globe moins saillantes au calme. Paramètres d’attaque et leurres conservés. Relecture distante exacte ; compilation et rendu non testés.
 
 - 8e5ef223ffbd7f40b037bdcbb61236fc94f46e7d : assises de maçonnerie décalées, joints irréguliers, variations de blocs et patine dans le shader des murs ; collerettes des piliers aux trois LOD. Aucun changement des règles de collision. Relecture distante exacte ; shader et rendu non validés.
+
+- cc313edb396e511f2bd4e015abf2eeb6eca37fcd : brouillard et éclairage ajustés aux six qualités, bloom réduit, plancton discret, lanternes ambrées et caustiques atténuées. Règles de détection inchangées. Relecture distante exacte ; rendu non testé.
