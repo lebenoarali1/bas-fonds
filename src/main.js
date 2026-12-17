@@ -704,6 +704,34 @@ function buildObjects(L) {
     });
     m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'arch'; scene.add(m); lodDecor.push([m, ag]); worldObjs.push(m); objParts.push(m);
   }
+  // Petits fragments enfouis autour des fondations, sans obstacle ni emprise jouable supplémentaire.
+  const rubble = [];
+  const scatterFoot = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ r, /** @type {string} */ cat) => {
+    for (let j = 0; j < 5; j++) {
+      const angle = j * Math.PI * 0.4 + hv(x, z, 70) * 2;
+      const dist = r * (0.65 + 0.30 * hv(x, z, 71 + j));
+      const px = x + Math.cos(angle) * dist, pz = z + Math.sin(angle) * dist;
+      const size = Math.min(0.42, r * 0.18) * (0.55 + hv(px, pz, 77) * 0.45);
+      if (size > 0.04) rubble.push({ x: px, z: pz, size, angle, cat });
+    }
+  };
+  P.forEach(({x,z,r}) => scatterFoot(x,z,r,'pillar'));
+  A.forEach(({x,z,s,yaw}) => {
+    for (const k of [-1,1]) scatterFoot(x+k*3.6*s*Math.cos(yaw),z-k*3.6*s*Math.sin(yaw),s,'arch');
+  });
+  for (const cat of ['pillar','arch']) {
+    const pieces = rubble.filter(p => p.cat === cat);
+    if (!pieces.length) continue;
+    const g = once('gFootRubbleV4', () => new THREE.IcosahedronGeometry(1,0));
+    const mat = once('mFootRubbleV4', () => env(0xffffff,'rock',0.8,0.8,0.06));
+    const m = new THREE.InstancedMesh(g,mat,pieces.length);
+    pieces.forEach(({x,z,size,angle},i) => {
+      d.position.set(x,H(x,z)-size*0.12,z); d.rotation.set(0.2,angle,0.3); d.scale.set(size,size*0.48,size*0.75); d.updateMatrix();
+      m.setMatrixAt(i,d.matrix); c.setHSL(0.12,0.12,0.30+hv(x,z,78)*0.12); m.setColorAt(i,c);
+    });
+    m.receiveShadow = true; m.userData = {cat,base:pieces.length,N:pieces.length,minQ:3};
+    m.visible = qi >= 3; scene.add(m); worldObjs.push(m); objParts.push(m); qualityMeshes.push(m);
+  }
   // murs : un parallélépipède par mur, arrondi à chaque bout par un cylindre (même forme que la capsule des règles)
   const WL = L.objects.filter((b) => b.t === 'wall');
   if (WL.length) {
@@ -3906,7 +3934,7 @@ let aoTimer = 0;
  */
 function rebuildObjects(L) {
   LV = L;
-  objParts.forEach((o) => { scene.remove(o); disposeTree(o); const i = worldObjs.indexOf(o); if (i >= 0) worldObjs.splice(i, 1); const j = lodDecor.findIndex((e) => e[0] === o); if (j >= 0) lodDecor.splice(j, 1); });
+  objParts.forEach((o) => { scene.remove(o); disposeTree(o); const q = qualityMeshes.indexOf(o); if (q >= 0) qualityMeshes.splice(q, 1); const i = worldObjs.indexOf(o); if (i >= 0) worldObjs.splice(i, 1); const j = lodDecor.findIndex((e) => e[0] === o); if (j >= 0) lodDecor.splice(j, 1); });
   for (let i = aoSpots.length - 1; i >= 0; i--) if (aoSpots[i].obj) aoSpots.splice(i, 1);
   buildObjects(L); applyEditView(); curLod = -1; noDepth = null; miniDirty = true;
   clearTimeout(aoTimer); aoTimer = window.setTimeout(() => { resetTerrain(); setTerrain(QUAL[qi].terr); }, 500);
