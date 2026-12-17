@@ -90,8 +90,8 @@ TX.sand = mkTex(512, (u, v, o) => {
 TX.rock = mkTex(512, (u, v, o) => {
   worley(u, v, 7, 21); const crack = clamp((_w2 - _w1) * 5, 0, 1), d1 = _w1;
   const f = fbm(u, v, 5, 5, 31), strata = 0.5 + 0.5 * Math.sin((v * 6 + f * 2.2) * TAU);
-  const a = (0.5 + 0.3 * f + 0.12 * strata) * (0.55 + 0.45 * crack);
-  o[0] = a; o[1] = a; o[2] = a * 1.04; o[3] = 0.3 * crack + 0.45 * f + 0.25 * (1 - d1);
+  const a = (0.53 + 0.27 * f + 0.10 * strata) * (0.68 + 0.32 * crack);
+  o[0] = a * 1.025; o[1] = a; o[2] = a * 0.96; o[3] = 0.24 * crack + 0.51 * f + 0.25 * (1 - d1);
 });
 TX.pore = mkTex(256, (u, v, o) => {
   worley(u, v, 10, 41); const pit = smooth(0.08, 0.42, _w1), f = fbm(u, v, 8, 3, 43);
@@ -101,8 +101,8 @@ TX.pore = mkTex(256, (u, v, o) => {
 TX.scale = mkTex(256, (u, v, o) => {
   const N = 8, row = Math.floor(v * N), uu = u * N + (row % 2 ? 0.5 : 0), fu = uu - Math.floor(uu) - 0.5, fv = v * N - row - 0.5;
   const d = Math.hypot(fu, fv * 1.1), edge = smooth(0.34, 0.52, d), lit = 1 - clamp(d / 0.55, 0, 1), f = fbm(u, v, 6, 3, 47);
-  const a = 0.5 + 0.3 * lit - 0.18 * edge + 0.1 * (f - 0.5);
-  o[0] = a; o[1] = a; o[2] = a; o[3] = 0.35 + 0.65 * lit;
+  const a = 0.55 + 0.20 * lit - 0.12 * edge + 0.14 * (f - 0.5);
+  o[0] = a; o[1] = a; o[2] = a; o[3] = 0.45 + 0.45 * lit + 0.10 * f;
 });
 TX.spot = mkTex(256, (u, v, o) => {
   worley(u, v, 9, 51); const bump = 1 - smooth(0, 0.45, _w1), f = fbm(u, v, 5, 4, 53);
@@ -111,14 +111,14 @@ TX.spot = mkTex(256, (u, v, o) => {
 });
 TX.stripe = mkTex(256, (u, v, o) => {
   const f = fbm(u, v, 4, 4, 61), s = 0.5 + 0.5 * Math.sin((u * 6 + (f - 0.5) * 1.4 + 0.15 * Math.sin(v * TAU * 3)) * TAU), band = smooth(0.35, 0.65, s);
-  const a = 0.38 + 0.5 * band;
+  const a = 0.46 + 0.34 * band + 0.08 * (f - 0.5);
   o[0] = a; o[1] = a; o[2] = a; o[3] = 0.2 + 0.5 * band;
 });
 TX.wood = mkTex(512, (u, v, o) => {
   const fine = fbm2(u, v, 24, 3, 3, 71), ring = 0.5 + 0.5 * Math.sin((u * 10 + fbm2(u, v, 4, 2, 2, 73) * 2.2) * TAU);
   const seam = 1 - smooth(0.0, 0.035, Math.abs(((u * 4) % 1) - 0.5) < 0.5 ? Math.min((u * 4) % 1, 1 - ((u * 4) % 1)) : 0);
-  const a = 0.52 + 0.2 * ring * (0.7 + 0.3 * fine) + 0.06 * (fine - 0.5) - seam * 0.28;
-  o[0] = a * 1.05; o[1] = a; o[2] = a * 0.9; o[3] = 0.5 * ring + 0.35 * fine - seam * 0.6;
+  const a = 0.53 + 0.15 * ring * (0.7 + 0.3 * fine) + 0.12 * (fine - 0.5) - seam * 0.19;
+  o[0] = a * 1.02; o[1] = a; o[2] = a * 0.96; o[3] = 0.45 * ring + 0.40 * fine - seam * 0.4;
 });
 TX.fanA = mkTex(256, (u, v, o) => {
   const dx = (u - 0.5) / 0.48, dy = (v - 0.32) / 0.68, ell = dx * dx + dy * dy, mask = 1 - smooth(0.82, 1.0, ell);
