@@ -3857,7 +3857,16 @@ function defeat() {
  * @param {THREE.Object3D} o racine à parcourir
  */
 function disposeTree(o) {
-  o.traverse((n) => { const x = /** @type {any} */ (n); if (x.isInstancedMesh) { x.dispose(); } else if (x.geometry) x.geometry.dispose(); });
+  // Les objets interactifs possèdent leurs matériaux ; les décors instanciés partagent les leurs.
+  const owned = new Set();
+  o.traverse((n) => {
+    const x = /** @type {any} */ (n);
+    if (x.isInstancedMesh) { x.dispose(); } else if (x.geometry) x.geometry.dispose();
+    if (o.userData.cat === 'prop' && x.material) {
+      for (const m of (Array.isArray(x.material) ? x.material : [x.material])) owned.add(m);
+    }
+  });
+  owned.forEach((m) => m.dispose());
 }
 /** Ce que l'éditeur montre du monde : héros, PNJ, gardes, et chaque famille d'objets. Sans effet hors de l'éditeur. */
 const editView = { heroes: true, npcs: true, guards: true, coral: true, hazard: true, pillar: true, arch: true, wall: true, prop: true };
