@@ -2861,7 +2861,7 @@ function resetSkills() {
  * @param {number} dur durée en secondes
  */
 function addRing(x, z, r, col, dur) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }));
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }));
   m.position.set(x, H(x, z) + 0.3, z); m.scale.setScalar(0.5); m.renderOrder = 6; scene.add(m); skillFx.push({ m, t0: T, until: T + dur, r });
 }
 /**
@@ -2900,9 +2900,9 @@ function castSkill(i, to, queued = false) {
   } else if (h.id === 'crabe') {
     const p = to && aimPoint('dir', from, to, SKILL_RULES.noiseDist); if (!p) { toast('Trop près : cliquez plus loin', true); return false; }
     const n = emitNoise({ x: p.x, z: p.z, radius: SKILL_RULES.noiseR, source: 'fracas' });
-    addRing(p.x, p.z, SKILL_RULES.noiseR, 0xffb36b, 1.2); ui.log('Fracas : ' + (n > 0 ? n + (n > 1 ? ' gardes vont voir' : ' garde va voir') : 'personne n\'entend'), 'info');
+    addRing(p.x, p.z, SKILL_RULES.noiseR, 0xd9b27c, 1.2); ui.log('Fracas : ' + (n > 0 ? n + (n > 1 ? ' gardes vont voir' : ' garde va voir') : 'personne n\'entend'), 'info');
   } else if (h.id === 'calamar') {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), new THREE.MeshBasicMaterial({ color: 0x1b1030, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false }));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), new THREE.MeshBasicMaterial({ color: 0x20232b, transparent: true, opacity: 0.48, depthWrite: false, toneMapped: false }));
     m.position.set(from.x, H(from.x, from.z) + h.alt + 1.6, from.z); m.scale.setScalar(0.5); m.renderOrder = 5; scene.add(m);
     INK.push({ x: from.x, z: from.z, r: SKILL_RULES.inkR, until: T + SKILL_RULES.inkT, t0: T, m });
     ui.log('Encre : les gardes dans le nuage ne voient plus personne pendant ' + SKILL_RULES.inkT + ' s', 'info');
@@ -2942,9 +2942,9 @@ function stepSkills(dt) {
   pruneTimed(INK, T).forEach(dropFx);
   pruneTimed(DECOYS, T).forEach((q) => { dropFx(q); ENEMIES.forEach((e) => { if (e.inv && e.inv.src === 'mirage' && Math.hypot(e.inv.x - q.x, e.inv.z - q.z) < 0.01) e.inv = null; }); });
   pruneTimed(skillFx, T).forEach(dropFx);
-  INK.forEach((c) => { const a = T - c.t0, k = Math.min(1, a / 0.5), left = c.until - T; c.m.scale.setScalar(c.r * (0.5 + 0.5 * k) * (1 + Math.sin(RT * 2) * 0.02)); c.m.material.opacity = 0.42 * Math.min(1, left / 1.2); });
-  DECOYS.forEach((q) => { const left = q.until - T; q.m.position.y = q.y + 0.5 + Math.sin(RT * 2.4) * 0.12; q.m.material.opacity = (0.5 + Math.sin(RT * 7) * 0.12) * Math.min(1, left / 0.8); });
-  skillFx.forEach((f) => { const k = (T - f.t0) / (f.until - f.t0); f.m.scale.setScalar(0.5 + f.r * Math.min(1, k * 1.4)); f.m.material.opacity = 0.7 * (1 - k); });
+  INK.forEach((c) => { const a = T - c.t0, k = Math.min(1, a / 0.5), left = c.until - T; c.m.scale.setScalar(c.r * (0.5 + 0.5 * k) * (1 + Math.sin(RT * 2) * 0.02)); c.m.material.opacity = 0.48 * Math.min(1, left / 1.2); });
+  DECOYS.forEach((q) => { const left = q.until - T; q.m.position.y = q.y + 0.5 + Math.sin(RT * 2.4) * 0.12; q.m.rotation.y = Math.sin(RT * 1.5) * 0.18; q.m.material.opacity = (0.46 + Math.sin(RT * 3.2) * 0.06) * Math.min(1, left / 0.8); });
+  skillFx.forEach((f) => { const k = (T - f.t0) / (f.until - f.t0); f.m.scale.setScalar(0.5 + (f.r - 0.5) * (1 - Math.pow(1 - clamp(k * 1.4, 0, 1), 2))); f.m.material.opacity = 0.58 * (1 - clamp(k, 0, 1)); });
 }
 /**
  * Met à jour la pastille de compétence d'une puce : texte de recharge, anneau qui se remplit, classes prête, en recharge ou grisée.
