@@ -61,3 +61,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 6978ac4c716f0fec3dbe77a2aabfcdbb76d743d7 : ambiance plus sourde, nage atténuée, signatures Éclair/Fracas/Encre/Mirage retravaillées. Alertes conservées ; mécanismes non traités. Syntaxe hors modules et 36 combinaisons bedTargets (valeurs finies positives ou nulles) contrôlées ; écoute, rendu Web Audio et suite de tests non exécutés.
 
 - 05d521baaf89f6553a7ded9fdeb44a118d3eb369, 3c80c354ead9c7e6c6eb57d155c814cf98c54263 : cycles de nage Seiche/Calamar adoucis, onde de départ Éclair à altitude du héros, réutilisation du nettoyage skillFx. Attaques non modifiées. Syntaxe hors modules et relecture exacte OK ; rendu et E2E non testés, notamment compteurs skillFx.
+
+- Qualification locale : `node scripts/qualify-v4.mjs` (fumée) ou `node scripts/qualify-v4.mjs --full` (suite E2E complète). Chrome installé requis. Rapport et logs dans qualification-v4/. Mesure perf en rendu logiciel, pas un FPS matériel. Script relu et syntaxe hors imports vérifiée, exécution réelle non effectuée.
