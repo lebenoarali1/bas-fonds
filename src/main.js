@@ -2911,6 +2911,10 @@ function castSkill(i, to, queued = false) {
     cancelUse(h); h.target = null; h.queue = []; h.run = false; h.mk.visible = false;
     const dx = (p.x - from.x) / SKILL_RULES.dashDist, dz = (p.z - from.z) / SKILL_RULES.dashDist;
     h.dash = { dx, dz, left: SKILL_RULES.dashDist }; h.yaw = Math.atan2(dx, dz);
+    // Éclair : sillage bref à l'altitude réelle du héros, purement visuel.
+    const wake = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb7c9bd, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }));
+    wake.position.set(from.x, H(from.x, from.z) + h.alt + 0.4, from.z); wake.scale.setScalar(0.5); wake.renderOrder = 6; scene.add(wake);
+    skillFx.push({ m: wake, t0: T, until: T + 0.35, r: 2.2 });
   } else if (h.id === 'crabe') {
     const p = to && aimPoint('dir', from, to, SKILL_RULES.noiseDist); if (!p) { toast('Trop près : cliquez plus loin', true); return false; }
     const n = emitNoise({ x: p.x, z: p.z, radius: SKILL_RULES.noiseR, source: 'fracas' });
