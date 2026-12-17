@@ -54,3 +54,6 @@ Ouvrir l'adresse affichée. Ne pas écraser de modifications locales. Commencer 
 Estimation de réalisation maintenue à 90 % global et prototype, arrondie et indicative. Les 17 critères de recette restent non exécutés : 0/17 validés. Les contrôles statiques et calculs isolés consignés dans le journal ne remplacent pas la recette.
 ## Décision proposée
 Figer le candidat jusqu'au retour humain. Pas de fusion, publication ou service payant. Critères de sortie : build réussi, anomalies bloquantes traitées, non-régression établie, validation artistique humaine et performances acceptées.
+
+## Accès démo graphique V4
+Depuis le titre, choisir « Démo graphique V4 ». Trois cartes existantes : Bagne, Grand récif, Grande grotte. Pour chacune : Explorer en jeu (règles normales, progression et dangers actifs), Observer dans l’éditeur (copie), ou Atelier des personnages. Le choix de carte est mémorisé comme dans le menu Missions. Ce n’est pas une nouvelle carte de démonstration ni un mode libre invulnérable. Vérifier ouverture, retour et Échap, lancement des trois cartes, copie éditeur et atelier. Les évolutions postérieures au premier dossier sont détaillées dans RAPPORT-V4.md. Aucun résultat de compilation ou recette acquis.
