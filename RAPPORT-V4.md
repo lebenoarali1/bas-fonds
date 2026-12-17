@@ -26,3 +26,8 @@ Commit 614f6424a81f328c46dcc7a60af1e77f29c39a14 : script scripts/capture-v4.mjs 
 
 ## 2026-12-16 — passage 4
 Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentative locale de git ls-remote : échec DNS github.com (Could not resolve host). Node 22, npm et Chromium présents mais dépôt non monté ; aucun rendu exécuté. Le helper accepte CHROME_PATH et E2E_SOFTWARE_GL. Aucun workflow déclenché, quota gratuit non vérifié. Avancement inchangé 11% / 19,5%. TESTABLE PARTIELLEMENT en local, non validé. Prochaine étape : obtenir les sources et dépendances dans un environnement local ou vérifier le budget Actions avant exécution. Aucun coût supplémentaire engagé volontairement.
+
+
+## 17 décembre — matériaux et sable
+- 7c7b8cd : palette minérale, algues olive, émissions réduites.
+- Ondulations chromatiques déterministes du sable, sans changement de hauteur ni collision. Relecture distante exacte du code réussie. Rendu et jouabilité non testés.
