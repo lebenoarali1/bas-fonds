@@ -477,7 +477,7 @@ function buildDecor() {
     const [x, z] = sampleZ(ROCKZ, 0.06, 9), s = 0.3 + Math.pow(R(), 1.6) * 1.9;
     d.position.set(x, H(x, z) + s * 0.15, z); d.rotation.set(R() * 3, R() * 3, R() * 3);
     d.scale.set(s * rr(0.8, 1.4), s * rr(0.5, 0.9), s * rr(0.8, 1.4));
-    c.setHSL(0.55 + rr(-0.03, 0.03), rr(0.05, 0.16), rr(0.3, 0.46), THREE.SRGBColorSpace);
+    c.setHSL(0.12 + rr(-0.03, 0.03), rr(0.05, 0.16), rr(0.3, 0.46), THREE.SRGBColorSpace);
     if (s > 1.0) aoSpots.push({ x, z, r: s * 1.2, core: i < 140 });
   }, { cast: true, lod: rockLod });
   // algues
@@ -486,23 +486,23 @@ function buildDecor() {
     inst(null, kelpMat, 140, (i, d, c) => {
       const [cx, cz] = centers[i % 24], x = cx + rr(-2.8, 2.8), z = cz + rr(-2.8, 2.8);
       d.position.set(x, H(x, z) - 0.1, z); d.scale.set(rr(0.8, 1.4), rr(0.7, 1.7), rr(0.8, 1.4));
-      c.setHSL(rr(0.30, 0.40), rr(0.5, 0.7), rr(0.3, 0.42), THREE.SRGBColorSpace);
+      c.setHSL(rr(0.19, 0.28), rr(0.22, 0.38), rr(0.3, 0.42), THREE.SRGBColorSpace);
     }, { cast: true, lod: kelpLod });
   }
-  inst(null, once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x3a1230 })), 90, (i, d, c) => {
+  inst(null, once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x100908 })), 90, (i, d, c) => {
     const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.7, 1.8);
     d.position.set(x, H(x, z) - 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s, s * rr(0.8, 1.3), s); cInst(REEFHUE, 0.6, 0.44, 0.56)(i, c);
   }, { cast: true, lod: once('gBranch', () => lod3(branchCoralGeo)) });
-  inst(null, once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x1a2a00 })), 28, (i, d, c) => {
+  inst(null, once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x090c04 })), 28, (i, d, c) => {
     const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.7, 1.5);
     d.position.set(x, H(x, z) - 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s, s * rr(0.8, 1.2), s); cInst([0.52, 0.13, 0.07, 0.9], 0.5, 0.42, 0.54)(i, c);
   }, { cast: true, lod: once('gTable', () => lod3(tableCoralGeo)) });
-  inst(null, once('mBrain', () => env(0xffffff, 'pore', 0.8, 0.8, 0.18, { emissive: 0x2a2a00 })), 40, (i, d, c) => {
+  inst(null, once('mBrain', () => env(0xffffff, 'pore', 0.8, 0.8, 0.18, { emissive: 0x0c0b04 })), 40, (i, d, c) => {
     const [x, z] = sampleZ(REEFZ, 0.02, 9), s = rr(0.5, 1.3);
     d.position.set(x, H(x, z) + s * 0.1, z); d.rotation.y = R() * TAU; d.scale.set(s * 1.25, s * 0.75, s * 1.25); cInst([0.14, 0.2, 0.04], 0.55, 0.4, 0.52)(i, c);
   }, { lod: rockLod.map((g) => g) });
   {
-    const fanMat = once('mFan', () => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: TX.fanA, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x2a0a20 }); smoothMats.push(m); return m; });
+    const fanMat = once('mFan', () => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: TX.fanA, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x0c0608 }); smoothMats.push(m); return m; });
     inst(null, fanMat, 46, (i, d, c) => {
       const [x, z] = sampleZ(REEFZ, 0.015, 9), s = rr(0.8, 1.7);
       d.position.set(x, H(x, z) - 0.15, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); cInst([0.78, 0.02, 0.1, 0.92], 0.6, 0.45, 0.58)(i, c);
@@ -513,7 +513,7 @@ function buildDecor() {
       d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); cInst([0.88, 0.05, 0.75, 0.55], 0.7, 0.5, 0.62)(i, c);
     }, { minQ: 2, lod: once('gAnem', () => lod3(anemoneGeo)) });
   }
-  inst(null, once('mTube', () => env(0xffffff, 'spot', 1.6, 0.7, 0.04, { emissive: 0x143a7a, side: THREE.DoubleSide })), 36, (i, d, c) => {
+  inst(null, once('mTube', () => env(0xffffff, 'spot', 1.6, 0.7, 0.04, { emissive: 0x081015, side: THREE.DoubleSide })), 36, (i, d, c) => {
     const [x, z] = sampleZ(REEFZ, 0.015, 9), s = rr(0.8, 1.8);
     d.position.set(x, H(x, z) - 0.05, z); d.rotation.y = R() * TAU; d.scale.set(s, s, s); c.setHSL(rr(0.52, 0.72), 0.8, rr(0.5, 0.62), THREE.SRGBColorSpace);
   }, { lod: once('gTube', () => lod3(tubeGeo)) });
@@ -543,7 +543,7 @@ function buildDecor() {
     const vz = [...VENTZ, ...(LV.zones.reef.length ? [LV.zones.reef[0].slice(0, 2).concat([34, 0.35])] : [])];
     inst(null, once('mBulb', () => new THREE.MeshBasicMaterial({ color: 0xffffff })), 80, (i, d, c) => {
       const [x, z] = sampleZ(vz, 0.01, 9), s = rr(0.7, 1.6);
-      d.position.set(x, H(x, z), z); d.scale.set(s, s, s); c.setHSL([0.5, 0.45, 0.9, 0.58][i % 4], 0.9, 0.62, THREE.SRGBColorSpace);
+      d.position.set(x, H(x, z), z); d.scale.set(s, s, s); c.setHSL([0.48, 0.45, 0.12, 0.48][i % 4], 0.28, 0.34, THREE.SRGBColorSpace);
     }, { lod: once('gBulb', () => lod3(bulbGeo)) });
   }
 }
@@ -580,27 +580,27 @@ const CORAL_RENDER = {
     color: (i, c, x, z) => c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.06, 0.5, 0.4 + hv(x, z, 4) * 0.14, THREE.SRGBColorSpace),
   },
   branch: {
-    geo: () => once('gBranch', () => lod3(branchCoralGeo)), mat: () => once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x3a1230 })),
+    geo: () => once('gBranch', () => lod3(branchCoralGeo)), mat: () => once('mBranch', () => env(0xffffff, 'pore', 1.0, 0.8, 0.05, { emissive: 0x100908 })),
     place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.1, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 0.8, s * 0.8 * sy, s * 0.8); },
     color: (i, c, x, z) => c.setHSL(REEFHUE[i % 6] + (hv(x, z, 3) - 0.5) * 0.05, 0.6, 0.44 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
   },
   table: {
-    geo: () => once('gTable', () => lod3(tableCoralGeo)), mat: () => once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x1a2a00 })),
+    geo: () => once('gTable', () => lod3(tableCoralGeo)), mat: () => once('mTable', () => env(0xffffff, 'pore', 0.8, 0.8, 0.08, { emissive: 0x090c04 })),
     place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.1, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 0.7, s * 0.7 * sy, s * 0.7); },
     color: (i, c, x, z) => c.setHSL([0.52, 0.13, 0.07, 0.9][i % 4] + (hv(x, z, 3) - 0.5) * 0.04, 0.5, 0.42 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
   },
   brain: {
-    geo: () => rockLod, mat: () => once('mBrain', () => env(0xffffff, 'pore', 0.8, 0.8, 0.18, { emissive: 0x2a2a00 })),
+    geo: () => rockLod, mat: () => once('mBrain', () => env(0xffffff, 'pore', 0.8, 0.8, 0.18, { emissive: 0x0c0b04 })),
     place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) + s * 0.1, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 1.05, s * 0.65 * sy, s * 1.05); },
     color: (i, c, x, z) => c.setHSL([0.14, 0.2, 0.04][i % 3] + (hv(x, z, 3) - 0.5) * 0.03, 0.55, 0.4 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
   },
   fan: {
-    geo: () => once('gFan', () => lod3(fanCoralGeo)), mat: () => once('mFan', () => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: TX.fanA, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x2a0a20 }); smoothMats.push(m); return m; }),
+    geo: () => once('gFan', () => lod3(fanCoralGeo)), mat: () => once('mFan', () => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: TX.fanA, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x0c0608 }); smoothMats.push(m); return m; }),
     place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.15, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 0.9, s * 0.9 * sy, s * 0.9); },
     color: (i, c, x, z) => c.setHSL([0.78, 0.02, 0.1, 0.92][i % 4] + (hv(x, z, 3) - 0.5) * 0.04, 0.6, 0.45 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
   },
   tube: {
-    geo: () => once('gTube', () => lod3(tubeGeo)), mat: () => once('mTube', () => env(0xffffff, 'spot', 1.6, 0.7, 0.04, { emissive: 0x143a7a, side: THREE.DoubleSide })),
+    geo: () => once('gTube', () => lod3(tubeGeo)), mat: () => once('mTube', () => env(0xffffff, 'spot', 1.6, 0.7, 0.04, { emissive: 0x081015, side: THREE.DoubleSide })),
     place: (d, x, z, s, sy, yaw) => { d.position.set(x, H(x, z) - 0.05, z); d.rotation.set(0, yaw, 0); d.scale.set(s * 1.1, s * 1.1 * sy, s * 1.1); },
     color: (i, c, x, z) => c.setHSL(0.52 + hv(x, z, 3) * 0.2, 0.8, 0.5 + hv(x, z, 4) * 0.12, THREE.SRGBColorSpace),
   },
