@@ -191,6 +191,11 @@ function groundColor(x, z, h, sl, c) {
   c.lerp(cMoss, smooth(0.35, 0.8, nz(x * 0.15 + 9, z * 0.15)) * 0.35);
   c.lerp(tKelp, zw(KELPZ, x, z) * 0.45).lerp(tReef, zw(REEFZ, x, z) * 0.42).lerp(tAsh, zw(VENTZ, x, z) * 0.7).lerp(tCany, zw(CANYZ, x, z) * 0.5);
   c.lerp(cRock, clamp(smooth(0.3, 0.95, sl) + smooth(7, 15, h), 0, 1));
+  // Ondulations de sable adoucies sur les pentes et les zones rocheuses (couleur uniquement).
+  const sandMask = (1 - smooth(0.15, 0.65, sl)) * (1 - smooth(5, 12, h));
+  const drift = nz(x * 0.045, z * 0.045);
+  const bands = Math.sin(x * 0.55 + z * 0.85 + drift * 3.2);
+  c.multiplyScalar(1 - sandMask * (0.035 + 0.035 * bands));
 }
 
 /* terrain en tuiles : chaque tuile est culling par la caméra et par la lumière, donc le monde peut être immense */
