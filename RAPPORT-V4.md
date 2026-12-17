@@ -87,3 +87,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Caméra : amortissement rotation, recentrage et altitude normalisé au temps (réponse 60 Hz conservée, pas plafonné à 100 ms), flou cinéma réduit. Calcul isolé vérifié à 30/60/120 Hz, syntaxe hors modules et relecture exacte OK. Zoom, commandes et champ de vision inchangés ; rendu et interaction non testés.
 
 - Finitions matériaux : rugosité par défaut peau 0.76, décor 0.94 (surcharges explicites conservées), caustiques moins cyan, contraste secondaire des textures réduit en haute qualité. Aucun changement spécifique de métallisation. Syntaxe hors modules et relecture exacte OK ; GLSL, rendu et compilation non testés.
+
+- Stabilisation : cache noDepth invalidé à la création et suppression des effets temporaires (Fracas, Éclair, Encre, Mirage), pour éviter références obsolètes et exclusions manquantes des passes cinéma. Vérifié par lecture : p.g est bien construit dans buildProps et positionné au milieu des herses ; makePropMesh marque cat=prop et crée ses matériaux localement. Syntaxe hors modules et relecture exacte OK. Aucun test navigateur, GLSL ou mémoire exécuté.
