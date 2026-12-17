@@ -2475,6 +2475,7 @@ function syncProp(p) {
 function openProp(p) {
   if (p.st === 'open') return false;
   p.st = 'open'; p.closeReq = false; p.byAlert = false; syncProp(p);
+  if (game.state === 'play') audio.emit(p.d.k === 'herse' ? 'herse' : 'mechanism', p.g.position.x, p.g.position.z);
   if (p.d.ev) emitEvent(p.d.ev);
   return true;
 }
@@ -2483,7 +2484,7 @@ function openProp(p) {
  * @param {any} p herse vivante
  * @param {boolean} byAlert vrai si c'est l'alerte qui la ferme (elle se rouvrira au retour au calme)
  */
-function closeHerse(p, byAlert) { p.st = 'closed'; p.closeReq = false; p.byAlert = byAlert; }
+function closeHerse(p, byAlert) { if (p.st !== 'closed' && game.state === 'play') audio.emit('herse', p.g.position.x, p.g.position.z); p.st = 'closed'; p.closeReq = false; p.byAlert = byAlert; }
 /**
  * Un garde passe en alerte en (x, z) : la herse marquée `alert`, ouverte, la plus proche de lui reçoit une demande de fermeture. Sans effet si les herses d'alerte sont coupées.
  * @param {number|null} x position du garde ou du déclencheur
