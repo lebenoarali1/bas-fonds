@@ -55,3 +55,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - 957953d20e13ed4196ba1a7d1735c2ca0c759197 : dorsale de murène adoucie et ondulation de repos réduite ; nageoires de seiche jointives et effilées ; manteau du calamar arrondi et nageoires obliques. Syntaxe hors modules et relecture distante OK ; rendu non testé.
 
 - e86c2a955c61a057a443bc2895bc8b1292a949ce : érosion asymétrique des roches, algues aplaties et courbées aux trois LOD, ramifications coralliennes irrégulières. Placement et collisions inchangés. Syntaxe hors modules et relecture distante OK ; rendu non testé.
+
+- b5bd7c93b96ba606edd5084351a05087a080efde : matériaux fer/bronze patinés, herses corail olive, lanternes à armature et casernes à colliers de pierre. Modèles partagés entre niveaux ; règles et animations d'état conservées. Syntaxe hors modules et relecture exacte OK ; rendu et coût des maillages supplémentaires non testés.
