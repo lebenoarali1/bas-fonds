@@ -107,3 +107,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Matériaux : textures procédurales roche, écailles, rayures et bois ajustées pour réduire les contrastes répétitifs et les dominantes artificielles. Dimensions, nombre de textures et nombre d'échantillonnages inchangés. Métaux non modifiés dans ce lot. Syntaxe hors modules et relecture exacte OK ; rendu non vérifié.
 
 - Accessoires : bronze commun moins saturé et plus rugueux, bague de levier, deux cerclages de cage et verrou solidaire de la porte, deux supports de treuil. Six maillages supplémentaires par ensemble des trois types, matériaux existants, aucune modification des règles ou points de visée. Herses et coffres non modifiés. Syntaxe hors modules et relecture exacte OK ; rendu et animation à vérifier.
+
+- Interface : encadrements des portraits existants, typographie des noms, bordures internes des pouvoirs, dialogues et cartes-titres harmonisés bronze/ivoire/vert sombre. CSS uniquement ; pas de nouveaux portraits, ni modification de grille, événements ou objectifs. Relecture distante exacte OK ; rendu, contraste effectif et responsive non testés.
