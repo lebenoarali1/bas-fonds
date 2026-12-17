@@ -717,9 +717,16 @@ function buildObjects(L) {
     });
     [mb, mc].forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.userData.cat = 'wall'; scene.add(m); worldObjs.push(m); objParts.push(m); });
     // concrétions (rochers coquillés, coraux inertes, algues en rideau) au pied et sur le sommet : deux lots d'instances pour tous les murs, qualité 3 et au dessus, aucun travail par image
-    const rocks = [], weeds = [];
+    const rocks = [], weeds = [], coping = [];
     WL.forEach((w) => {
       const len = Math.hypot(w.bx - w.ax, w.bz - w.az), ux = (w.bx - w.ax) / (len || 1), uz = (w.bz - w.az) / (len || 1), nx = -uz, nz = ux, top = H(w.x, w.z) + w.h;
+      // Couronnement de pierres disjointes, légèrement saillant, sans obstacle supplémentaire.
+      const blocks = Math.max(1, Math.ceil(len / 2.4)), span = len / blocks;
+      for (let j = 0; j < blocks; j++) {
+        const t = (j + 0.5) * span, x = w.ax + ux * t, z = w.az + uz * t;
+        const h = Math.min(w.h * 0.12, 0.22 + hv(x, z, 61) * 0.18);
+        if (h > 0 && span > 0.1 && hv(x, z, 62) > 0.12) coping.push([x, top - h * 0.25, z, span * 0.94, h, w.w * 0.96, -Math.atan2(uz, ux)]);
+      }
       for (let s = 0; s <= len; s += 1.8) {
         const px = w.ax + ux * s, pz = w.az + uz * s, side = hv(px, pz, 41) < 0.5 ? -1 : 1, off = w.w / 2 + (hv(px, pz, 42) - 0.3) * 0.8, x = px + nx * off * side, z = pz + nz * off * side;
         if (hv(px, pz, 43) < 0.7) rocks.push([x, H(x, z) + 0.1, z, 0.5 + hv(px, pz, 44) * 0.9]);
@@ -731,6 +738,7 @@ function buildObjects(L) {
       if (!list.length) return; const m = new THREE.InstancedMesh(g, mt, list.length);
       list.forEach((a, i) => put(a, i, m)); m.userData = { base: list.length, N: list.length, minQ: 3, cat: 'wall' }; m.castShadow = false; m.receiveShadow = true; scene.add(m); qualityMeshes.push(m); worldObjs.push(m); objParts.push(m); m.visible = qi >= 3;
     };
+    mkInst(once('gCopingV4', () => new THREE.BoxGeometry(1, 1, 1)), coping, (a, i, m) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(0, a[6], 0); d.scale.set(a[3], a[4], a[5]); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.11, 0.14, 0.40 + hv(a[0], a[2], 63) * 0.10); m.setColorAt(i, c); }, once('mCopingV4', () => env(0xffffff, 'rock', 0.65, 0.8, 0.07)));
     mkInst(once('gWallRock', () => new THREE.IcosahedronGeometry(1, 0)), rocks, (a, i, m) => { d.position.set(a[0], a[1], a[2]); d.rotation.set(a[3], a[3] * 3, 0); d.scale.set(a[3], a[3] * 0.7, a[3]); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.09 + (a[3] % 0.1), 0.13, 0.34 + (a[3] % 0.2)); m.setColorAt(i, c); }, once('mWallRock', () => std(0xffffff, { roughness: 0.9 })));
     mkInst(once('gWallWeed', () => new THREE.ConeGeometry(0.16, 1, 5, 1, true)), weeds, (a, i, m) => { d.position.set(a[0], a[1] + a[3] / 2, a[2]); d.rotation.set((a[4] - 0.5) * 0.4, a[4] * 6, (a[4] - 0.5) * 0.3); d.scale.set(1, a[3], 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); c.setHSL(0.19 + a[4] * 0.09, 0.30, 0.28 + a[4] * 0.12); m.setColorAt(i, c); }, once('mWallWeed', () => std(0xffffff, { roughness: 0.8, side: THREE.DoubleSide })));
   }
