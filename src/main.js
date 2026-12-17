@@ -190,7 +190,10 @@ function groundColor(x, z, h, sl, c) {
   c.copy(cSB).lerp(cSA, 0.5 + 0.5 * nz(x * 0.4, z * 0.4));
   c.lerp(cMoss, smooth(0.35, 0.8, nz(x * 0.15 + 9, z * 0.15)) * 0.35);
   c.lerp(tKelp, zw(KELPZ, x, z) * 0.45).lerp(tReef, zw(REEFZ, x, z) * 0.42).lerp(tAsh, zw(VENTZ, x, z) * 0.7).lerp(tCany, zw(CANYZ, x, z) * 0.5);
-  c.lerp(cRock, clamp(smooth(0.3, 0.95, sl) + smooth(7, 15, h), 0, 1));
+  const rockMask = clamp(smooth(0.3, 0.95, sl) + smooth(7, 15, h), 0, 1);
+  c.lerp(cRock, rockMask);
+  const strata = Math.sin(h * 1.15 + nz(x * 0.065, z * 0.065) * 2.4);
+  c.multiplyScalar(1 - rockMask * (0.045 + 0.045 * strata));
   // Ondulations de sable adoucies sur les pentes et les zones rocheuses (couleur uniquement).
   const sandMask = (1 - smooth(0.15, 0.65, sl)) * (1 - smooth(5, 12, h));
   const drift = nz(x * 0.045, z * 0.045);
@@ -360,7 +363,8 @@ const rockLod = [2, 3, 4].map((d, i) => {
     const x = p.getX(j), y = p.getY(j), z = p.getZ(j);
     const strata = 0.92 + 0.08 * Math.cos(9 * y + 2 * x);
     const erosion = 1 - 0.09 * Math.max(0, Math.sin(4 * x + 3 * z + 2 * y));
-    p.setXYZ(j, x * strata * erosion + 0.10 * y * y, y * 0.88, z * strata * erosion);
+    const ledge = 1 - 0.10 * Math.exp(-Math.pow((y + 0.22) / 0.24, 2));
+    p.setXYZ(j, x * strata * erosion * ledge + 0.10 * y * y, y * 0.88, z * strata * erosion * ledge);
   }
   p.needsUpdate = true;
   g.computeVertexNormals();
