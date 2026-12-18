@@ -44,12 +44,13 @@ export const store = {
   },
 };
 
-export const DEFAULT_OPTS = { volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'devore', autoHero: true, hl: false, caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
+export const DEFAULT_OPTS = { brightness: 1.15, volume: 0.6, vAmb: 0.8, vFx: 0.9, vMusic: 0.6, muted: false, fps: true, hint: true, quality: null, autoQ: null, fow: true, attack: 'devore', autoHero: true, hl: false, caus: 0.4, cones: 'etendu', palette: 'contraste', pauseDialog: true };
 
 /** Réglages enregistrés, complétés par les valeurs par défaut, avec contrôle des types. */
 export function loadOpts() {
   const s = store.get('opts', {}) || {};
   const o = { ...DEFAULT_OPTS };
+  if (typeof s.brightness === 'number' && s.brightness >= 0.65 && s.brightness <= 1.8) o.brightness = s.brightness;
   if (typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 1) o.volume = s.volume;
   for (const k of ['vAmb', 'vFx', 'vMusic']) if (typeof s[k] === 'number' && s[k] >= 0 && s[k] <= 1) o[k] = s[k];
   if (typeof s.muted === 'boolean') o.muted = s.muted;

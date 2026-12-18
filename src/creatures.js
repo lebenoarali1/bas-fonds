@@ -19,6 +19,7 @@ import { std, skin, halo, track, smoothMats } from './materials.js';
 import { ni } from './geom.js';
 import { NO_ATTACK } from './attack.js';
 import { applyEmpireTint } from './empire.js';
+import { makeOrganicMoray } from './moray.js';
 
 /** Fabriques de géométries de base à 3 niveaux de détail (0 bas, 1 moyen, 2 élevé). */
 const GEO_DEF = {
@@ -119,38 +120,7 @@ const barbM = std(0xdfe6ee, { roughness: 0.25, metalness: 0.6 });
  * Héros Murène : corps en segments qui ondulent, tête à mâchoire mobile, nageoire. L'ondulation suit l'allure mv.
  * @returns {Creature}
  */
-export function makeMurene() {
-  const g = new THREE.Group(), body = skin(0x697b52, 'scale', 6, 0.8, 0.03), belly = skin(0xc2b48e, 'scale', 6, 0.6, 0.02), fin = std(0x65734d);
-  const head = new THREE.Group(); g.add(head);
-  head.add(mesh(G.sph, body, 0.62, 0.52, 1.15, 0, 0.3, 0.1));
-  const jaw = new THREE.Group(); jaw.position.set(0, 0.2, 0.55); head.add(jaw); jaw.add(mesh(G.sph, belly, 0.46, 0.16, 0.85, 0, -0.04, 0.22));
-  // dents : en haut sur le museau (posées sur la peau de la tête), en bas sur le bord de la mâchoire
-  const mHead = [0, 0.3, 0.1, 0.31, 0.26, 0.575];
-  for (let i = 0; i < 6; i++) {
-    const a = -0.95 + i * 0.38, x = Math.sin(a) * 0.2, y = 0.13, z = ellZ(mHead, x, y) - 0.03;
-    fang(head, mWhite, x, y + 0.02, z, 0.11 - Math.abs(a) * 0.025, 0.05, { down: true, lean: 0.1, roll: -x * 0.8 });
-    const jx = Math.sin(a) * 0.17, jz = 0.22 + 0.34 * Math.cos(a) - Math.abs(a) * 0.04;
-    fang(jaw, mWhite, jx, 0.0, jz, 0.10 - Math.abs(a) * 0.02, 0.045, { lean: 0.1, roll: -jx * 0.8 });
-  }
-  eye(head, 0.2, 0.5, 0.45, 0.075); eye(head, -0.2, 0.5, 0.45, 0.075);
-  for (const side of [-1, 1]) head.add(mesh(G.sph, body, 0.09, 0.075, 0.12, side * 0.13, 0.37, 0.64));
-  const segs = []; let parent = head, w = 0.56, h = 0.5;
-  for (let i = 0; i < 11; i++) {
-    const sg = new THREE.Group(); sg.position.set(0, 0, i === 0 ? -0.45 : -0.5); parent.add(sg);
-    w = lerp(0.56, 0.14, i / 10); h = lerp(0.5, 0.14, i / 10);
-    sg.add(mesh(G.sph, body, w, h, 0.78, 0, h / 2 + 0.02, -0.1));
-    sg.add(mesh(G.sph, belly, w * 0.78, h * 0.34, 0.70, 0, h * 0.15, -0.1));
-    if (i < 10) sg.add(mesh(G.sph, fin, 0.045, 0.24 * (1 - i * 0.045), 0.83, 0, h * 0.88, -0.1));
-    segs.push(sg); parent = sg;
-  }
-  g.scale.setScalar(1.05);
-  return { g, update(t, mv) {
-    const amp = 0.13 + 0.32 * mv, ph = t * (2.1 + 4.5 * mv);
-    head.rotation.y = Math.sin(ph) * 0.08 * (0.4 + mv);
-    segs.forEach((s, i) => { s.rotation.y = Math.sin(ph - (i + 1) * 0.8) * amp * (0.55 + i * 0.09); });
-    jaw.rotation.x = 0.025 + 0.065 * (0.5 + 0.5 * Math.sin(t * 1.6));
-  } };
-}
+export function makeMurene() { return makeOrganicMoray(); }
 
 /**
  * Héros Crabe : carapace, deux bras à pinces, pattes qui marchent selon l'allure mv.
@@ -653,6 +623,8 @@ export function dropCreature(c) {
   if (!c || !c.own) return;
   c.own.lods.forEach((x) => { const i = lodMeshes.indexOf(x); if (i >= 0) lodMeshes.splice(i, 1); });
   c.own.mats.forEach((m) => { const i = smoothMats.indexOf(m); if (i >= 0) smoothMats.splice(i, 1); m.dispose(); });
+  // Les maillages originaux V5 possèdent leurs buffers, contrairement aux primitives partagées.
+  c.g.traverse((o) => { const m = /** @type {THREE.Mesh} */ (o); if (m.geometry?.userData.creatureOwned) m.geometry.dispose(); });
   c.own = null;
 }
 
@@ -686,7 +658,10 @@ export function styleCreature(c, base, o, empire = false) {
     if (!m || Array.isArray(m) || seen.has(m) || m.userData.noTint) return; seen.add(m);
     if (!(m.isMeshStandardMaterial || (m.isMeshBasicMaterial && m.userData.tint)) || m.blending === THREE.AdditiveBlending) return;
     if (!m.userData.c0) { m.userData.c0 = m.color.clone(); if (m.emissive) m.userData.e0 = m.emissive.clone(); }
-    shift(m.color, m.userData.c0);
+    if (m.userData.vertexPigment) {
+      m.color.copy(m.userData.c0);
+      if (tgt) { const ref = new THREE.Color(base); m.color.setRGB(tgt.r / Math.max(ref.r,.03), tgt.g / Math.max(ref.g,.03), tgt.b / Math.max(ref.b,.03)); }
+    } else shift(m.color, m.userData.c0);
     if (empire) applyEmpireTint(m);
     if (m.userData.e0) shift(m.emissive, m.userData.e0);
   });

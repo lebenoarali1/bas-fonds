@@ -76,12 +76,13 @@ import { ATTACK_PERIOD, SPIT_FROM, beurk, attackPose, placePrey, preyScale, stag
  */
 export function createViewer(ctx) {
   const { renderer } = ctx;
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x101b20);
   const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 400);
-  const key = new THREE.DirectionalLight(0xfff0dc, 2.6); key.castShadow = true;
-  const rim = new THREE.DirectionalLight(0x6fb8ff, 1.5);
-  const fill = new THREE.HemisphereLight(0x4a6078, 0x05080c, 0.55);
-  scene.add(key, key.target, rim, fill);
+  const key = new THREE.DirectionalLight(0xffefd7, 3.2); key.castShadow = true;
+  const rim = new THREE.DirectionalLight(0xa1d2dc, 1.6);
+  const fill = new THREE.HemisphereLight(0xd4e8e1, 0x80766b, 1.55);
+  const soft = new THREE.DirectionalLight(0xe1e8dc, 1.1);
+  scene.add(key, key.target, rim, fill, soft);
   const pivot = new THREE.Group(); scene.add(pivot);
   // bulle « Beurk ! » qui jaillit quand le garde recrache sa proie
   const beurkSprite = (() => {
@@ -156,6 +157,7 @@ export function createViewer(ctx) {
     orbit.dist = radius / Math.sin(THREE.MathUtils.degToRad(cam.fov / 2)) * 1.08;
     key.position.set(radius * 1.6, radius * 2.0, radius * 1.8); key.target.position.set(0, 0, 0);
     rim.position.set(-radius * 1.8, radius * 0.7, -radius * 2.0);
+    soft.position.set(-radius * 1.4, radius * .9, radius * 1.1);
     const sc = key.shadow.camera; sc.left = -radius * 1.3; sc.right = radius * 1.3; sc.top = radius * 1.3; sc.bottom = -radius * 1.3; sc.near = 0.5; sc.far = radius * 8; sc.updateProjectionMatrix();
     key.shadow.bias = -0.0005; key.shadow.normalBias = radius * 0.004;
     cam.near = Math.max(0.1, orbit.dist - radius * 2); cam.far = orbit.dist + radius * 4; cam.updateProjectionMatrix();

@@ -311,6 +311,11 @@ export function createUI(api) {
     optBody.appendChild(tgl('Choix automatique du héros pour les objets', () => opts.autoHero !== false, (v) => { opts.autoHero = v; }));
     optBody.appendChild(tgl('Mémoriser les contours des PNJ (H)', () => opts.hl, (v) => { opts.hl = v; api.setHighlightPref(v); }));
     optBody.appendChild(el('h3', '', 'Affichage'));
+    const rb = el('div', 'r2'), brLabel = el('label', '', 'Luminosité');
+    const br = el('input'); br.type = 'range'; br.min = '65'; br.max = '180'; br.step = '5'; br.value = String(Math.round(opts.brightness * 100)); br.id = 'optBrightness'; brLabel.htmlFor = br.id;
+    const brVal = el('span', '', br.value + ' %');
+    br.addEventListener('input', () => { api.setBrightness(+br.value / 100); brVal.textContent = br.value + ' %'; saveOpts(); });
+    rb.append(brLabel, br, brVal); optBody.appendChild(rb);
     optBody.appendChild(tgl('Afficher les images par seconde', () => opts.fps, (v) => { opts.fps = v; document.body.classList.toggle('nofps', !v); }));
     optBody.appendChild(tgl('Afficher l\'aide de départ', () => opts.hint, (v) => { opts.hint = v; }));
     optBody.appendChild(tgl('Pause pendant les dialogues', () => opts.pauseDialog, (v) => { opts.pauseDialog = v; }));

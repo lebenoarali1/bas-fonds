@@ -102,7 +102,7 @@ const hdrOK = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_co
 if (!hdrOK) { NQ = 3; qi = Math.min(qi, 2); }
 { const sq = opts.quality === 'auto' ? opts.autoQ : opts.quality; if (Number.isInteger(sq)) qi = clamp(sq, 0, NQ - 1); }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.94;
+renderer.toneMappingExposure = opts.brightness;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -2064,6 +2064,7 @@ const ui = createUI({
   keymap: () => keymap, setKeymap(m) { keymap = m; store.set('keys', m); ui.refreshHint(); ui.refreshHeroBar(); },
   setAttackMode: (v) => { const mode = attackMode(v); opts.attack = mode; game.attack = mode; },
   setHighlightPref: (v) => { opts.hl = !!v; game.hl = opts.hl; if (game.hl && !hl) hl = createHighlight({ renderer, scene, cam }); },
+  setBrightness: (v) => { opts.brightness = clamp(v, .65, 1.8); renderer.toneMappingExposure = opts.brightness; },
   nq: () => NQ, setCones, setPalette, qi: () => qi, setQ: (i) => { if (!bench.on) setQ(i); }, runBench: (auto) => startBench(false, auto), report: showReport,
   start: () => startMission(), resume: () => resume(), pause: () => pause(), restart: () => startMission(), toMenu: () => toMenu(), continuePlay: () => continuePlay(), fullscreen: () => toggleFullscreen(),
   saveSel: () => store.set('sel', game.sel), levelInfo: () => levelInfo(), pickHero: (k) => pickHero(k), useSkill: (k) => useSkill(k),
@@ -2154,7 +2155,7 @@ const fpsBuf = []; let lastInfo = { calls: 0, triangles: 0 };
 function applyLod(l) {
   if (l === curLod) return; curLod = l;
   applyCreatureLod(l);
-  smoothMats.forEach((m) => { const flat = l === 0; if (m.flatShading !== flat) { m.flatShading = flat; m.needsUpdate = true; } });
+  smoothMats.forEach((m) => { const flat = l === 0 && !m.userData.forceSmooth; if (m.flatShading !== flat) { m.flatShading = flat; m.needsUpdate = true; } });
   lodDecor.forEach(([m, gs]) => {
     if (m.geometry === gs[l]) return;
     m.geometry = gs[l];
