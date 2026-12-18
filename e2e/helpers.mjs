@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 
 export const URL_GAME = pathToFileURL(resolve('dist/index.html')).href;
 
-export async function launch({ width = 1100, height = 620 } = {}) {
+/** @param {{width?:number,height?:number,initialOptions?:Record<string,unknown>}} [config] */
+export async function launch({ width = 1100, height = 620, initialOptions = { quality: 0, fow: false, attack: false, cones: 'standard' } } = {}) {
   const args = ['--no-sandbox'];
   // Sans carte graphique (serveur, conteneur) : rendu logiciel. Les images par seconde n'ont alors aucun sens.
   if (process.env.E2E_SOFTWARE_GL) args.push('--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist');
@@ -17,7 +18,7 @@ export async function launch({ width = 1100, height = 620 } = {}) {
   page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e + (process.env.E2E_STACK ? ' ' + String(e.stack).split('\n').slice(1, 4).join(' | ') : '')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // réglages propres à chaque test, qualité minimale pour aller vite
-  await page.addInitScript(() => { try { if (!sessionStorage.getItem('init')) { localStorage.clear(); localStorage.setItem('sls.opts', JSON.stringify({ quality: 0, fow: false, attack: false, cones: 'standard' })); sessionStorage.setItem('init', '1'); } } catch (e) { /* rien */ } });
+  await page.addInitScript((settings) => { try { if (!sessionStorage.getItem('init')) { localStorage.clear(); localStorage.setItem('sls.opts', JSON.stringify(settings)); sessionStorage.setItem('init', '1'); } } catch (e) { /* rien */ } }, initialOptions);
   await page.goto(URL_GAME);
   await page.waitForFunction('window.__sea && window.__sea.T > 0.3', null, { timeout: 120000 });
   return { browser, page, errors };

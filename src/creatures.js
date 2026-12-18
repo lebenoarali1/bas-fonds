@@ -20,6 +20,7 @@ import { ni } from './geom.js';
 import { NO_ATTACK } from './attack.js';
 import { applyEmpireTint } from './empire.js';
 import { makeOrganicMoray } from './moray.js';
+import { makeOrganicCrab, makeOrganicCuttlefish, makeOrganicSquid } from './organic-heroes.js';
 
 /** Fabriques de géométries de base à 3 niveaux de détail (0 bas, 1 moyen, 2 élevé). */
 const GEO_DEF = {
@@ -126,60 +127,13 @@ export function makeMurene() { return makeOrganicMoray(); }
  * Héros Crabe : carapace, deux bras à pinces, pattes qui marchent selon l'allure mv.
  * @returns {Creature}
  */
-export function makeCrabe() {
-  const g = new THREE.Group(), shell = skin(0xa65e40, 'spot', 3.6, 0.7, 0.035), top = skin(0xc18a60, 'spot', 4.2, 0.65, 0.03), leg = skin(0x86503b, 'scale', 7, 0.5, 0.02);
-  g.add(mesh(G.sph, shell, 1.7, 0.75, 1.3, 0, 0.5, 0)); g.add(mesh(G.sph, top, 1.3, 0.4, 1.0, 0, 0.7, 0.05));
-  [-1, 1].forEach((s) => { g.add(mesh(G.cyl, leg, 0.08, 0.35, 0.08, s * 0.22, 0.95, 0.55)); eye(g, s * 0.22, 1.16, 0.58, 0.1); });
-  // Bord de carapace plus sombre, intégré au volume existant.
-  g.add(mesh(G.sph, leg, 1.65, 0.22, 1.24, 0, 0.32, 0));
-  const pincers = [];
-  [-1, 1].forEach((s) => {
-    const arm = new THREE.Group(); arm.position.set(s * 0.85, 0.55, 0.5); g.add(arm);
-    const up = mesh(G.cyl, leg, 0.14, 0.7, 0.14, s * 0.1, 0, 0.3); up.rotation.x = Math.PI / 2; arm.add(up);
-    arm.add(mesh(G.sph, shell, 0.28, 0.26, 0.28, s * 0.1, 0, 0.65));
-    const pa = new THREE.Group(); pa.position.set(s * 0.1, 0, 0.7); arm.add(pa);
-    const p1 = mesh(G.cone, top, 0.26, 0.85, 0.2, 0.1, 0, 0.35), p2 = mesh(G.cone, top, 0.26, 0.85, 0.2, -0.1, 0, 0.35);
-    p1.rotation.x = Math.PI / 2; p2.rotation.x = Math.PI / 2; pa.add(p1); pa.add(p2); pincers.push([p1, p2, s]);
-  });
-  const legs = [];
-  [-1, 1].forEach((s) => { for (let i = 0; i < 3; i++) {
-    const piv = new THREE.Group(); piv.position.set(s * 0.75, 0.42, -0.35 + i * 0.32); g.add(piv);
-    const l = mesh(G.cyl, leg, 0.09, 0.85, 0.09, s * 0.35, -0.12, 0); l.rotation.z = -s * 0.93; piv.add(l); piv.add(mesh(G.sph, shell, 0.18, 0.18, 0.18)); legs.push([piv, s, i]);
-  } });
-  g.scale.setScalar(1.05);
-  return { g, update(t, mv) {
-    const ph = t * 9;
-    legs.forEach(([p, s, i]) => { const phase = ph + i * 2.1 + (s > 0 ? 0 : Math.PI); p.rotation.y = Math.sin(phase) * 0.35 * mv; });
-    pincers.forEach(([a, b, s]) => { const o = 0.14 + 0.10 * Math.sin(t * 2 + s); a.rotation.y = -o; b.rotation.y = o; });
-    g.children[0].position.y = 0.5 + Math.abs(Math.sin(ph)) * 0.06 * mv;
-  } };
-}
+export function makeCrabe() { return makeOrganicCrab(); }
 
-const CAMO_ON = new THREE.Color(0xcdb98a), CAMO_OFF = new THREE.Color(0x9384a3);
 /**
  * Héros Seiche : corps à peau rayée translucide, nageoire et tentacules ; le drapeau camo active le camouflage visuel de la peau.
  * @returns {Creature}
  */
-export function makeSeiche() {
-  const g = new THREE.Group(), sk = skin(0x9384a3, 'stripe', 4.5, 0.8, 0.03, { transparent: true, emissive: 0x252c39, emissiveIntensity: 0.12 });
-  g.add(mesh(G.sph, sk, 1.2, 0.62, 2.3)); g.add(mesh(G.sph, sk, 0.85, 0.58, 0.75, 0, 0, 1.05));
-  eye(g, 0.44, 0.14, 1.05, 0.14); eye(g, -0.44, 0.14, 1.05, 0.14);
-  const fins = [];
-  [-1, 1].forEach((s) => { for (let j = 0; j < 7; j++) { const taper = 0.55 + 0.45 * Math.sin(Math.PI * (j + 1) / 8); const f = mesh(G.sph, sk, 0.62 * taper, 0.045, 0.53, s * (0.46 + 0.12 * taper), 0, -0.95 + j * 0.3); g.add(f); fins.push([f, s, j]); } });
-  const shortArms = [];
-  for (let i = 0; i < 8; i++) { const a = -0.56 + i * 0.16, c = mesh(G.cone, sk, 0.09, 0.95, 0.09, Math.sin(a) * 0.45, -0.1 + (i % 2) * 0.16, 1.55); c.rotation.x = Math.PI / 2; c.rotation.y = a * 0.5; g.add(c); shortArms.push(c); }
-  [-1, 1].forEach((s) => { const c = mesh(G.cone, sk, 0.06, 1.7, 0.06, s * 0.14, 0.12, 1.8); c.rotation.x = Math.PI / 2; g.add(c); });
-  // Relief dorsal discret, même matériau pour conserver le camouflage.
-  g.add(mesh(G.sph, sk, 0.72, 0.16, 1.65, 0, 0.27, -0.12));
-  const camoOff = CAMO_OFF.clone();
-  return { g, skin: sk, camoOff, update(t, mv, camo) {
-    fins.forEach(([f, s, j]) => { f.rotation.z = s * Math.sin(t * 5.5 - j * 0.75) * 0.28 * (0.35 + mv); });
-    shortArms.forEach((c, i) => { c.rotation.x = Math.PI / 2 + Math.sin(t * 2.8 + i * 0.7) * 0.12 * (0.4 + mv); });
-    const tgt = camo ? 0.3 : 1; sk.opacity = lerp(sk.opacity, tgt, 0.12);
-    sk.color.lerp(camo ? CAMO_ON : camoOff, 0.1);
-    sk.emissiveIntensity = camo ? 0.05 : 0.10 + 0.05 * Math.sin(t * 3);
-  } };
-}
+export function makeSeiche() { return makeOrganicCuttlefish(); }
 
 /** Facteur de taille de Lampion par rapport à une baudroie, et couleur de sa lanterne dorée (hypothèses à confirmer). */
 export const LAMPION_SCALE = 1.6, LAMPION_LURE = 0xffc23a, LAMPION_HALO = 0xffa81c;
@@ -249,37 +203,7 @@ export function makeMeduse(c1 = 0x8be0ff, c2 = 0x2aa0d8) {
  * Héros Calamar : manteau, nageoires et dix bras (huit courts, deux longs) qui ondulent selon l'allure mv.
  * @returns {Creature}
  */
-export function makeCalamar() {
-  const g = new THREE.Group(), sk = skin(0xa77b83, 'spot', 3.2, 0.75, 0.04), dark = skin(0x785662, 'spot', 3.6, 0.7, 0.03), finM = skin(0xc29b9c, 'stripe', 3, 0.55, 0.02);
-  const mantle = mesh(G.sph, sk, 1.15, 1.15, 3.6, 0, 0.95, -1.35); g.add(mantle);
-  const tip = mesh(G.sph, sk, 0.76, 0.82, 1.65, 0, 0.95, -2.95); g.add(tip);
-  const mantleEdge = mesh(G.sph, finM, 1.10, 0.92, 0.42, 0, 0.95, 0.22); g.add(mantleEdge);
-  const fins = [];
-  [-1, 1].forEach((s) => { const f = new THREE.Group(); f.position.set(s * 0.5, 0.95, -2.75); g.add(f); const blade = mesh(G.sph, finM, 1.55, 0.065, 1.85, s * 0.58, 0, -0.12); blade.rotation.y = s * 0.42; f.add(blade); fins.push([f, s]); });
-  g.add(mesh(G.sph, sk, 0.95, 0.9, 0.95, 0, 0.95, 0.65));
-  eye(g, 0.5, 1.0, 0.85, 0.16); eye(g, -0.5, 1.0, 0.85, 0.16);
-  const arms = [];
-  for (let i = 0; i < 8; i++) {
-    const a = i * TAU / 8, root = new THREE.Group(); root.position.set(Math.sin(a) * 0.3, 0.95 + Math.cos(a) * 0.28, 1.05); root.rotation.y = Math.sin(a) * 0.22;
-    const lean = new THREE.Group(); lean.rotation.x = -Math.PI / 2 + 0.28 + Math.cos(a) * 0.12; root.add(lean);
-    let parent = lean; const segs = [], L = [0.85, 0.75, 0.65, 0.55];
-    L.forEach((len, j) => { const sg = new THREE.Group(); if (j > 0) sg.position.y = -L[j - 1]; parent.add(sg); const r = 0.17 - j * 0.03; sg.add(mesh(G.tent, sk, r, len, r)); if (j < 2) sg.add(mesh(G.sph, finM, r * 0.65, 0.12, r * 0.45, 0, -len * 0.55, r * 0.48)); segs.push(sg); parent = sg; });
-    g.add(root); arms.push({ segs, i, k: 1 });
-  }
-  [-1, 1].forEach((s, i) => {
-    const root = new THREE.Group(); root.position.set(s * 0.16, 1.18, 1.1); root.rotation.y = s * 0.1;
-    const lean = new THREE.Group(); lean.rotation.x = -Math.PI / 2 + 0.2; root.add(lean);
-    let parent = lean; const segs = [], L = [1.2, 1.2, 1.0, 0.9];
-    L.forEach((len, j) => { const sg = new THREE.Group(); if (j > 0) sg.position.y = -L[j - 1]; parent.add(sg); const r = 0.1 - j * 0.012; sg.add(mesh(G.tent, dark, r, len, r)); if (j === 3) sg.add(mesh(G.sph, dark, 0.3, 0.55, 0.14, 0, -len - 0.1, 0)); segs.push(sg); parent = sg; });
-    g.add(root); arms.push({ segs, i: i + 8, k: 1.5 });
-  });
-  g.scale.setScalar(0.85);
-  return { g, update(t, mv) {
-    fins.forEach(([f, s]) => { f.rotation.z = s * Math.sin(t * 4.2) * 0.28 * (0.35 + mv); });
-    mantle.scale.z = 3.6 * (1 + Math.sin(t * 3.2) * (0.015 + 0.025 * mv));
-    arms.forEach(({ segs, i, k }) => segs.forEach((sg, j) => { sg.rotation.x = (j > 0 ? 0.3 : 0) + Math.sin(t * 3 - j * 0.9 + i * 0.8) * 0.17 * k * (0.3 + mv); sg.rotation.z = Math.sin(t * 2.2 - j * 0.7 + i) * 0.09 * k * (0.5 + 0.5 * mv); }));
-  } };
-}
+export function makeCalamar() { return makeOrganicSquid(); }
 
 /**
  * Garde Requin : corps fuselé à mâchoire dentée, queue qui bat plus vite en mouvement.
