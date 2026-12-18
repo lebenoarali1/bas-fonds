@@ -117,3 +117,5 @@ Contrôle distant : quatre commits V4, trois fichiers différents de V3. Tentati
 - Identité des lieux : palettes distinctes de lumière principale, ciel et sol pour récif et grotte, appliquées dans le réglage qualité existant. Brouillard de grotte légèrement neutralisé. Intensités et règles inchangées, aucune nouvelle lumière. Pas de troisième ambiance Empire locale dans ce lot. Syntaxe hors modules et relecture exacte OK ; rendu et transition de carte non testés.
 
 - Livraison : menu Démo graphique V4, accès jeu et copie éditeur pour les trois cartes existantes, atelier et retour Échap. Syntaxe ui.js hors modules et relecture exacte OK. Pas de nouvelle carte, pas de mode libre, pas de recette exécutée. Le périmètre des retouches est figé comme candidat à la recette ; fidélité artistique et qualification non établies.
+
+- Recette utilisateur : npm ci OK (15 packages, 0 vulnérabilité signalée). Typecheck bloqué par quatre TS2339 dans capture-v4.mjs. Script retiré car captures abandonnées ; les anciennes instructions de capture sont obsolètes. Nouveau contrôle utilisateur attendu.
